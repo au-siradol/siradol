@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plumbing System · Interactive 3D</title>
+<style>
+  * { box-sizing: border-box; font-family: Helvetica, "Helvetica Neue", Arial, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #111; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1032px; height: 100vh; height: 100dvh; margin: 0 auto; padding: 34px 48px 16px; display: flex; flex-direction: column;
+    border-left: 1px solid #ededed; border-right: 1px solid #ededed; }
+
+  h1 { margin: 0 0 8px; font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; color: #111; }
+  .lead { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }
+  .lead p { margin: 0; max-width: 680px; font-size: 13px; line-height: 1.4; color: #8a8a8a; }
+  #modes { flex: none; display: inline-flex; gap: 22px; }
+  #modes button { border: 0; border-bottom: 1.5px solid transparent; background: none; color: #9a9a9a; font-size: 14px; padding: 4px 0 5px;
+    cursor: pointer; white-space: nowrap; transition: color .2s, border-color .2s; }
+  #modes button:not(.on):hover { color: #444; }
+  #modes button.on { color: #111; border-bottom-color: #111; }
+  #modes .sep { width: 1px; align-self: stretch; margin: 4px 0; background: #e2e2e2; }
+
+  #view { position: relative; flex: 1; min-height: 0; margin-top: 12px; }
+  #gl { position: absolute; inset: 0; }
+  #gl canvas { display: block; touch-action: none; }
+
+  #hover { position: absolute; left: 0; top: 0; pointer-events: none; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: #111; white-space: nowrap;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; opacity: 0; transition: opacity .12s; }
+  #hover.on { opacity: 1; }
+
+  #info { position: absolute; right: 0; bottom: 12px; width: 300px; font-size: 15px; line-height: 1.3; color: #8a8a8a;
+    text-shadow: 0 0 4px #fff, 0 0 4px #fff; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .25s, transform .25s; }
+  #info.show { opacity: 1; transform: none; pointer-events: auto; }
+  #info p { margin: 0; }
+  #info b { color: #222; font-weight: 400; }
+  #info table { border-collapse: collapse; margin-top: 10px; font-size: 12px; line-height: 1.35; }
+  #info td { padding: 2px 10px 2px 0; vertical-align: top; }
+  #info td:first-child { color: #b0b0b0; white-space: nowrap; }
+  #info td:last-child { color: #666; }
+  #infoX { position: absolute; top: -26px; right: 0; border: 0; background: none; font-size: 18px; color: #b0b0b0; cursor: pointer; padding: 0; }
+
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid #f0f0f0; }
+  #systems { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  #systems button { display: flex; align-items: center; gap: 7px; border: 0; background: none; padding: 3px 0; cursor: pointer;
+    font-size: 11px; letter-spacing: .08em; color: #222; transition: opacity .2s; }
+  #systems button i { display: inline-block; width: 18px; height: 3px; }
+  #systems button i.g { height: 0; border-top: 1px solid #9a9a9a; }
+  #systems button b { font-weight: 700; }
+  #systems button span { font-weight: 400; letter-spacing: .02em; color: #8a8a8a; }
+  #systems button.off { opacity: .28; }
+  #hint { font-size: 11px; color: #a8a8a8; }
+
+  @media (max-width: 760px) {
+    .page { padding: 18px 16px 10px; }
+    h1 { font-size: 24px; margin: 0 0 6px; }
+    .lead { flex-direction: column; align-items: flex-start; gap: 10px; }
+    #modes { gap: 14px; flex-wrap: wrap; }
+    #modes button { font-size: 13px; }
+    #hint { display: none; }
+    #systems { gap: 2px 12px; }
+    #info { width: auto; left: 0; font-size: 13px; }
+  }
+  @media (max-height: 700px) { .page { padding-top: 20px; } h1 { font-size: 30px; margin: 0 0 6px; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="page">
+  <h1>Plumbing System</h1>
+  <div class="lead">
+    <p id="lead"></p>
+    <div id="modes"><button data-m="down" class="on">Feed down</button><button data-m="up">Feed up</button><i class="sep"></i><button data-s="water" class="on">Water supply</button><button data-s="waste" class="on">Waste</button><button data-s="soil" class="on">Soil</button><button data-s="fire" class="on">Fire</button></div>
+  </div>
+
+  <div id="view">
+    <div id="gl"></div>
+    <div id="hover"></div>
+    <div id="info"><button id="infoX" aria-label="Close">×</button><p><b id="infoT"></b> - <span id="infoD"></span></p><table id="infoP"></table></div>
+  </div>
+
+  <div class="foot">
+    <div id="systems">
+      <button data-g="city"><i style="background:#1f3bff"></i><b>CITY</b><span>City Water</span></button>
+      <button data-g="cw"><i style="background:#00c8ff"></i><b>CW</b><span>Cold Water</span></button>
+      <button data-g="sw"><i style="background:#d2691e"></i><b>SOIL</b><span>Soil (toilets)</span></button>
+      <button data-g="ww"><i style="background:#ffc21a"></i><b>WASTE</b><span>Waste (basins, drains)</span></button>
+      <button data-g="v"><i style="background:#9a9a9a"></i><b>VENT</b><span>Vent</span></button>
+      <button data-g="air"><i style="background:#ff3cc7"></i><b>AIR</b><span>Aeration Air</span></button>
+      <button data-g="te"><i style="background:#2bff3a"></i><b>TE</b><span>Treated Effluent</span></button>
+      <button data-g="sl"><i style="background:#8b4513"></i><b>SL</b><span>Sludge</span></button>
+      <button data-g="fp"><i style="background:#ff1f3d"></i><b>FP</b><span>Fire Pipe</span></button>
+      <button data-g="spr"><i style="background:#ff8fa0"></i><b>SPR</b><span>Sprinkler</span></button>
+      <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
+      <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
+    </div>
+    <div id="hint">Drag to rotate · right-drag to pan · scroll to zoom · double-click to reset</div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- renderer / camera (same as the HVAC page) ---------- */
+const view = document.getElementById('view');
+const glWrap = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+glWrap.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const BASE = 10;
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 500);
+const DIR = new THREE.Vector3(-0.42, 0.2, 1).normalize();
+camera.position.copy(DIR).multiplyScalar(80);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minZoom = 0.35; controls.maxZoom = 8;
+let tw = null;
+controls.addEventListener('start', () => { tw = null; });
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d3ca, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+sun.position.set(-14, 30, 22); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.5);
+fill.position.set(18, 10, -14); scene.add(fill);
+
+function resize() {
+  const w = glWrap.clientWidth, h = glWrap.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h);
+  const a = w / h, hh = BASE * Math.max(1, 1.6 / a);   // keep building + treatment plant in view on narrow screens
+  camera.left = -hh * a; camera.right = hh * a; camera.top = hh; camera.bottom = -hh;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(glWrap);
+
+/* ---------- system colours ---------- */
+const SYS = { city: 0x1f3bff, cw: 0x00c8ff, sw: 0xd2691e, sew: 0xd2691e, ww: 0xffc21a, v: 0x9a9a9a, air: 0xff3cc7, te: 0x2bff3a, pub: 0x8a96a3, sl: 0x8b4513, fw: 0xff1f3d, spr: 0xff8fa0 };
+const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), ['sw', 'sew', 'sl'].includes(k) ? 0.35 : 0.72).getHex()]));
+const SYS_GROUP = { city: 'city', cw: 'cw', sw: 'sw', sew: 'sw', ww: 'ww', v: 'v', air: 'air', te: 'te', pub: 'te', sl: 'sl', fw: 'fp', spr: 'spr' };
+
+/* ---------- part registry ---------- */
+const meshes = []; const reg = {}; const clickables = [];
+let CURM = 'both';
+function mk(geo, pos, key, parent, opt = {}) {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0,
+    transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  m.position.set(...pos);
+  if (opt.rot) m.rotation.set(...opt.rot);
+  parent.add(m);
+  const role = opt.role || 'equip';
+  const group = opt.group || (opt.sys ? SYS_GROUP[opt.sys] : (['struct', 'volume', 'ground'].includes(role) ? 'building' : 'equip'));
+  m.userData = { key, role, sys: opt.sys || null, group, mode: opt.mode || CURM };
+  if (opt.edges !== false) {
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ transparent: true }));
+    m.add(e); m.userData.edges = e;
+  }
+  meshes.push(m); (reg[key] ??= []).push(m);
+  if (opt.click !== false) clickables.push(m);
+  return m;
+}
+const box = (w, h, d, pos, key, parent, opt) => mk(new THREE.BoxGeometry(w, h, d), pos, key, parent, opt);
+function cyl(r, len, pos, axis, key, parent, opt = {}) {
+  const g = new THREE.CylinderGeometry(r, r, len, opt.seg || 28);
+  if (axis === 'x') g.rotateZ(Math.PI / 2);
+  if (axis === 'z') g.rotateX(Math.PI / 2);
+  return mk(g, pos, key, parent, opt);
+}
+function seg(a, b, t, key, parent, opt) {
+  return box(Math.abs(b[0] - a[0]) + t, Math.abs(b[1] - a[1]) + t, Math.abs(b[2] - a[2]) + t,
+    [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], key, parent, opt);
+}
+// pipe run: a cylinder per straight piece, a ball at every bend so corners close round
+function run(pts, t, key, parent, opt) {
+  const r = t / 2, o = { ...opt, seg: 18 };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const len = Math.hypot(...d); if (len < 1e-6) continue;
+    const axis = Math.abs(d[0]) > 1e-6 ? 'x' : Math.abs(d[1]) > 1e-6 ? 'y' : 'z';
+    cyl(r, len, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], axis, key, parent, o);
+  }
+  for (let i = 1; i < pts.length - 1; i++) mk(new THREE.SphereGeometry(r, 18, 10), pts[i], key, parent, opt);
+}
+// nominal pipe sizes (DN, mm); drawn 1.5 × real diameter, never thinner than 40 mm so small pipes stay visible
+const DN = {
+  city: 65, suction: 100, transfer: 65, riser: 65, rbSuction: 50, rbRiser: 50, branch: 40, wcDrop: 15, urDrop: 25, bsDrop: 15, ptank: 25,
+  wcSoil: 100, urSoil: 50, soilBranch: 100, soilStack: 100, soilDrain: 150,
+  basinWaste: 40, fdWaste: 65, wasteBranch: 65, wasteStack: 75, wasteDrain: 100,
+  ventBranch: 50, ventStack: 75, sewer: 150, eqDis: 80, effluent: 150, airMain: 80, airLat: 50, rs: 80, ws: 50, sludgeSuction: 100, chlorine: 25,
+  fireSuction: 150, fireHeader: 150, jockey: 40, standpipe: 150, hoseValve: 65, fdc: 100, sprFeed: 100, sprMain: 80, sprBranch: 32, sprDrop: 25,
+};
+const T = k => Math.max(DN[k] * 1.5, 40) / 1000;
+const pipe = sys => ({ role: 'pipe', sys, edges: false });
+
+/* ---------- building: same 4-storey frame as the HVAC page ---------- */
+const bld = new THREE.Group(); scene.add(bld);
+const SLAB = 0.30, CEIL = 2.80, RY = 16;
+const FLOORS = [0, 4, 8, 12];
+for (const y of [...FLOORS, RY]) box(24, SLAB, 8, [0, y - SLAB / 2, 0], 'slab', bld, { role: 'struct', click: false, mode: 'all' });
+// ground: a see-through sheet so the drains and the treatment plant below it stay readable
+box(80, 0.02, 60, [0, -0.16, 0], 'ground', bld, { role: 'ground', click: false, edges: false, mode: 'all' });
+
+const geo = (g, pos, key, opt) => mk(g, pos, key, bld, opt);
+const D = { role: 'detail', edges: false };
+function pumpAt(x, z, key, y = 0, m = '-z', motor = true) {
+  const ax = m[1], sg = m[0] === '-' ? -1 : 1;
+  const at = d => ax === 'x' ? [x + sg * d, 0, z] : [x, 0, z + sg * d];
+  const P3 = (d, h) => { const q = at(d); q[1] = y + h; return q; };
+  const L = (a, w, h) => ax === 'x' ? [a, h, w] : [w, h, a];
+  box(...L(1.35, 0.62, 0.08), P3(0.5, 0.04), key, bld);
+  cyl(0.3, 0.3, P3(0, 0.5), ax, key, bld, { seg: 32 });
+  box(...L(0.3, 0.3, 0.2), P3(0, 0.18), key, bld, D);
+  cyl(0.1, 0.22, P3(0.3, 0.5), ax, key, bld, D);
+  if (!motor) return;
+  cyl(0.21, 0.6, P3(0.72, 0.5), ax, key, bld, { seg: 28 });
+  cyl(0.17, 0.1, P3(1.07, 0.5), ax, key, bld, D);
+  box(...L(0.5, 0.32, 0.22), P3(0.72, 0.19), key, bld, D);
+}
+function vessel(x, y, z, key) {
+  cyl(0.3, 0.7, [x, y + 0.6, z], 'y', key, bld, { seg: 32 });
+  geo(new THREE.SphereGeometry(0.3, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), [x, y + 0.95, z], key);
+  for (let i = 0; i < 3; i++) { const t = i * 2.094; box(0.05, 0.25, 0.05, [x + Math.cos(t) * 0.22, y + 0.125, z + Math.sin(t) * 0.22], key, bld, D); }
+}
+// panel water tank on a base: body, panel joint lines, manhole on top
+function panelTank(cx, y0, cz, w, h, d, key) {
+  for (const z of [cz - d / 2 + 0.3, cz + d / 2 - 0.3]) box(w, 0.2, 0.22, [cx, y0 + 0.1, z], key, bld, D);
+  box(w, h, d, [cx, y0 + 0.2 + h / 2, cz], key, bld);
+  for (let x = cx - w / 2 + 1; x < cx + w / 2 - 0.1; x += 1) for (const z of [cz - d / 2 - 0.01, cz + d / 2 + 0.01]) box(0.025, h, 0.02, [x, y0 + 0.2 + h / 2, z], key, bld, D);
+  for (const z of [cz - d / 2 - 0.01, cz + d / 2 + 0.01]) box(w, 0.025, 0.02, [cx, y0 + 0.2 + h / 2, z], key, bld, D);
+  cyl(0.25, 0.08, [cx + w / 2 - 0.5, y0 + 0.24 + h, cz], 'y', key, bld, { seg: 28 });
+}
+
+/* ---------- toilet room on every floor: 3 WC cubicles, 2 urinals, 2 basins, 1 floor drain ---------- */
+const WCX = [-11, -10, -9], URX = [-7.8, -7.0], BSX = [-5.8, -5.0], FDX = [-7.0];
+const ZW = -3.75;                                    // cold-water drops run inside the duct wall
+const ZC = -3.6;                                     // face of the duct wall: every fixture hangs on it
+// pipe shaft, left to right: every vertical pipe on its own x, so none hide each other in the front view
+const SX = -4.0, VX = -3.5, WX = -3.0, RBX = -2.5, DX = -2.0, UX = -1.5;   // soil · vent · waste · roof-booster riser · main riser · transfer
+for (const f of FLOORS) {
+  // walls of the toilet room and the pipe shaft
+  box(10.9, CEIL, 0.1, [-6.55, f + CEIL / 2, -1.0], 'wall', bld, { role: 'volume', click: false, mode: 'all' });
+  box(0.1, CEIL, 3.0, [-1.1, f + CEIL / 2, -2.5], 'wall', bld, { role: 'volume', click: false, mode: 'all' });
+  // duct wall: a 1.2 m high false wall along the back, hiding cisterns and pipes (see-through here)
+  box(7.15, 1.2, 0.4, [-8.025, f + 0.6, -3.8], 'chase', bld, { role: 'partition' });
+  for (const x of WCX) {
+    // wall-hung WC: bowl off the duct wall with a rounded front, seat, concealed cistern, flush plate
+    box(0.36, 0.3, 0.28, [x, f + 0.4, ZC + 0.14], 'wc', bld);
+    cyl(0.18, 0.3, [x, f + 0.4, ZC + 0.28], 'y', 'wc', bld, { seg: 32 });
+    box(0.36, 0.025, 0.28, [x, f + 0.565, ZC + 0.14], 'wc', bld, D);
+    cyl(0.18, 0.025, [x, f + 0.565, ZC + 0.28], 'y', 'wc', bld, { ...D, seg: 32 });
+    box(0.4, 0.5, 0.12, [x, f + 0.85, -3.85], 'wc', bld, D);
+    box(0.22, 0.14, 0.015, [x, f + 1.0, ZC + 0.008], 'wc', bld, D);
+  }
+  for (const x of URX) {
+    // wall-hung urinal: half-round front
+    const u = geo(new THREE.CylinderGeometry(0.19, 0.16, 0.55, 28, 1, false, -Math.PI / 2, Math.PI), [x, f + 0.85, ZC], 'urinal');
+    u.scale.z = 1.5;
+  }
+  box(0.03, 0.85, 0.45, [-7.4, f + 0.975, ZC + 0.225], 'uscreen', bld, { role: 'partition' });
+  // counter with undermount basins and deck taps
+  box(1.8, 0.04, 0.55, [-5.4, f + 0.85, ZC + 0.275], 'basin', bld);
+  box(1.8, 0.12, 0.02, [-5.4, f + 0.77, ZC + 0.54], 'basin', bld, D);
+  for (const x of BSX) {
+    cyl(0.2, 0.14, [x, f + 0.76, -3.3], 'y', 'basin', bld, { seg: 32 });
+    cyl(0.17, 0.005, [x, f + 0.873, -3.3], 'y', 'basin', bld, { ...D, seg: 32 });
+    cyl(0.018, 0.24, [x, f + 0.99, -3.52], 'y', 'basin', bld, D);
+    cyl(0.016, 0.14, [x, f + 1.105, -3.45], 'z', 'basin', bld, D);
+    cyl(0.016, 0.05, [x, f + 1.085, -3.38], 'y', 'basin', bld, D);
+  }
+  // WC cubicles: partitions and doors, raised 15 cm off the floor
+  for (const x of [-11.5, -10.5, -9.5, -8.5]) box(0.03, 1.85, 1.6, [x, f + 1.075, -2.8], 'cubicle', bld, { role: 'partition' });
+  for (const x0 of [-11.5, -10.5, -9.5]) {
+    box(0.3, 1.85, 0.03, [x0 + 0.15, f + 1.075, -2.0], 'cubicle', bld, { role: 'partition' });
+    box(0.68, 1.85, 0.03, [x0 + 0.66, f + 1.075, -2.0], 'cubicle', bld, { role: 'partition' });
+    box(0.03, 0.12, 0.04, [x0 + 0.38, f + 1.0, -1.97], 'cubicle', bld, D);
+  }
+  for (const x of FDX) box(0.18, 0.02, 0.18, [x, f + 0.01, -2.2], 'fdrain', bld);
+}
+
+/* ---------- water storage and pumps ---------- */
+// tank: thin concrete shell (see-through) with its liquid inside
+function tank(x0, x1, z0, z1, key, liq, level, bottom = -3.5, top = -0.05) {
+  const w = x1 - x0, d = z1 - z0, h = top - bottom;
+  box(w, h, d, [(x0 + x1) / 2, bottom + h / 2, (z0 + z1) / 2], key, bld, { role: 'tank' });
+  if (liq) box(w - 0.16, level - bottom - 0.08, d - 0.16, [(x0 + x1) / 2, (level + bottom + 0.08) / 2, (z0 + z1) / 2], key, bld, { role: 'liquid', sys: liq, edges: false, group: SYS_GROUP[liq] });
+}
+CURM = 'both';
+// city water: street main → meter → down through the floor into the underground tank (inlet stops above the water: air gap)
+const CITY = [[-15, -0.6, 2.2], [-13.4, -0.6, 2.2], [-13.4, 1.4, 2.2], [-12.2, 1.4, 2.2], [-9.6, 1.4, 2.2], [-9.6, -0.7, 2.2]];
+cyl(0.15, 0.5, [-12.6, 1.4, 2.2], 'x', 'meter', bld, { seg: 28 });
+cyl(0.14, 0.1, [-12.6, 1.6, 2.2], 'y', 'meter', bld, { seg: 28 });
+run(CITY, T('city'), 'city', bld, pipe('city'));
+// underground tank below the floor-1 slab, access cover in the floor
+tank(-10, -6, 1.0, 3.4, 'gtank', 'cw', -0.9, -3.0, -0.35);
+box(0.7, 0.05, 0.7, [-7.0, 0.03, 1.6], 'gtank', bld);
+// pump suction drops into the tank (foot valve at the end)
+const SUCT = [[-6.5, -2.6, 2.2], [-6.5, 0.5, 2.2], [-4.75, 0.5, 2.2]];
+run(SUCT, T('suction'), 'cwup', bld, pipe('cw'));
+cyl(0.12, 0.2, [-6.5, -2.65, 2.2], 'y', 'cwup', bld, { ...D, group: 'cw' });
+
+// cold-water risers, floor branches and fixture drops
+const UPG = [[-4.6, 0.8, 2.2], [-4.6, 3.4, 2.2], [UX, 3.4, 2.2], [UX, 3.4, ZW], [UX, RY + 3.2, ZW], [UX, RY + 3.2, -2.4], [-6.8, RY + 3.2, -2.4], [-6.8, RY + 2.6, -2.4]];   // ends inside the tank, above the water (air gap)
+const HDR = [[-5.0, RY + 1.2, -2.4], [-5.0, RY + 0.6, -2.4]];                                   // roof tank bottom outlet
+const DNG = [...HDR, [DX, RY + 0.6, -2.4], [DX, RY + 0.6, ZW], [DX, 3.2, ZW]];                    // feed down: L01–L02 by gravity
+const RBS = [...HDR, [-3.8, RY + 0.6, -2.4], [-3.8, RY + 0.6, -0.6], [-4.05, RY + 0.6, -0.6]];  // roof booster suction
+const RBD = [[-4.2, RY + 0.8, -0.6], [-4.2, RY + 0.95, -0.6], [RBX, RY + 0.95, -0.6], [RBX, RY + 0.95, ZW], [RBX, 11.2, ZW]];   // L03–L04
+const BST = [[-4.6, 0.8, 2.2], [-4.6, 3.2, 2.2], [DX, 3.2, 2.2], [DX, 3.2, ZW], [DX, 15.2, ZW]];   // feed up, in the ceiling void
+const PTK = [[-4.6, 1.6, 2.2], [-4.6, 1.6, 0.9], [-4.6, 1.25, 0.9]];
+const FIX = [...WCX.map(x => [x, 1.1]), ...URX.map(x => [x, 1.2]), ...BSX.map(x => [x, 0.75])];
+// drops end on the cistern top, the urinal flush valve, or under the counter below the tap
+const DRP = (f, x, h) => BSX.includes(x) ? [[x, f + 3.2, ZW], [x, f + h, ZW], [x, f + h, -3.52]] : [[x, f + 3.2, ZW], [x, f + h, ZW]];
+const UPPER = f => f >= 8;                       // floors fed by the roof booster in feed-down mode
+
+CURM = 'down';
+pumpAt(-4.6, 2.2, 'tpump', 0, '+x');
+run(UPG, T('transfer'), 'cwup', bld, pipe('cw'));
+run(DNG, T('riser'), 'cwdn', bld, pipe('cw'));
+// roof tank on a low steel stand
+for (const [dx, dz] of [[-1.35, -1.05], [1.35, -1.05], [-1.35, 1.05], [1.35, 1.05]]) box(0.12, 1.0, 0.12, [-6 + dx, RY + 0.5, -2.4 + dz], 'rtank', bld, D);
+panelTank(-6, RY + 1.0, -2.4, 3, 1.6, 2.4, 'rtank');
+// roof booster for the two top floors
+pumpAt(-4.2, -0.6, 'rbpump', RY, '-x');
+box(0.4, 1.0, 0.25, [-3.2, RY + 0.5, 0.2], 'rbpump', bld);
+run(RBS.slice(2), T('rbSuction'), 'rbr', bld, pipe('cw'));
+run(RBD, T('rbRiser'), 'rbr', bld, pipe('cw'));
+CURM = 'up';
+pumpAt(-4.6, 2.2, 'bpump', 0, '+x');
+box(0.5, 1.4, 0.3, [-3.0, 0.7, 3.4], 'bpump', bld);
+run(BST, T('riser'), 'cwdn', bld, pipe('cw'));
+run(PTK, T('ptank'), 'ptank', bld, pipe('cw'));
+vessel(-4.6, 0, 0.9, 'ptank');
+CURM = 'both';
+for (const f of FLOORS) {
+  const rx = UPPER(f) ? RBX : DX;
+  run([[rx, f + 3.2, ZW], [-11, f + 3.2, ZW]], T('branch'), 'cwbr', bld, pipe('cw'));
+  if (UPPER(f)) { CURM = 'up'; run([[DX, f + 3.2, ZW], [RBX, f + 3.2, ZW]], T('branch'), 'cwbr', bld, pipe('cw')); CURM = 'both'; }
+  for (const [x, h] of FIX) run(DRP(f, x, h), T(WCX.includes(x) ? 'wcDrop' : URX.includes(x) ? 'urDrop' : 'bsDrop'), 'cwbr', bld, pipe('cw'));
+  box(0.11, 0.13, 0.11, [-3.25, f + 3.2, ZW], 'brvalve', bld, { group: 'cw' });
+}
+
+/* ---------- soil, waste and vent ---------- */
+const ZS = -3.45, ZWW = -2.95, VZ = -3.2, ZWD = -1.8;   // ZWD: the waste drain runs 1.65 m away from the soil drain under the ground
+const US = f => f - 0.55;
+const UWf = f => f - 0.85;
+const soilDrop = (f, x) => WCX.includes(x) ? [[x, f + 0.32, ZC], [x, f + 0.32, -3.72], [x, US(f), -3.72], [x, US(f), ZS]] : [[x, f + 0.6, ZC], [x, f + 0.6, -3.85], [x, US(f), -3.85], [x, US(f), ZS]];
+const wasteDrop = (f, x) => BSX.includes(x) ? [[x, f + 0.69, -3.3], [x, f + 0.5, -3.3], [x, f + 0.5, -3.7], [x, UWf(f), -3.7], [x, UWf(f), ZWW]] : [[x, f, -2.2], [x, UWf(f), -2.2], [x, UWf(f), ZWW]];
+const SOIL_STACK = [[SX, US(12), ZS], [SX, -0.9, ZS], [13.3, -0.9, ZS]];
+const WASTE_STACK = [[WX, UWf(12), ZWW], [WX, -1.6, ZWW], [WX, -1.6, ZWD], [13.3, -1.6, ZWD]];   // laid 0.7 m below the soil drain
+const brVent = f => [[-11.3, US(f), ZS], [-11.3, US(f), -3.8], [-11.3, f + 1.6, -3.8], [-11.3, f + 1.6, -3.95], [VX, f + 1.6, -3.95], [VX, f + 1.6, VZ]];
+for (const f of FLOORS) {
+  run([[-11.3, US(f), ZS], [SX, US(f), ZS]], T('soilBranch'), 'soil', bld, pipe('sw'));
+  for (const x of [...WCX, ...URX]) run(soilDrop(f, x), T(WCX.includes(x) ? 'wcSoil' : 'urSoil'), 'soil', bld, pipe('sw'));
+  run([[FDX[0], UWf(f), ZWW], [WX, UWf(f), ZWW]], T('wasteBranch'), 'waste', bld, pipe('ww'));
+  for (const x of [...BSX, ...FDX]) run(wasteDrop(f, x), T(BSX.includes(x) ? 'basinWaste' : 'fdWaste'), 'waste', bld, pipe('ww'));
+  run(brVent(f), T('ventBranch'), 'vent', bld, pipe('v'));
+}
+run(SOIL_STACK.slice(0, 2), T('soilStack'), 'soil', bld, pipe('sw'));
+run(SOIL_STACK.slice(1), T('soilDrain'), 'soil', bld, pipe('sw'));
+run(WASTE_STACK.slice(0, 2), T('wasteStack'), 'waste', bld, pipe('ww'));
+run(WASTE_STACK.slice(1), T('wasteDrain'), 'waste', bld, pipe('ww'));
+// vent stack: tied to the foot and the top of both stacks, open above the roof
+run([[VX, 0.2, VZ], [VX, RY + 0.8, VZ]], T('ventStack'), 'vent', bld, pipe('v'));
+run([[SX, 0.4, ZS], [VX, 0.4, ZS], [VX, 0.4, VZ]], T('ventBranch'), 'vent', bld, pipe('v'));
+run([[WX, 0.2, ZWW], [VX, 0.2, ZWW], [VX, 0.2, VZ]], T('ventBranch'), 'vent', bld, pipe('v'));
+run([[SX, US(12), ZS], [SX, 13.0, ZS], [VX, 13.0, ZS], [VX, 13.0, VZ]], T('ventBranch'), 'vent', bld, pipe('v'));
+run([[WX, UWf(12), ZWW], [WX, 13.3, ZWW], [VX, 13.3, ZWW], [VX, 13.3, VZ]], T('ventBranch'), 'vent', bld, pipe('v'));
+cyl(0.13, 0.08, [VX, RY + 0.86, VZ], 'y', 'ventcap', bld, { seg: 24 });
+
+/* ---------- treatment plant (activated sludge), below ground beside the building ---------- */
+// soil and waste each reach their own inspection chamber, then join
+tank(13.05, 13.95, -3.9, -3.0, 'mh', 'sew', -1.3, -1.7);
+tank(13.05, 13.95, -2.25, -1.35, 'mhw', 'sew', -1.8, -2.3);
+run([[13.5, -1.3, -3.0], [13.5, -1.3, -2.25]], T('sewer'), 'sew', bld, pipe('sew'));
+run([[13.5, -1.9, -1.35], [13.5, -1.9, 0], [14.5, -1.9, 0]], T('sewer'), 'sew', bld, pipe('sew'));
+tank(14.5, 15.5, -1.2, 1.2, 'screen', 'sew', -2.0, -2.6);
+for (let i = 0; i < 7; i++) box(0.025, 1.6, 0.025, [15.0, -1.75, -0.9 + i * 0.3], 'screen', bld, { rot: [0, 0, 0.45], role: 'detail', edges: false });
+tank(15.5, 18, -1.5, 1.5, 'eq', 'sew', -2.1);
+box(0.4, 0.5, 0.4, [17.3, -3.2, 0.8], 'eqpump', bld);
+run([[17.3, -2.95, 0.8], [17.3, -0.5, 0.8], [18.5, -0.5, 0.8], [18.5, -0.95, 0.8]], T('eqDis'), 'eqpump', bld, pipe('sew'));
+tank(18, 21, -1.5, 1.5, 'aer', 'sew', -0.9);
+tank(21, 22.8, -1.5, 1.5, 'sed', 'sew', -0.95);
+geo(new THREE.CylinderGeometry(0.75, 0.12, 1.3, 4, 1, true).rotateY(Math.PI / 4), [21.9, -2.75, 0], 'sed', D);   // sludge hopper
+tank(22.8, 24, -1.0, 1.0, 'chl', 'te', -1.05, -2.5);
+for (const [z, dz] of [[-0.35, 0], [0.35, 0]]) box(0.9, 1.3, 0.04, [23.3 + dz, -1.8, z], 'chl', bld, D);   // baffles
+tank(24.6, 25.4, -0.4, 0.4, 'fmh', 'te', -1.7, -2.2);
+run([[24.0, -1.2, 0], [25.0, -1.2, 0]], T('effluent'), 'te', bld, pipe('te'));
+run([[25.4, -1.6, 0], [26.5, -1.6, 0]], T('effluent'), 'te', bld, pipe('te'));
+cyl(0.38, 18, [26.9, -1.9, 0], 'z', 'pubsewer', bld, { seg: 32 });
+// aeration: blower on the ground, air main down to diffusers on the tank floor
+box(0.9, 0.7, 0.7, [19.5, 0.2, 2.6], 'blower', bld);
+cyl(0.18, 0.5, [20.2, 0.2, 2.6], 'x', 'blower', bld, D);
+const AIRP = [[19.5, 0.35, 2.25], [19.5, 0.35, 1.2], [19.5, -3.2, 1.2], [19.5, -3.2, 0]];
+run(AIRP, T('airMain'), 'airp', bld, pipe('air'));
+run([[18.4, -3.2, 0], [20.6, -3.2, 0]], T('airMain'), 'airp', bld, pipe('air'));
+for (const x of [18.6, 19.5, 20.4]) {
+  run([[x, -3.28, -1.2], [x, -3.28, 1.2]], T('airLat'), 'airp', bld, pipe('air'));
+  for (const z of [-0.9, -0.3, 0.3, 0.9]) cyl(0.12, 0.03, [x, -3.24, z], 'y', 'airp', bld, { ...D, group: 'air' });
+}
+// return sludge back to aeration, excess sludge to the holding tank
+box(0.35, 0.45, 0.35, [21.6, -3.15, 0.6], 'rspump', bld);
+const RS = [[21.6, -2.95, 0.6], [21.6, -0.4, 0.6], [20.3, -0.4, 0.6], [20.3, -0.95, 0.6]];
+const WS = [[21.6, -0.4, 0.6], [21.6, -0.4, -3.0], [21.6, -1.3, -3.0]];
+run(RS, T('rs'), 'rs', bld, pipe('sl'));
+run(WS, T('ws'), 'ws', bld, pipe('sl'));
+tank(19.5, 22.8, -3.9, -2.5, 'sludge', 'sl', -1.5);
+run([[20.0, -3.0, -3.2], [20.0, 0.3, -3.2]], T('sludgeSuction'), 'sludge', bld, pipe('sl'));
+cyl(0.14, 0.08, [20.0, 0.34, -3.2], 'y', 'sludge', bld, { seg: 24 });
+// chlorine dosing
+vessel(23.4, -0.1, 2.4, 'chldose');
+run([[23.4, 0.3, 2.1], [23.4, 0.3, 0.6], [23.4, -0.85, 0.6]], T('chlorine'), 'chldose', bld, pipe('te'));
+
+/* ---------- fire protection: fire tank, fire pumps, standpipe with hose cabinets, sprinklers, fire department inlet ---------- */
+CURM = 'both';
+const FRX = 3.0, FRZ = -3.6;                       // standpipe: against the back wall, mid-building, apart from the toilet shaft
+// fire water tank: its own concrete tank beside the domestic tank, much bigger than it
+tank(-5.9, -0.5, -0.8, 3.4, 'ftank', 'fw', -0.9, -3.0, -0.35);   // ≈ 2.4 × the plan area of the domestic tank
+box(0.7, 0.05, 0.7, [-2.4, 0.03, 2.0], 'ftank', bld);
+// fire pumps on the floor above the tank: electric, diesel, jockey
+const FP_Z = { fpe: 1.4, fpd: 2.5, fpj: 3.5 };
+for (const k of ['fpe', 'fpd']) {
+  const z = FP_Z[k];
+  pumpAt(0.6, z, k, 0, '+x', k !== 'fpd');   // the diesel pump is driven by its engine, not a motor
+  run([[-1.0, -2.6, z], [-1.0, 0.5, z], [0.45, 0.5, z]], T('fireSuction'), 'fsuct', bld, pipe('fw'));
+  cyl(0.16, 0.2, [-1.0, -2.65, z], 'y', 'fsuct', bld, { ...D, group: 'fp' });
+  run([[0.6, 0.8, z], [0.6, 1.8, z]], T('fireHeader'), 'fhead', bld, pipe('fw'));
+}
+// on every pump outlet: check valve (no water back into the pump), then a shut-off valve with a handwheel
+for (const z of Object.values(FP_Z)) {
+  box(0.26, 0.2, 0.26, [0.6, 1.15, z], 'fpv', bld, { group: 'fp' });
+  box(0.22, 0.24, 0.22, [0.6, 1.5, z], 'fpv', bld, { group: 'fp' });
+  cyl(0.11, 0.02, [0.6, 1.5, z + 0.16], 'z', 'fpv', bld, { ...D, seg: 20, group: 'fp' });
+}
+// diesel engine, radiator and day tank behind the diesel pump
+box(0.9, 0.7, 0.6, [1.5, 0.45, FP_Z.fpd], 'fpd', bld);
+box(0.12, 0.7, 0.6, [2.05, 0.45, FP_Z.fpd], 'fpd', bld, D);
+box(0.5, 0.8, 0.4, [2.9, 0.4, 3.0], 'fpd', bld);
+// jockey pump: small vertical multistage
+box(0.4, 0.06, 0.4, [0.6, 0.03, FP_Z.fpj], 'fpj', bld, D);
+cyl(0.1, 0.55, [0.6, 0.34, FP_Z.fpj], 'y', 'fpj', bld, { seg: 24 });
+cyl(0.12, 0.25, [0.6, 0.74, FP_Z.fpj], 'y', 'fpj', bld, { seg: 24 });
+run([[-1.0, -2.6, 3.1], [-1.0, 0.25, 3.1], [-1.0, 0.25, FP_Z.fpj], [0.6, 0.25, FP_Z.fpj]], T('jockey'), 'fsuct', bld, pipe('fw'));   // drops inside the tank wall
+cyl(0.09, 0.15, [-1.0, -2.65, 3.1], 'y', 'fsuct', bld, { ...D, group: 'fp' });
+run([[0.6, 0.87, FP_Z.fpj], [0.6, 1.8, FP_Z.fpj]], T('jockey'), 'fhead', bld, pipe('fw'));
+// one controller per pump
+for (const z of [1.4, 2.5, 3.5]) box(0.5, 1.4, 0.3, [4.6, 0.7, z], 'fctrl', bld);
+// header → standpipe
+const FHEAD = [[0.6, 1.8, FP_Z.fpj], [0.6, 1.8, FRZ], [FRX, 1.8, FRZ]];
+run(FHEAD, T('fireHeader'), 'fhead', bld, pipe('fw'));
+run([[FRX, 1.2, FRZ], [FRX, RY + 1.0, FRZ]], T('standpipe'), 'fsp', bld, pipe('fw'));   // base below the header, with a drain valve
+box(0.18, 0.18, 0.18, [FRX, 1.2, FRZ], 'fsp', bld, { group: 'fp' });
+// roof: test valve and air release at the top of the standpipe
+box(0.22, 0.22, 0.22, [FRX, RY + 1.0, FRZ], 'ftest', bld, { group: 'fp' });
+run([[FRX, RY + 1.0, FRZ], [FRX + 0.6, RY + 1.0, FRZ], [FRX + 0.6, RY + 0.6, FRZ]], T('hoseValve'), 'ftest', bld, pipe('fw'));
+// fire department inlet on the front wall, check valve, straight into the standpipe above the pump header
+cyl(0.09, 0.25, [5.8, 0.8, 4.2], 'z', 'fdc', bld, { seg: 20 }); cyl(0.09, 0.25, [6.2, 0.8, 4.2], 'z', 'fdc', bld, { seg: 20 });
+box(0.7, 0.35, 0.12, [6.0, 0.8, 4.05], 'fdc', bld);
+run([[6.0, 0.8, 3.95], [6.0, 0.8, 3.8], [6.0, 2.4, 3.8], [6.0, 2.4, FRZ], [FRX, 2.4, FRZ]], T('fdc'), 'fdc', bld, pipe('fw'));
+box(0.24, 0.24, 0.24, [6.0, 1.6, 3.8], 'fdc', bld, { group: 'fp' });
+// every floor: hose cabinet, zone control valve, sprinkler main, branches every 3 m, pendant heads at the ceiling
+const SPY = 3.0, SBX = [-10.5, -7.5, -5.0, -0.6, 1.5, 4.5, 7.5, 10.5], SHZ = [-2.2, 0, 2.2];
+for (const f of FLOORS) {
+  box(0.75, 0.9, 0.25, [3.85, f + 1.3, -3.7], 'fhc', bld);
+  box(0.6, 0.6, 0.02, [3.85, f + 1.3, -3.565], 'fhc', bld, D);
+  run([[FRX, f + 1.5, FRZ], [3.6, f + 1.5, FRZ]], T('hoseValve'), 'fhc', bld, pipe('fw'));
+  run([[FRX, f + SPY, FRZ], [FRX, f + SPY, 0]], T('sprFeed'), 'sprm', bld, pipe('spr'));
+  box(0.2, 0.26, 0.2, [FRX, f + SPY, -2.6], 'zcv', bld, { group: 'spr' });
+  run([[-11, f + SPY, 0], [11, f + SPY, 0]], T('sprMain'), 'sprm', bld, pipe('spr'));
+  for (const x of SBX) {
+    run([[x, f + SPY, -2.6], [x, f + SPY, 2.6]], T('sprBranch'), 'sprb', bld, pipe('spr'));
+    for (const z of SHZ) {
+      run([[x, f + SPY, z], [x, f + 2.82, z]], T('sprDrop'), 'shead', bld, pipe('spr'));
+      cyl(0.06, 0.012, [x, f + 2.8, z], 'y', 'shead', bld, { seg: 16, group: 'spr' });
+    }
+  }
+}
+
+/* ---------- look ---------- */
+const S = {
+  struct: [0xf6f5f2, 0.3], volume: [0xf6f5f2, 0.22], equip: [0xfbfaf8, 1], detail: 0xd2ccc1,
+  edge: 0xb9b2a6, structEdge: 0.7, equipEdge: 0.35, ground: 0xf3f1ec,
+  hiFill: 0xffd9a8, hiEdge: 0xd9822b, dim: 0.3,
+};
+const C = c => new THREE.Color(c);
+function baseLook(u) {
+  const sc = u.sys ? SYS[u.sys] : null;
+  switch (u.role) {
+    case 'struct': return { c: S.struct[0], o: S.struct[1], e: S.edge, eo: S.structEdge };
+    case 'volume': return { c: S.volume[0], o: S.volume[1], e: S.edge, eo: S.structEdge * 0.6 };
+    case 'ground': return { c: S.ground, o: 0.35, e: 0, eo: 0 };
+    case 'detail': return { c: S.detail, o: 1, e: 0, eo: 0 };
+    case 'partition': return { c: 0xffffff, o: 0.28, e: 0x9c9488, eo: 0.55 };
+    case 'pipe': return { c: sc, o: 1, e: 0, eo: 0 };
+    case 'tank': return { c: 0xe9e5dd, o: 0.16, e: 0x9c9488, eo: 0.8 };
+    case 'liquid': return { c: sc, o: 0.3, e: 0, eo: 0 };
+    default: return { c: S.equip[0], o: S.equip[1], e: S.edge, eo: S.equipEdge };
+  }
+}
+for (const m of meshes) {
+  const u = m.userData, L = baseLook(u);
+  u.bc = C(L.c); u.bo = L.o; u.ec = C(L.e); u.eo = L.eo;
+  u.em = u.role === 'pipe' ? 0.6 : u.role === 'liquid' ? 0.3 : 0;
+  m.material.color.copy(u.bc); m.material.opacity = u.bo;
+  if (u.edges) { u.edges.material.color.copy(u.ec); u.edges.material.opacity = u.eo; }
+}
+
+/* ---------- moving dots along the pipes ---------- */
+const DOT = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fillStyle = '#fff'; g.fill(); return new THREE.CanvasTexture(c); })();
+class Flow {
+  constructor(pts, sys, { density = 1.6, speed = 2.6, size = 3.6, jit = 0 } = {}, mode = 'both') {
+    this.sys = sys; this.mode = mode;
+    this.p = pts.map(a => new THREE.Vector3(...a));
+    this.cum = [0]; for (let i = 1; i < this.p.length; i++) this.cum.push(this.cum[i - 1] + this.p[i].distanceTo(this.p[i - 1]));
+    this.L = this.cum[this.cum.length - 1];
+    this.n = Math.max(4, Math.round(this.L * density)); this.speed = speed; this.size = size;
+    this.u = new Float32Array(this.n); this.j = [];
+    for (let i = 0; i < this.n; i++) {
+      this.u[i] = (i + Math.random() * 0.8) / this.n;
+      this.j.push(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(jit * 2));
+    }
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.n * 3), 3));
+    this.mat = new THREE.PointsMaterial({ color: DOTC[sys], size, sizeAttenuation: false, map: DOT, transparent: true, alphaTest: 0.3, depthTest: false, opacity: 0 });
+    this.obj = new THREE.Points(this.geo, this.mat); this.obj.renderOrder = 10; this.obj.frustumCulled = false;
+    scene.add(this.obj); this.v = new THREE.Vector3();
+  }
+  at(s, out) {
+    let i = 1; while (i < this.cum.length - 1 && this.cum[i] < s) i++;
+    const a = this.cum[i - 1], b = this.cum[i];
+    return out.lerpVectors(this.p[i - 1], this.p[i], b > a ? (s - a) / (b - a) : 0);
+  }
+  update(dt, zs, target) {
+    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.obj.visible = this.mat.opacity > 0.02;
+    if (!this.obj.visible) return;
+    this.mat.size = this.size * zs;
+    const pos = this.geo.attributes.position.array;
+    for (let i = 0; i < this.n; i++) {
+      this.u[i] = (this.u[i] + dt * this.speed / this.L) % 1;
+      this.at(this.u[i] * this.L, this.v).add(this.j[i]);
+      pos[i * 3] = this.v.x; pos[i * 3 + 1] = this.v.y; pos[i * 3 + 2] = this.v.z;
+    }
+    this.geo.attributes.position.needsUpdate = true;
+  }
+}
+// bubbles rising from the diffusers to the surface of the aeration tank
+class Bubbles {
+  constructor(n, x0, x1, z0, z1, y0, y1) {
+    this.sys = 'air'; this.mode = 'both'; this.n = n; this.y0 = y0; this.y1 = y1;
+    this.b = Array.from({ length: n }, () => [x0 + Math.random() * (x1 - x0), z0 + Math.random() * (z1 - z0), Math.random(), 0.4 + Math.random() * 0.5]);
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    this.mat = new THREE.PointsMaterial({ color: DOTC.air, size: 3, sizeAttenuation: false, map: DOT, transparent: true, alphaTest: 0.3, depthTest: false, opacity: 0 });
+    this.obj = new THREE.Points(this.geo, this.mat); this.obj.renderOrder = 10; this.obj.frustumCulled = false;
+    scene.add(this.obj);
+  }
+  update(dt, zs, target) {
+    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.obj.visible = this.mat.opacity > 0.02;
+    if (!this.obj.visible) return;
+    this.mat.size = 3 * zs;
+    const pos = this.geo.attributes.position.array;
+    for (let i = 0; i < this.n; i++) {
+      const b = this.b[i]; b[2] = (b[2] + dt * b[3] * 0.45) % 1;
+      pos[i * 3] = b[0] + Math.sin(b[2] * 12 + i) * 0.05; pos[i * 3 + 1] = this.y0 + b[2] * (this.y1 - this.y0); pos[i * 3 + 2] = b[1];
+    }
+    this.geo.attributes.position.needsUpdate = true;
+  }
+}
+const W = { density: 1.6, speed: 2.6, size: 3.6 };
+const WS_ = { density: 0.9, speed: 1.5, size: 4.2 };     // sewage: slower, heavier dots
+const flows = [];
+const add = (pts, sys, o = W, mode = 'both') => flows.push(new Flow(pts, sys, o, mode));
+add(CITY, 'city');
+for (const f of FLOORS) {
+  if (UPPER(f)) add(RBS.concat(RBD.slice(0, 4), [[RBX, f + 3.2, ZW], [-11, f + 3.2, ZW]]), 'cw', W, 'down');
+  else add(DNG.slice(0, 4).concat([[DX, f + 3.2, ZW], [-11, f + 3.2, ZW]]), 'cw', W, 'down');
+  add(BST.slice(0, 4).concat([[DX, f + 3.2, ZW], [-11, f + 3.2, ZW]]), 'cw', W, 'up');
+  for (const [x, h] of FIX) add(DRP(f, x, h), 'cw', { ...W, density: 2.2, speed: 1.6, size: 3 });
+  for (const x of [...WCX, ...URX]) add(soilDrop(f, x).concat([[SX, US(f), ZS]], SOIL_STACK.slice(1)), 'sw', { ...WS_, density: 0.45 });
+  for (const x of [...BSX, ...FDX]) add(wasteDrop(f, x).concat([[WX, UWf(f), ZWW]], WASTE_STACK.slice(1)), 'ww', { ...WS_, density: 0.45 });
+  add(brVent(f).concat([[VX, RY + 0.8, VZ]]), 'v', { density: 0.8, speed: 1.0, size: 3 });
+}
+add(SUCT.concat(UPG), 'cw', W, 'down');
+add(SUCT, 'cw', W, 'up');
+add([[VX, 0.2, VZ], [VX, RY + 0.8, VZ]], 'v', { density: 0.8, speed: 1.0, size: 3 });
+// raw sewage through the plant, then treated water out to the public sewer
+add([[13.5, -1.3, -3.45], [13.5, -1.3, -2.25], [13.5, -1.9, -1.8], [13.5, -1.9, 0], [15.0, -2.0, 0], [16.2, -2.2, 0], [17.1, -2.9, 0.8]], 'sew', WS_);
+add([[17.3, -2.95, 0.8], [17.3, -0.5, 0.8], [18.5, -0.5, 0.8], [18.5, -1.1, 0.8], [20.6, -1.1, 0], [21.2, -1.05, 0], [22.6, -1.05, 0]], 'sew', WS_);
+add([[22.6, -1.05, 0], [23.0, -1.2, -0.6], [23.6, -1.2, -0.6], [23.6, -1.2, 0.6], [23.9, -1.2, 0.6], [24.0, -1.2, 0], [25.0, -1.2, 0], [25.0, -1.6, 0], [26.6, -1.6, 0]], 'te', W);
+add([[26.9, -1.9, -9], [26.9, -1.9, 9]], 'pub', { density: 1.2, speed: 2.2, size: 3.6 });
+add(RS, 'sl', WS_); add(WS, 'sl', { ...WS_, density: 0.6 });
+add(AIRP.concat([[18.4, -3.2, 0]]), 'air', W); add(AIRP.concat([[20.6, -3.2, 0]]), 'air', W);
+flows.push(new Bubbles(140, 18.2, 20.8, -1.3, 1.3, -3.2, -0.95));
+
+/* ---------- info ---------- */
+const PUMP_NOTE = 'Shown as one pump. Real buildings install two or more: one running (duty) and one standby, swapped in turn.';
+const INFO = {
+  meter: ['Water Meter & Main Valve', 'City water enters the building here. It fills the ground tank only, never feeding the floors straight from the street, so a drop in city pressure does not leave the toilets dry.',
+    { Category: 'Plumbing Fixture', Level: 'L01', System: 'City Water', Source: 'City water main' }],
+  city: ['City Water Pipe', 'From the street main, through the meter, to the ground tank. The pipe ends above the water surface (an air gap), so tank water can never flow back into the city supply.',
+    { Size: 'DN65', Category: 'Pipe', System: 'City Water' }],
+  gtank: ['Underground Water Tank', 'A concrete tank below the floor-1 slab stores the building\'s water, with an access cover in the floor. A common rule is about one day\'s use in all, split roughly two thirds below ground and one third on the roof. For a 10,000 m² theatre, museum or library, size it from visitor numbers, not floor area alone.',
+    { Category: 'Plumbing Equipment', Level: 'Below L01', System: 'Cold Water', Type: 'Reinforced concrete, lined', Connections: 'City water in (top) · pump suction (foot valve)' }],
+  tpump: ['Transfer Pump', 'Sits on the floor right above the underground tank and draws water up through a suction pipe with a foot valve, then lifts it to the roof tank. Level switches in the roof tank start it when the water is low and stop it when full.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Underground tank → roof tank', Note: PUMP_NOTE }],
+  rtank: ['Roof Tank', 'Water falls from here by gravity, so floors 1–2 keep water for a while in a power cut. The low stand leaves room to see leaks under the tank and to take the outlet from its bottom. It cannot give the top floors enough pressure: floor 4 sits only about 4.5 m below the tank (≈ 0.45 bar), and most fittings want about 1 bar, so floors 3–4 get a small roof booster.',
+    { Category: 'Plumbing Equipment', Level: 'Roof', System: 'Cold Water', Connections: 'Transfer pipe in · bottom outlet to the feed-down riser and the roof booster' }],
+  bpump: ['Feed-up Booster Pump Set', 'Pushes water from the underground tank straight up to every floor. Variable-speed pumps hold a steady pressure whether one tap or a hundred are open. No roof tank, so no weight on the roof, but it needs power all the time.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Underground tank → feed-up riser', Note: PUMP_NOTE + ' The box beside it is the control panel.' }],
+  ptank: ['Pressure Tank', 'A small tank with an air cushion. It soaks up pressure swings and gives a little water for small draws, so the pumps do not start and stop every time a tap opens.',
+    { Size: 'Connection DN25', Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Type: 'Closed, diaphragm' }],
+  cwup: ['Transfer Pipe & Suction', 'The suction pipe drops into the underground tank. The transfer pipe carries water from the pump up the shaft to the roof tank, where it drops in above the water through a float valve.',
+    { Size: 'Suction DN100 · transfer DN65', Category: 'Pipe', System: 'Cold Water', Direction: 'Up' }],
+  rbpump: ['Roof Booster Pump', 'Takes water from the roof tank and raises its pressure for floors 3 and 4, which are too close below the tank to get enough by gravity. It runs on demand with a small pressure tank in its set.',
+    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Cold Water', Serves: 'L03 · L04', Note: PUMP_NOTE + ' The box beside it is the control panel.' }],
+  rbr: ['Roof Booster Riser', 'Its own riser from the roof booster down to the floor-3 and floor-4 branches, kept apart from the gravity riser so the two pressures do not mix.',
+    { Size: 'Suction DN50 · riser DN50', Category: 'Pipe', System: 'Cold Water', Direction: 'Down', Serves: 'L03 · L04' }],
+  cwdn: ['Cold Water Riser', 'The main vertical pipe in the shaft. Feed down: water falls by gravity from the roof tank to floors 1–2. Feed up: the booster set pushes water up it to every floor. Each floor takes a branch in the ceiling void.',
+    { Size: 'DN65', Category: 'Pipe', System: 'Cold Water' }],
+  cwbr: ['Cold Water Branch', 'Runs in the ceiling of the toilet room and drops to each WC cistern, urinal flush valve and basin tap.',
+    { Size: 'Branch DN40 · drops DN15 (WC, basin), DN25 (urinal)', Category: 'Pipe', System: 'Cold Water' }],
+  brvalve: ['Floor Valve & Pressure Reducing Valve', 'A stop valve on each floor branch lets one toilet room be shut for repair without cutting the others. On the lower floors, where the pressure is highest, a pressure reducing valve brings it down so taps do not spray and fittings last.',
+    { Category: 'Pipe Accessory', System: 'Cold Water', Location: 'Each floor branch, in the shaft' }],
+  wc: ['Wall-hung WC', 'The bowl hangs off a steel frame inside the duct wall, clear of the floor, so the floor is easy to clean. The cistern is hidden in the duct wall; only the flush plate shows. It flushes back into the wall and down to the soil pipe. The water left in the bowl is a seal that keeps sewer air out of the room.',
+    { Category: 'Plumbing Fixture', System: 'Cold Water in · Soil out', Note: 'Theatres need many more WCs for women than for men: the interval rush is the design case.' }],
+  chase: ['Duct Wall', 'A 1.2 m high false wall along the back of the toilet room. It holds the WC frames and cisterns and hides the cold-water, soil, waste and vent pipes, with access panels for repair. Drawn see-through here.',
+    { Category: 'Wall (dry lining)', Contains: 'WC carriers · cisterns · pipes' }],
+  cubicle: ['WC Cubicle', 'Partitions and doors raised about 15 cm off the floor and about 2 m high, so the floor can be washed through and air moves.',
+    { Category: 'Partition', Height: '≈ 2.0 m', Note: 'Drawn see-through so the fixtures and pipes behind stay visible.' }],
+  uscreen: ['Urinal Screen', 'A short panel between urinals for privacy.', { Category: 'Partition' }],
+  urinal: ['Wall-hung Urinal', 'Hangs on the duct wall. A flush valve in the wall rinses it after use; it drains back into the wall to the soil pipe, like the WCs.', { Category: 'Plumbing Fixture', System: 'Cold Water in · Soil out' }],
+  basin: ['Counter & Undermount Basins', 'The basins sit under a solid counter, so it wipes clean in one sweep. Taps stand on the counter. Under each basin a trap holds water against sewer smell, then the grey water runs into the duct wall to the waste pipe, not the soil pipe.',
+    { Category: 'Plumbing Fixture', System: 'Cold Water in · Waste out' }],
+  fdrain: ['Floor Drain', 'One per toilet room, in the middle of the floor. Takes floor-washing water to the waste pipe. Its trap holds water so sewer smell stays below; in a rarely washed floor it can dry out.',
+    { Category: 'Plumbing Fixture', System: 'Waste' }],
+  soil: ['Soil Pipe & Stack', 'Carries flush water and toilet waste from WCs and urinals down the shaft and under the ground to the inspection chamber. Kept separate from the waste pipe so a blockage in one does not back up into the basins and floor drains.',
+    { Size: 'WC DN100 · urinal DN50 · branch and stack DN100 · drain DN150', Category: 'Pipe', System: 'Soil (black water)', Direction: 'Down, by gravity', Note: 'Real drains slope about 1:50–1:100; shown level here.' }],
+  waste: ['Waste Pipe & Stack', 'Carries grey water from basins and floor drains down its own stack to the inspection chamber.',
+    { Size: 'Basin DN40 · floor drain DN65 · branch DN65 · stack DN75 · drain DN100', Category: 'Pipe', System: 'Waste (grey water)', Direction: 'Down, by gravity' }],
+  vent: ['Vent Pipe & Stack', 'Lets air in and out of the drains. Without it, water rushing down a stack would suck the water out of the traps and sewer smell would come into the rooms. The branch vent rises above the fixtures before it joins the stack.',
+    { Size: 'Branch DN50 · stack DN75', Category: 'Pipe', System: 'Vent', Connections: 'Soil and waste branches · foot and top of both stacks' }],
+  ventcap: ['Vent Terminal', 'The vent stack ends open above the roof, away from windows and air intakes, so sewer gas goes up into the open air.',
+    { Category: 'Pipe Accessory', Level: 'Roof', System: 'Vent' }],
+  mh: ['Soil Inspection Chamber', 'The soil drain from the WCs and urinals arrives here outside the building. Open for rodding a blockage. It then flows on to the waste chamber.',
+    { Category: 'Civil', System: 'Soil' }],
+  mhw: ['Waste Inspection Chamber', 'The waste drain from basins and floor drains arrives here on its own line, 1.65 m from the soil drain. The soil joins it here, and from this point the two run together as raw sewage into the treatment plant.',
+    { Category: 'Civil', System: 'Waste · Soil → Sewage' }],
+  sew: ['Sewage Pipe', 'Soil and waste together, on their way into the treatment plant.', { Size: 'DN150', Category: 'Pipe', System: 'Raw sewage' }],
+  screen: ['Screen Chamber', 'A sloping bar screen catches rags, plastic and anything else that would jam the pumps. The catch is raked out and sent away as solid waste.',
+    { Category: 'Treatment Plant', Step: '1 · Screening' }],
+  eq: ['Equalisation Tank', 'A public building gives sewage in bursts: intervals, the end of a show, school-group visits. This tank holds the bursts so the next tanks get a steady flow all day.',
+    { Category: 'Treatment Plant', Step: '2 · Equalisation', Size: 'About 6–8 hours of average flow' }],
+  eqpump: ['Equalisation Pump', 'Lifts sewage at a steady rate from the equalisation tank into the aeration tank.', { Size: 'Discharge DN80', Category: 'Mechanical Equipment', Step: '2 → 3', Note: PUMP_NOTE }],
+  aer: ['Aeration Tank', 'The heart of the plant. Bacteria eat the dirt dissolved in the sewage; blowers keep them supplied with air through diffusers on the floor. This is the activated sludge process.',
+    { Category: 'Treatment Plant', Step: '3 · Aeration', Size: 'Extended aeration: about 18–24 hours of flow',
+      'Why this type': 'Steady and well proven for 10,000 m² public buildings, copes with uneven daily flow, and reaches the building effluent standard. Packaged tanks suit small flows; this size would need many in a row.' }],
+  blower: ['Air Blower', 'Pushes air into the aeration tank around the clock. The plant\'s main power use.', { Category: 'Mechanical Equipment', Step: '3', Note: 'Two blowers, duty and standby, in a real plant.' }],
+  airp: ['Air Main & Diffusers', 'Air from the blower runs down to the tank floor and comes out of diffusers as fine bubbles, which mix the tank and dissolve oxygen.',
+    { Size: 'Main DN80 · laterals DN50', Category: 'Pipe', System: 'Aeration Air' }],
+  sed: ['Sedimentation Tank', 'Still water. The bacteria settle to the hopper bottom as sludge; clear water flows off the top.', { Category: 'Treatment Plant', Step: '4 · Settling', Size: 'About 2–4 hours of flow' }],
+  rspump: ['Return Sludge Pump', 'Sends most of the settled sludge back to the aeration tank, so the tank keeps enough bacteria. The extra goes to the sludge tank.',
+    { Category: 'Mechanical Equipment', Step: '4 → 3' }],
+  rs: ['Return Sludge Pipe', 'Settled sludge back into the aeration tank.', { Size: 'DN80', Category: 'Pipe', System: 'Sludge' }],
+  ws: ['Excess Sludge Pipe', 'Sludge the plant does not need, to the sludge holding tank.', { Size: 'DN50', Category: 'Pipe', System: 'Sludge' }],
+  sludge: ['Sludge Holding Tank', 'Stores excess sludge. A licensed suction truck empties it through the pipe that rises to the ground.',
+    { Size: 'Truck suction DN100', Category: 'Treatment Plant', Step: 'Sludge' }],
+  chl: ['Chlorine Contact Tank', 'Chlorine is dosed at the inlet; baffles make the water take a long path so it has time to kill germs before it leaves.', { Category: 'Treatment Plant', Step: '5 · Disinfection', Size: 'At least about 30 minutes of flow' }],
+  chldose: ['Chlorine Dosing Tank & Pump', 'Feeds a measured dose of chlorine into the contact tank.', { Size: 'Dosing line DN25', Category: 'Mechanical Equipment', Step: '5' }],
+  te: ['Treated Effluent Pipe', 'Clean, disinfected water from the plant to the final manhole and the public sewer.', { Size: 'DN150', Category: 'Pipe', System: 'Treated Effluent' }],
+  fmh: ['Final Sampling Manhole', 'The last chamber before the public sewer. Officials take samples here to check the effluent standard (for a building this size, BOD usually no more than about 20–30 mg/L; confirm the building category).',
+    { Category: 'Civil', System: 'Treated Effluent' }],
+  ftank: ['Fire Water Tank', 'A concrete tank of its own beside the domestic tank, used only for firefighting, so daily use can never empty it. It must run the fire pumps at full flow for the time the code sets, at least 30 and often 60 minutes: for sprinklers plus hoses that is usually about 100–200 m³, two to three times the underground domestic store. Drawn here at about 2.4 times the domestic tank; confirm the real volume with the governing code and the engineer.',
+    { Category: 'Fire Protection', Level: 'Below L01', System: 'Fire Water', Type: 'Reinforced concrete, lined', Connections: 'Fire pump suctions (foot valves) · access cover in the floor' }],
+  fpe: ['Electric Fire Pump', 'The main fire pump. It starts by itself when the pressure in the fire pipes drops, which happens when a sprinkler head opens or a hose valve is turned on, and it keeps running until a person stops it.',
+    { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Type: 'Horizontal end-suction, listed fire pump', Connections: 'Fire tank → header → standpipe', Note: 'Its own power line, fed ahead of the main switch, so cutting building power does not stop it.' }],
+  fpd: ['Diesel Fire Pump', 'The same duty as the electric pump, driven straight off a diesel engine with no electric motor, so firefighting goes on in a full power cut. Behind it: the engine, the radiator and the fuel day tank.',
+    { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Connections: 'Fire tank → header', Note: 'Starts if the electric pump fails or the pressure keeps falling.' }],
+  fpj: ['Jockey Pump', 'A small pump that tops up small leaks and keeps the fire pipes at full pressure, so the big pumps do not start for nothing.',
+    { Size: 'DN40', Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Type: 'Vertical multistage' }],
+  fpv: ['Pump Check & Shut-off Valves', 'On every fire pump outlet. The check valve lets water out of the pump but never back in, so a running pump cannot push water backwards through a stopped one. The shut-off valve above it isolates a pump for repair while the others stay in service.',
+    { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water' }],
+  fctrl: ['Fire Pump Controllers', 'One controller per pump. Each reads the pipe pressure and starts its pump at its own set point: jockey first, then electric, then diesel. They report run and fault signals to the fire alarm panel.',
+    { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water' }],
+  fsuct: ['Fire Pump Suction', 'Each pump takes its own suction from the fire tank, with a foot valve at the bottom, so one blocked pipe does not stop the others.',
+    { Size: 'DN150 · jockey DN40', Category: 'Pipe', System: 'Fire Water' }],
+  fhead: ['Fire Pump Header', 'Joins the three pump outlets, each after its check and shut-off valve, and carries the water to the bottom of the standpipe.',
+    { Size: 'DN150 · jockey outlet DN40', Category: 'Pipe', System: 'Fire Water', Note: 'Fire water stands still in the pipes, kept under pressure, so no dots move here. It flows only when a sprinkler opens or a hose is used.' }],
+  fsp: ['Fire Standpipe', 'The fire riser, apart from the toilet shaft. Its base sits a little below the pump header, with a drain valve. It feeds a hose valve on every floor and the sprinkler system of every floor, and rises to a test valve on the roof.',
+    { Size: 'DN150', Category: 'Pipe', System: 'Fire Water', Direction: 'Up', Note: 'Fire water stands still in the pipes, kept under pressure, so no dots move here. It flows only when a sprinkler opens or a hose is used.' }],
+  ftest: ['Roof Test Valve', 'At the top of the standpipe. Opened during the regular test to prove the pumps reach the required flow and pressure at the highest point, and to let air out of the riser.',
+    { Size: 'Test outlet DN65', Category: 'Fire Protection', Level: 'Roof', System: 'Fire Water' }],
+  fdc: ['Fire Department Connection', 'Two inlets on the front wall. The fire brigade pumps water from its truck in here if the building pumps or tank cannot keep up. The pipe joins the standpipe above the pump header, past the pump check valves, so truck water goes up to the floors and never back down into the pumps or the tank. A check valve at the wall stops building water flowing out.',
+    { Size: 'DN100 into the standpipe', Category: 'Fire Protection', Level: 'L01, outside wall', System: 'Fire Water' }],
+  fhc: ['Hose Cabinet & Landing Valve', 'One on every floor, next to the standpipe. The cabinet holds a hose reel for occupants; the landing valve is where firefighters plug in their own hose.',
+    { Size: 'Landing valve DN65', Category: 'Fire Protection', System: 'Fire Water', Location: 'Every floor, beside the standpipe' }],
+  zcv: ['Sprinkler Zone Control Valve', 'Where each floor\'s sprinklers leave the standpipe: a supervised shut-off valve, a flow switch and a test-and-drain. When a head opens the flow switch tells the alarm panel which floor is on fire.',
+    { Category: 'Fire Protection', System: 'Sprinkler', Location: 'Every floor, in the ceiling void' }],
+  sprm: ['Sprinkler Main', 'Runs from the zone valve to the middle of the floor and along its length, feeding the branch lines.',
+    { Size: 'Feed DN100 · main DN80', Category: 'Pipe', System: 'Sprinkler', Note: 'Fire water stands still in the pipes, kept under pressure, so no dots move here. It flows only when a sprinkler opens or a hose is used.' }],
+  sprb: ['Sprinkler Branch Line', 'Branches off the main every 2.5–4.5 m and carries the heads. Real spacing comes from the hazard class: a theatre stage and its stores need closer heads than a reading room.',
+    { Size: 'DN32', Category: 'Pipe', System: 'Sprinkler' }],
+  shead: ['Sprinkler Head', 'Pendant heads just below the ceiling. Each has a glass bulb that bursts at about 68 °C; only the heads over the fire open, not the whole floor.',
+    { Size: 'Drop DN25 · K80 head', Category: 'Fire Protection', System: 'Sprinkler', Note: 'Museums and archives may use a pre-action system, which keeps the pipes dry until a detector confirms the fire, to protect the collection from leaks.' }],
+  pubsewer: ['Public Sewer', 'The city\'s drain under the street. Only treated water from the plant goes in.', { Category: 'Civil', Owner: 'City' }],
+};
+
+/* ---------- state ---------- */
+const $ = id => document.getElementById(id);
+const groupOn = { city: true, cw: true, sw: true, ww: true, v: true, air: true, te: true, sl: true, fp: true, spr: true, equip: true, building: true };
+// the four main systems: a part shows when its own legend group is on AND any of its main systems is on
+const masterOn = { water: true, waste: true, soil: true, fire: true };
+const WA = ['water'], WS2 = ['waste', 'soil'], FI = ['fire'];
+const GROUP_MASTER = { city: WA, cw: WA, sw: ['soil'], ww: ['waste'], v: WS2, air: WS2, te: WS2, sl: WS2, fp: FI, spr: FI };
+const KEY_MASTER = {};
+for (const [ks, ms] of [
+  ['meter gtank tpump rtank bpump ptank rbpump brvalve', WA],
+  ['wc urinal uscreen cubicle', ['water', 'soil']], ['basin fdrain', ['water', 'waste']], ['chase', ['water', 'waste', 'soil']],
+  ['mh', ['soil']], ['ventcap mhw sew screen eq eqpump aer sed blower rspump sludge chl chldose fmh pubsewer', WS2],
+  ['ftank fpe fpd fpj fpv fsuct fhead fctrl fsp ftest fdc fhc zcv sprm sprb shead', FI]]) for (const k of ks.split(' ')) KEY_MASTER[k] = ms;
+const SYS_MASTER = { ...Object.fromEntries(Object.entries(SYS_GROUP).map(([s, g]) => [s, GROUP_MASTER[g]])), sew: WS2 };
+const anyOn = ms => !ms || ms.some(x => masterOn[x]);
+const masterOk = u => anyOn(KEY_MASTER[u.key] || GROUP_MASTER[u.group]);
+let sel = null, MODE = 'down';
+const VIEW = { target: [5.5, 7.6, 0], size: 13.8 };
+const modeOk = m => m === 'all' || m === 'both' || m === MODE;
+function applyVis() {
+  for (const m of meshes) m.visible = groupOn[m.userData.group] && modeOk(m.userData.mode) && masterOk(m.userData);
+  if (sel && !reg[sel].some(m => m.visible)) closeInfo();
+}
+document.querySelectorAll('#systems button').forEach(b => b.onclick = () => {
+  const g = b.dataset.g; groupOn[g] = !groupOn[g]; b.classList.toggle('off', !groupOn[g]); applyVis();
+});
+const HOWTO = ' Point at any part to see its name, click it to see what it does.';
+const LEAD = {
+  down: 'Feed down: city water fills an underground tank, a pump lifts it to the roof tank, and it falls by gravity to floors 1–2; a small roof booster serves floors 3–4. Soil and waste run down their own stacks to a treatment plant before the public sewer. Fire protection has its own tank, pumps, standpipe and sprinklers.',
+  up: 'Feed up: a booster pump pushes water from the underground tank straight up to every floor, with no roof tank. Soil and waste run down their own stacks to a treatment plant before the public sewer. Fire protection has its own tank, pumps, standpipe and sprinklers.',
+};
+function setMode(m) {
+  MODE = m;
+  document.querySelectorAll('#modes button[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('lead').textContent = LEAD[m] + HOWTO;
+  applyVis();
+}
+document.querySelectorAll('#modes button[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
+document.querySelectorAll('#modes button[data-s]').forEach(b => b.onclick = () => {
+  const k = b.dataset.s; masterOn[k] = !masterOn[k]; b.classList.toggle('on', masterOn[k]); applyVis();
+});
+renderer.domElement.addEventListener('dblclick', () => goCam(VIEW));
+function goCam(c, instant) {
+  const toT = new THREE.Vector3(...c.target);
+  const toP = toT.clone().addScaledVector(DIR, 80);
+  const toZ = BASE / c.size;
+  if (instant) { controls.target.copy(toT); camera.position.copy(toP); camera.zoom = toZ; camera.updateProjectionMatrix(); return; }
+  tw = { t: 0, dur: 1.2, fT: controls.target.clone(), tT: toT, fP: camera.position.clone(), tP: toP, fZ: camera.zoom, tZ: toZ };
+}
+addEventListener('keydown', e => { if (e.key === 'Escape') closeInfo(); });
+
+/* ---------- picking ---------- */
+const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down = null;
+function visibleChain(o) { while (o) { if (!o.visible) return false; o = o.parent; } return true; }
+function pick(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(clickables, false).filter(h => INFO[h.object.userData.key] && visibleChain(h.object));
+  const hit = hits.find(h => h.object.userData.role !== 'partition') || hits[0];
+  return hit ? hit.object.userData.key : null;
+}
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; hideHover(); });
+const hoverEl = $('hover');
+const nameOf = k => INFO[k][0].toUpperCase();
+function hideHover() { hoverEl.classList.remove('on'); }
+renderer.domElement.addEventListener('pointerleave', hideHover);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const k = pick(e);
+  if (k) openInfo(k); else closeInfo();
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (e.buttons) { hideHover(); return; }
+  const k = pick(e);
+  renderer.domElement.style.cursor = k ? 'pointer' : 'grab';
+  if (!k) { hideHover(); return; }
+  const r = view.getBoundingClientRect();
+  hoverEl.textContent = nameOf(k);
+  const x = Math.min(e.clientX - r.left + 14, r.width - hoverEl.offsetWidth - 4);
+  hoverEl.style.transform = `translate(${x}px, ${e.clientY - r.top + 12}px)`;
+  hoverEl.classList.add('on');
+});
+function openInfo(k) {
+  sel = k;
+  const [title, desc, props] = INFO[k];
+  $('infoT').textContent = title; $('infoD').textContent = desc;
+  $('infoP').innerHTML = Object.entries(props || {}).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  $('info').classList.add('show');
+}
+function closeInfo() { sel = null; $('info').classList.remove('show'); }
+$('infoX').onclick = closeInfo;
+
+/* ---------- loop ---------- */
+const clock = new THREE.Clock(); const tc = new THREE.Color();
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const HI = { fill: new THREE.Color(S.hiFill), edge: new THREE.Color(S.hiEdge) };
+function updateVisuals(dt) {
+  const k = 1 - Math.exp(-dt * 8);
+  for (const m of meshes) {
+    if (!m.visible) continue;
+    const u = m.userData, on = sel === u.key, dimSel = sel && !on;
+    if (on) tc.copy(u.role === 'pipe' || u.role === 'liquid' ? u.bc : HI.fill); else tc.copy(u.bc);
+    m.material.color.lerp(tc, k);
+    if (u.em) m.material.emissive.copy(m.material.color).multiplyScalar(u.em);
+    let o = u.bo * (dimSel ? S.dim : 1);
+    if (on && u.role === 'tank') o = 0.35;
+    m.material.opacity += (o - m.material.opacity) * k;
+    m.material.depthWrite = m.material.opacity > 0.6;
+    if (u.edges) {
+      u.edges.material.color.lerp(on ? HI.edge : u.ec, k);
+      const eo = (on ? Math.max(u.eo, 0.9) : u.eo) * (dimSel ? 0.5 : 1);
+      u.edges.material.opacity += (eo - u.edges.material.opacity) * k;
+    }
+  }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (tw) {
+    tw.t += dt; const e = ease(Math.min(1, tw.t / tw.dur));
+    controls.target.lerpVectors(tw.fT, tw.tT, e);
+    camera.position.lerpVectors(tw.fP, tw.tP, e);
+    camera.zoom = tw.fZ + (tw.tZ - tw.fZ) * e; camera.updateProjectionMatrix();
+    if (e >= 1) tw = null;
+  }
+  controls.update();
+  const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
+  for (const f of flows) f.update(dt, zs, groupOn[SYS_GROUP[f.sys]] && modeOk(f.mode) && anyOn(SYS_MASTER[f.sys]) ? 1 : 0);
+  updateVisuals(dt);
+  renderer.render(scene, camera);
+}
+resize();
+setMode('down');
+goCam(VIEW, true); tw = null;
+window.setMode = setMode; window.openInfo = openInfo; window.goCam = goCam;
+frame();
+</script>
+</body>
+</html>
