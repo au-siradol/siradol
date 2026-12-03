@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HVAC System · Interactive 3D</title>
+<style>
+  * { box-sizing: border-box; font-family: Helvetica, "Helvetica Neue", Arial, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #111; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1032px; height: 100vh; height: 100dvh; margin: 0 auto; padding: 34px 48px 16px; display: flex; flex-direction: column;
+    border-left: 1px solid #ededed; border-right: 1px solid #ededed; }
+
+  h1 { margin: 0 0 8px; font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; color: #111; }
+  .lead { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }
+  .lead p { margin: 0; max-width: 680px; font-size: 13px; line-height: 1.4; color: #8a8a8a; }
+  /* mode switch: text tabs, the chosen one black and underlined */
+  #modes { flex: none; display: inline-flex; gap: 22px; }
+  #modes button { border: 0; border-bottom: 1.5px solid transparent; background: none; color: #9a9a9a; font-size: 14px; padding: 4px 0 5px;
+    cursor: pointer; white-space: nowrap; transition: color .2s, border-color .2s; }
+  #modes button:not(.on):hover { color: #444; }
+  #modes button.on { color: #111; border-bottom-color: #111; }
+
+  #view { position: relative; flex: 1; min-height: 0; margin-top: 12px; }
+  #gl { position: absolute; inset: 0; }
+  #gl canvas { display: block; touch-action: none; }
+
+  /* part name next to the mouse: text only */
+  #hover { position: absolute; left: 0; top: 0; pointer-events: none; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: #111; white-space: nowrap;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; opacity: 0; transition: opacity .12s; }
+  #hover.on { opacity: 1; }
+
+  /* details after a click: text only, like the side notes in the reference */
+  #info { position: absolute; right: 0; bottom: 12px; width: 300px; font-size: 15px; line-height: 1.3; color: #8a8a8a;
+    text-shadow: 0 0 4px #fff, 0 0 4px #fff; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .25s, transform .25s; }
+  #info.show { opacity: 1; transform: none; pointer-events: auto; }
+  #info p { margin: 0; }
+  #info b { color: #222; font-weight: 400; }
+  #info table { border-collapse: collapse; margin-top: 10px; font-size: 12px; line-height: 1.35; }
+  #info td { padding: 2px 10px 2px 0; vertical-align: top; }
+  #info td:first-child { color: #b0b0b0; white-space: nowrap; }
+  #info td:last-child { color: #666; }
+  #infoX { position: absolute; top: -26px; right: 0; border: 0; background: none; font-size: 18px; color: #b0b0b0; cursor: pointer; padding: 0; }
+
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid #f0f0f0; }
+  #systems { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  #systems button { display: flex; align-items: center; gap: 7px; border: 0; background: none; padding: 3px 0; cursor: pointer;
+    font-size: 11px; letter-spacing: .08em; color: #222; transition: opacity .2s; }
+  #systems button i { display: inline-block; width: 18px; height: 3px; }
+  #systems button i.g { height: 0; border-top: 1px solid #9a9a9a; }
+  #systems button b { font-weight: 700; }
+  #systems button span { font-weight: 400; letter-spacing: .02em; color: #8a8a8a; }
+  #systems button.off { opacity: .28; }
+  #systems button.na { opacity: .12; pointer-events: none; }
+  #hint { font-size: 11px; color: #a8a8a8; }
+
+  @media (max-width: 760px) {
+    .page { padding: 18px 16px 10px; }
+    h1 { font-size: 24px; margin: 0 0 6px; }
+    .lead { flex-direction: column; align-items: flex-start; gap: 10px; }
+    #modes { gap: 18px; }
+    #modes button { font-size: 13px; }
+    #hint { display: none; }
+    #systems { gap: 2px 12px; }
+    #info { width: auto; left: 0; font-size: 13px; }
+  }
+  @media (max-height: 700px) { .page { padding-top: 20px; } h1 { font-size: 30px; margin: 0 0 6px; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="page">
+  <h1>Air Conditioning System</h1>
+  <div class="lead">
+    <p id="lead">Chilled water, condenser water and air working together to cool a three-storey building. Point at any part to see its name, click it to see what it does.</p>
+    <div id="modes"><button data-m="water" class="on">Water-cooled</button><button data-m="air">Air-cooled</button><button data-m="vrf">VRF</button></div>
+  </div>
+
+  <div id="view">
+    <div id="gl"></div>
+    <div id="hover"></div>
+    <div id="info"><button id="infoX" aria-label="Close">×</button><p><b id="infoT"></b> - <span id="infoD"></span></p><table id="infoP"></table></div>
+  </div>
+
+  <div class="foot">
+    <div id="systems">
+      <button data-g="chw"><i style="background:linear-gradient(90deg,#1f3bff 50%,#00c8ff 50%)"></i><b>CHW</b><span>Chilled Water</span></button>
+      <button data-g="cw"><i style="background:linear-gradient(90deg,#2bff3a 50%,#ff1f3d 50%)"></i><b>CW</b><span>Condenser Water</span></button>
+      <button data-g="rf"><i style="background:linear-gradient(90deg,#00ffc8 50%,#c6ff00 50%)"></i><b>RF</b><span>Refrigerant</span></button>
+      <button data-g="sa"><i style="background:#ffe81a"></i><b>SA</b><span>Supply Air</span></button>
+      <button data-g="ra"><i style="background:#ff3cc7"></i><b>RA</b><span>Return Air</span></button>
+      <button data-g="oa"><i style="background:#ff9a1a"></i><b>OA</b><span>Outdoor Air</span></button>
+      <button data-g="ea"><i style="background:#9a9a9a"></i><b>EA</b><span>Exhaust Air</span></button>
+      <button data-g="mw"><i style="background:#b14dff"></i><b>MW</b><span>Make-up Water</span></button>
+      <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
+      <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
+    </div>
+    <div id="hint">Drag to rotate · right-drag to pan · scroll to zoom · double-click to reset</div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- renderer / camera ---------- */
+const view = document.getElementById('view');
+const glWrap = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+glWrap.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const BASE = 10;
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 500);
+const DIR = new THREE.Vector3(-0.42, 0.16, 1).normalize();
+camera.position.copy(DIR).multiplyScalar(80);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minZoom = 0.35; controls.maxZoom = 8;
+let tw = null;
+controls.addEventListener('start', () => { tw = null; });
+
+/* soft clay lighting, no shadows */
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d3ca, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+sun.position.set(-14, 30, 22); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.5);
+fill.position.set(18, 10, -14); scene.add(fill);
+
+function resize() {
+  const w = glWrap.clientWidth, h = glWrap.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h);
+  const a = w / h, hh = BASE * Math.max(1, 1.15 / a);   // keep the whole building width on narrow screens
+  camera.left = -hh * a; camera.right = hh * a; camera.top = hh; camera.bottom = -hh;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(glWrap);
+
+/* ---------- system colours (neon) ---------- */
+const SYS = { chws: 0x1f3bff, chwr: 0x00c8ff, cws: 0x2bff3a, cwr: 0xff1f3d, sa: 0xffe81a, ra: 0xff3cc7, oa: 0xff9a1a, mw: 0xb14dff, rfl: 0x00ffc8, rfg: 0xc6ff00, ea: 0x9a9a9a };   // neon
+// flow dots: the pipe's own colour, mixed toward white so they read as light running through it
+const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), 0.72).getHex()]));
+const SYS_GROUP = { chws: 'chw', chwr: 'chw', cws: 'cw', cwr: 'cw', sa: 'sa', ra: 'ra', oa: 'oa', mw: 'mw', rfl: 'rf', rfg: 'rf', ea: 'ea' };
+
+/* ---------- part registry ---------- */
+const meshes = []; const reg = {}; const clickables = [];
+let CURF = 'riser', CURM = 'both';
+function mk(geo, pos, key, parent, opt = {}) {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0,
+    transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  m.position.set(...pos);
+  if (opt.rot) m.rotation.set(...opt.rot);
+  parent.add(m);
+  const role = opt.role || 'equip';
+  const group = opt.group || (opt.sys ? SYS_GROUP[opt.sys] : (['struct', 'volume', 'ground'].includes(role) ? 'building' : 'equip'));
+  m.userData = { key, role, sys: opt.sys || null, group, floor: opt.floor || CURF, mode: opt.mode || CURM };
+  if (opt.edges !== false) {
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ transparent: true }));
+    m.add(e); m.userData.edges = e;
+  }
+  meshes.push(m); (reg[key] ??= []).push(m);
+  if (opt.click !== false) clickables.push(m);
+  return m;
+}
+const box = (w, h, d, pos, key, parent, opt) => mk(new THREE.BoxGeometry(w, h, d), pos, key, parent, opt);
+function cyl(r, len, pos, axis, key, parent, opt = {}) {
+  const g = new THREE.CylinderGeometry(r, r, len, opt.seg || 28);
+  if (axis === 'x') g.rotateZ(Math.PI / 2);
+  if (axis === 'z') g.rotateX(Math.PI / 2);
+  return mk(g, pos, key, parent, opt);
+}
+function seg(a, b, t, key, parent, opt) {
+  return box(Math.abs(b[0] - a[0]) + t, Math.abs(b[1] - a[1]) + t, Math.abs(b[2] - a[2]) + t,
+    [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], key, parent, opt);
+}
+function run(pts, t, key, parent, opt) { for (let i = 0; i < pts.length - 1; i++) seg(pts[i], pts[i + 1], t, key, parent, opt); }
+const pipe = sys => ({ role: 'pipe', sys, edges: false });
+const duct = sys => ({ role: 'duct', sys });
+
+/* ---------- building ---------- */
+const bld = new THREE.Group(); scene.add(bld);
+const FLOORS = { L01: 0, L02: 4, L03: 8, Roof: 12 };
+for (const [n, y] of Object.entries(FLOORS)) { CURF = n; box(24, 0.14, 8, [0, y - 0.07, 0], 'slab', bld, { role: 'struct', click: false, mode: 'all' }); }
+CURF = 'L01';
+CURF = 'L01';
+box(80, 0.02, 60, [0, -0.16, 0], 'ground', bld, { role: 'ground', click: false, edges: false, mode: 'all' });
+CURF = 'L01';
+
+/* ---------- equipment: real shapes, kept minimal ---------- */
+const RY = 12, B = 0;   // B: plant room floor (floor 1)
+const geo = (g, pos, key, opt) => mk(g, pos, key, bld, opt);
+const D = { role: 'detail', edges: false };
+// pump: base plate, volute, coupling, motor, fan cover; m = direction the motor points ('+x', '-z', '+z')
+function pumpAt(x, z, key, y = B, m = '-z') {
+  const ax = m[1], sg = m[0] === '-' ? -1 : 1;
+  const at = d => ax === 'x' ? [x + sg * d, 0, z] : [x, 0, z + sg * d];
+  const P3 = (d, h) => { const q = at(d); q[1] = y + h; return q; };
+  const L = (a, w, h) => ax === 'x' ? [a, h, w] : [w, h, a];
+  box(...L(1.35, 0.62, 0.08), P3(0.5, 0.04), key, bld);
+  cyl(0.3, 0.3, P3(0, 0.5), ax, key, bld, { seg: 32 });
+  box(...L(0.3, 0.3, 0.2), P3(0, 0.18), key, bld, D);
+  cyl(0.1, 0.22, P3(0.3, 0.5), ax, key, bld, D);
+  cyl(0.21, 0.6, P3(0.72, 0.5), ax, key, bld, { seg: 28 });
+  cyl(0.17, 0.1, P3(1.07, 0.5), ax, key, bld, D);
+  box(...L(0.5, 0.32, 0.22), P3(0.72, 0.19), key, bld, D);
+}
+// expansion tank: vertical vessel, domed top, three legs
+function expTank(x, y, z, key) {
+  cyl(0.3, 0.7, [x, y + 0.6, z], 'y', key, bld, { seg: 32 });
+  geo(new THREE.SphereGeometry(0.3, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), [x, y + 0.95, z], key);
+  for (let i = 0; i < 3; i++) { const t = i * 2.094; box(0.05, 0.25, 0.05, [x + Math.cos(t) * 0.22, y + 0.125, z + Math.sin(t) * 0.22], key, bld, D); }
+}
+
+/* cooling tower (roof): basin, two cells with louvres, flared fan stacks */
+CURF = 'Roof'; CURM = 'water';
+box(5.6, 0.45, 2.9, [7.2, RY + 0.23, -1.5], 'tower', bld);
+const fans = [];
+for (const x of [5.9, 8.5]) {
+  box(2.5, 2.35, 2.6, [x, RY + 1.62, -1.5], 'tower', bld);
+  for (let i = 0; i < 5; i++) {
+    box(2.3, 0.025, 0.04, [x, RY + 0.7 + i * 0.22, -0.19], 'tower', bld, D);
+    box(2.3, 0.025, 0.04, [x, RY + 0.7 + i * 0.22, -2.81], 'tower', bld, D);
+  }
+  box(2.5, 0.06, 2.6, [x, RY + 2.8, -1.5], 'tower', bld, D);
+  geo(new THREE.CylinderGeometry(1.0, 0.82, 0.6, 40, 1, true), [x, RY + 3.1, -1.5], 'tower');
+  const f = new THREE.Group(); f.position.set(x, RY + 3.2, -1.5); bld.add(f); fans.push(f);
+  for (let i = 0; i < 4; i++) box(1.55, 0.02, 0.17, [0, 0, 0], 'tower', f, { rot: [0, i * Math.PI / 4, 0], role: 'detail', edges: false });
+  cyl(0.12, 0.12, [0, 0, 0], 'y', 'tower', f, D);
+}
+
+/* AHU: base rail, three sections (mixing + filter / coil / fan) with access doors */
+CURM = 'both';
+const AHU = [['ahu2', 4, 'L02'], ['ahu3', 8, 'L03']];   // floor 1 is the plant room in the chiller modes
+const VRF_FLOORS = [['vrf1', 0, 'L01'], ['vrf2', 4, 'L02'], ['vrf3', 8, 'L03']];
+for (const [k, f, n] of AHU) {
+  CURF = n;
+  box(3.2, 0.12, 2.4, [8, f + 0.06, -1.4], k, bld, D);
+  box(3.2, 1.72, 2.4, [8, f + 0.98, -1.4], k, bld);
+  for (const x of [7.25, 8.65]) box(0.03, 1.72, 0.03, [x, f + 0.98, -0.19], k, bld, D);
+  for (const [x, w] of [[6.82, 0.7], [7.95, 1.1], [9.12, 0.7]]) {
+    box(w, 1.25, 0.03, [x, f + 1.0, -0.19], k, bld);
+    box(0.05, 0.16, 0.04, [x + w / 2 - 0.12, f + 1.0, -0.17], k, bld, D);
+  }
+}
+
+/* water-cooled chiller (plant room, floor 1): base frame, evaporator + condenser shells, water boxes, compressor, control panel */
+CURF = 'L01'; CURM = 'water';
+box(4.5, 0.12, 2.5, [-4, B + 0.06, 1.25], 'chiller', bld, D);
+for (const x of [-5.4, -2.7]) box(0.25, 0.42, 2.3, [x, B + 0.33, 1.25], 'chiller', bld, D);
+for (const z of [0.6, 1.9]) {
+  cyl(0.55, 3.7, [-4.1, B + 0.75, z], 'x', 'chiller', bld, { seg: 36 });
+  cyl(0.6, 0.22, [-2.1, B + 0.75, z], 'x', 'chiller', bld, { seg: 36 });
+  cyl(0.6, 0.22, [-6.0, B + 0.75, z], 'x', 'chiller', bld, { seg: 36 });
+}
+cyl(0.36, 1.3, [-4.5, B + 1.62, 1.25], 'x', 'chiller', bld, { seg: 32 });
+box(0.65, 0.6, 0.65, [-3.45, B + 1.6, 1.25], 'chiller', bld);
+cyl(0.09, 0.5, [-3.0, B + 1.36, 1.6], 'y', 'chiller', bld, D);
+box(0.35, 1.5, 0.9, [-6.4, B + 0.87, 1.25], 'chiller', bld);
+pumpAt(1.1, 0.0, 'chwp', B, '-z');
+pumpAt(8.3, 3.2, 'cwp', B, '-z');
+
+/* air-cooled chiller (roof): control end, V-shaped condenser coils, fan deck; CHW pump alongside */
+CURF = 'Roof'; CURM = 'air';
+for (const z of [-2.65, -0.35]) box(5.6, 0.15, 0.2, [7.2, RY + 0.075, z], 'achiller', bld, D);
+box(0.85, 1.75, 2.6, [4.83, RY + 1.02, -1.5], 'achiller', bld);
+for (const [z, r] of [[-2.35, -0.33], [-0.65, 0.33]]) {
+  box(4.75, 1.95, 0.08, [7.62, RY + 1.18, z], 'achiller', bld, { rot: [r, 0, 0] });
+  for (let i = 0; i < 6; i++) box(0.03, 1.8, 0.1, [5.6 + i * 0.8, RY + 1.18, z + (r > 0 ? -0.01 : 0.01)], 'achiller', bld, { rot: [r, 0, 0], role: 'detail', edges: false });
+}
+box(4.75, 0.3, 1.0, [7.62, RY + 0.3, -1.5], 'achiller', bld, D);
+box(4.75, 0.12, 2.6, [7.62, RY + 2.16, -1.5], 'achiller', bld);
+for (const x of [5.85, 7.05, 8.25, 9.45]) {
+  geo(new THREE.CylinderGeometry(0.52, 0.52, 0.28, 36, 1, true), [x, RY + 2.36, -1.5], 'achiller');
+  const f = new THREE.Group(); f.position.set(x, RY + 2.4, -1.5); bld.add(f); fans.push(f);
+  for (let i = 0; i < 3; i++) box(0.92, 0.02, 0.14, [0, 0, 0], 'achiller', f, { rot: [0, i * Math.PI / 3, 0], role: 'detail', edges: false });
+}
+pumpAt(2.4, -2.2, 'achwp', RY, '-x');
+CURM = 'both';
+
+/* ---------- water pipes ---------- */
+const P = {
+  chwsMain: [[-1.9, 1.0, 0.9], [-1.2, 1.0, 0.9], [-1.2, 1.4, 0.9], [3.4, 1.4, 0.9], [3.4, 1.4, -3.0], [3.4, 9.2, -3.0]],
+  chwrMain: [[3.9, 8.7, -3.4], [3.9, 0.7, -3.4], [3.9, 0.7, 0.0], [-1.9, 0.7, 0.0]],
+  cwr: [[-1.9, 1.0, 1.7], [-1.0, 1.0, 1.7], [-1.0, 3.1, 1.7], [11.0, 3.1, 1.7], [11.0, 3.1, -3.0], [11.0, 14.3, -3.0], [8.5, 14.3, -3.0], [8.5, 14.3, -2.8]],
+  cws: [[5.9, 12.6, -2.8], [5.9, 12.6, -3.6], [11.6, 12.6, -3.6], [11.6, 0.7, -3.6], [11.6, 0.7, 3.2], [-1.4, 0.7, 3.2], [-1.4, 0.7, 2.2], [-1.9, 0.7, 2.2]],
+};
+const chwsBranch = f => [[3.4, f + 1.2, -3.0], [7.4, f + 1.2, -3.0], [7.4, f + 1.2, -2.6]];
+const chwrBranch = f => [[8.4, f + 0.7, -2.6], [8.4, f + 0.7, -3.4], [3.9, f + 0.7, -3.4]];
+const T_PIPE = 0.14;
+/* air-cooled: supply drops from the roof chiller, return rises through the roof pump */
+const A = {
+  chwsMain: [[4.4, RY + 0.9, -2.2], [3.4, RY + 0.9, -2.2], [3.4, RY + 0.9, -3.0], [3.4, 5.2, -3.0]],
+  chwrMain: [[3.9, 4.7, -3.4], [3.9, RY + 0.5, -3.4], [2.4, RY + 0.5, -3.4], [2.4, RY + 0.5, -1.0], [4.4, RY + 0.5, -1.0]],
+};
+CURF = 'riser'; CURM = 'water';
+run(P.chwsMain, T_PIPE, 'chws', bld, pipe('chws'));
+run(P.chwrMain, T_PIPE, 'chwr', bld, pipe('chwr'));
+run(P.cwr, T_PIPE, 'cwr', bld, pipe('cwr'));
+run(P.cws, T_PIPE, 'cws', bld, pipe('cws'));
+CURM = 'air';
+run(A.chwsMain, T_PIPE, 'chws', bld, pipe('chws'));
+run(A.chwrMain, T_PIPE, 'chwr', bld, pipe('chwr'));
+CURM = 'both';
+for (const [, f, n] of AHU) {
+  CURF = n;
+  run(chwsBranch(f), T_PIPE, 'chws', bld, pipe('chws'));
+  run(chwrBranch(f), T_PIPE, 'chwr', bld, pipe('chwr'));
+  box(0.32, 0.32, 0.32, [8.4, f + 0.7, -3.05], 'valve', bld, { group: 'chw' });
+}
+
+/* ---------- make-up water (city water in, cooling tower top-up, CHW fill) + expansion tanks ---------- */
+const T_MW = 0.11;
+const MW = {
+  street:  [[-15, -0.1, -2.0], [-13.4, -0.1, -2.0], [-13.4, 1.4, -2.0], [-12.2, 1.4, -2.0]],
+  toTank:  [[-12.2, 1.4, -2.0], [-11.0, 1.4, -2.0], [-11.0, 2.4, -2.0], [-9.4, 2.4, -2.0], [-9.4, 2.15, -2.0]],   // ends above the water: air gap
+  toTower: [[-7.7, 0.5, -2.6], [-6.8, 0.5, -2.6], [-6.8, 0.5, -3.85], [-6.8, 3.4, -3.85], [10.85, 3.4, -3.85], [10.85, 13.2, -3.85], [9.9, 13.2, -3.85], [9.9, 13.2, -1.5], [9.8, 13.2, -1.5]],
+  fillUp:  [[-12.2, 1.4, -2.0], [-12.2, 2.8, -2.0]],
+  fillW:   [[-12.2, 2.8, -2.0], [-12.2, 2.8, -0.9], [2.6, 2.8, -0.9], [2.6, 1.2, -0.9]],
+  fillA:   [[-12.2, 2.8, -2.0], [-12.2, 2.8, -3.85], [1.4, 2.8, -3.85], [1.4, 13.6, -3.85], [1.4, 13.6, -3.4], [1.4, 13.2, -3.4]],
+};
+const mwp = () => ({ role: 'pipe', sys: 'mw', edges: false });
+CURF = 'L01'; CURM = 'both';
+cyl(0.15, 0.5, [-12.6, 1.4, -2.0], 'x', 'mwentry', bld, { seg: 28 });
+cyl(0.14, 0.1, [-12.6, 1.6, -2.0], 'y', 'mwentry', bld, { seg: 28 });
+cyl(0.11, 0.02, [-12.6, 1.66, -2.0], 'y', 'mwentry', bld, D);
+run(MW.street, T_MW, 'mw', bld, mwp()); run(MW.fillUp, T_MW, 'mw', bld, mwp());
+CURM = 'water';
+for (const z of [-2.7, -1.3]) box(2.6, 0.2, 0.22, [-9.0, B + 0.1, z], 'mwtank', bld, D);
+box(2.6, 1.9, 2.0, [-9.0, B + 1.15, -2.0], 'mwtank', bld);
+for (const x of [-9.65, -9.0, -8.35]) for (const z of [-0.99, -3.01]) box(0.025, 1.9, 0.02, [x, B + 1.15, z], 'mwtank', bld, D);
+for (const z of [-0.99, -3.01]) box(2.6, 0.025, 0.02, [-9.0, B + 1.15, z], 'mwtank', bld, D);
+cyl(0.25, 0.08, [-8.3, B + 2.14, -2.4], 'y', 'mwtank', bld, { seg: 28 });
+pumpAt(-6.8, -2.6, 'mwp', B, '+z');
+run(MW.toTank, T_MW, 'mw', bld, mwp());
+CURF = 'riser'; run(MW.toTower, T_MW, 'mw', bld, mwp()); CURF = 'L01';
+run(MW.fillW, T_MW, 'mw', bld, mwp());
+box(0.28, 0.28, 0.28, [-5, 2.8, -0.9], 'mwfill', bld, { group: 'mw' });
+expTank(2.6, B, -0.9, 'exptank');
+run([[2.6, 0.7, -0.6], [2.6, 0.7, 0.0]], T_PIPE, 'chwr', bld, pipe('chwr'));
+CURM = 'air';
+CURF = 'riser'; run(MW.fillA, T_MW, 'mw', bld, mwp()); CURF = 'L01';
+box(0.28, 0.28, 0.28, [-5, 2.8, -3.85], 'mwfill', bld, { group: 'mw' });
+CURF = 'Roof';
+expTank(1.4, RY, -3.4, 'exptank');
+run([[1.7, RY + 0.5, -3.4], [2.4, RY + 0.5, -3.4]], T_PIPE, 'chwr', bld, pipe('chwr'));
+CURM = 'both';
+
+/* ---------- air ducts ---------- */
+const saPath = f => [[6.4, f + 1.3, -2.0], [5.4, f + 1.3, -2.0], [5.4, f + 3.0, -2.0], [-10, f + 3.0, -2.0]];
+const raPath = f => [[-9.5, f + 3.0, -0.6], [10.4, f + 3.0, -0.6], [10.4, f + 1.3, -0.6], [9.6, f + 1.3, -0.6]];
+const oaPath = f => [[10.4, f + 2.1, -4.0], [10.4, f + 2.1, -0.75], [10.4, f + 1.3, -0.6], [9.6, f + 1.3, -0.6]];
+const DROPS = [-8, -4, 0, 3], RAG = [-7, -2, 2];
+for (const [, f, n] of AHU) {
+  CURF = n;
+  run(saPath(f), 0.55, 'sa', bld, duct('sa'));
+  run(raPath(f), 0.48, 'ra', bld, duct('ra'));
+  seg([10.4, f + 2.1, -4.0], [10.4, f + 2.1, -0.85], 0.42, 'oa', bld, duct('oa'));
+  box(0.8, 0.8, 0.06, [10.4, f + 2.1, -4.03], 'oa', bld, { group: 'oa' });
+  for (const x of DROPS) {
+    seg([x, f + 3.0, -2.0], [x, f + 2.75, -2.0], 0.34, 'sa', bld, duct('sa'));
+    box(0.7, 0.06, 0.7, [x, f + 2.6, -2.0], 'diffuser', bld, { group: 'sa' });
+  }
+  for (const x of RAG) {
+    seg([x, f + 3.0, -0.6], [x, f + 2.72, -0.6], 0.3, 'ra', bld, duct('ra'));
+    box(0.55, 0.06, 0.55, [x, f + 2.6, -0.6], 'ra', bld, { group: 'ra' });
+  }
+}
+
+/* ---------- VRF (third mode): outdoor units on the roof, refrigerant pair down the shaft, ceiling cassettes, one ERV per floor ---------- */
+CURM = 'vrf'; CURF = 'Roof';
+const ODU_X = [6.2, 7.8];
+for (const x of ODU_X) {
+  for (const z of [-1.95, -1.25]) box(1.4, 0.15, 0.12, [x, RY + 0.075, z], 'odu', bld, D);
+  box(1.3, 1.6, 0.85, [x, RY + 0.95, -1.6], 'odu', bld);
+  for (let i = 0; i < 6; i++) box(1.2, 0.02, 0.02, [x, RY + 0.42 + i * 0.2, -1.165], 'odu', bld, D);   // coil fins
+  box(1.3, 0.06, 0.85, [x, RY + 1.78, -1.6], 'odu', bld, D);
+  for (const dx of [-0.32, 0.32]) {
+    geo(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 32, 1, true), [x + dx, RY + 1.87, -1.6], 'odu');
+    const f = new THREE.Group(); f.position.set(x + dx, RY + 1.9, -1.6); bld.add(f); fans.push(f);
+    for (let i = 0; i < 3; i++) box(0.5, 0.015, 0.09, [0, 0, 0], 'odu', f, { rot: [0, i * Math.PI / 3, 0], role: 'detail', edges: false });
+  }
+}
+const T_RF = 0.1, rfp = s => ({ role: 'pipe', sys: s, edges: false });
+// liquid (small pipe) goes down to the rooms, gas (large pipe) comes back up; points listed in the direction of flow
+const RF = {
+  lHead: [[7.55, RY + 0.35, -2.03], [7.55, RY + 0.35, -2.4], [3.5, RY + 0.35, -2.4], [3.5, RY + 0.35, -3.5], [3.5, 3.55, -3.5]],
+  lStub: [[5.95, RY + 0.35, -2.03], [5.95, RY + 0.35, -2.4]],
+  gHead: [[3.9, 3.75, -3.5], [3.9, RY + 0.6, -3.5], [3.9, RY + 0.6, -2.6], [8.05, RY + 0.6, -2.6], [8.05, RY + 0.6, -2.03]],
+  gStub: [[6.45, RY + 0.6, -2.6], [6.45, RY + 0.6, -2.03]],
+};
+const CZ = 0;   // cassettes sit in the middle of the floor plate
+const lMain = f => [[3.5, f + 3.55, -3.5], [3.5, f + 3.55, CZ - 0.6], [-8.12, f + 3.55, CZ - 0.6]];
+const gMain = f => [[-7.88, f + 3.75, CZ - 0.9], [3.9, f + 3.75, CZ - 0.9], [3.9, f + 3.75, -3.5]];
+const lBr = (f, x) => [[x - 0.12, f + 3.55, CZ - 0.6], [x - 0.12, f + 2.8, CZ - 0.6], [x - 0.12, f + 2.8, CZ - 0.42]];
+const gBr = (f, x) => [[x + 0.12, f + 2.8, CZ - 0.42], [x + 0.12, f + 2.8, CZ - 0.9], [x + 0.12, f + 3.75, CZ - 0.9]];
+CURF = 'riser';
+for (const k of ['lHead', 'lStub']) run(RF[k], T_RF, 'rfl', bld, rfp('rfl'));
+for (const k of ['gHead', 'gStub']) run(RF[k], T_RF, 'rfg', bld, rfp('rfg'));
+// ERV ducts: outdoor air in, fresh air to the rooms, room air back, exhaust out
+const V = {
+  // fresh air runs high, exhaust low, so the two stay apart in the front view
+  oaIn: f => [[10.2, f + 3.3, -4.0], [10.2, f + 3.3, -2.25], [9.3, f + 3.3, -2.25]],
+  fa: f => [[7.7, f + 3.3, -2.25], [-7, f + 3.3, -2.25]],
+  ra: f => [[-6, f + 2.85, -2.95], [7.7, f + 2.85, -2.95]],
+  eaOut: f => [[9.3, f + 2.85, -2.95], [9.7, f + 2.85, -2.95], [9.7, f + 2.85, -4.0]],
+};
+const FAG = [-7, -2, 2], EAG = [-6, -1, 4];
+for (const [, f, n] of VRF_FLOORS) {
+  CURF = n;
+  run(lMain(f), T_RF, 'rfl', bld, rfp('rfl'));
+  run(gMain(f), T_RF, 'rfg', bld, rfp('rfg'));
+  for (const x of DROPS) {
+    run(lBr(f, x), T_RF, 'rfl', bld, rfp('rfl'));
+    run(gBr(f, x), T_RF, 'rfg', bld, rfp('rfg'));
+    box(0.17, 0.17, 0.17, [x - 0.12, f + 3.55, CZ - 0.6], 'refnet', bld, { group: 'rf' });
+    box(0.17, 0.17, 0.17, [x + 0.12, f + 3.75, CZ - 0.9], 'refnet', bld, { group: 'rf' });
+    // ceiling cassette: body above the ceiling, square panel with a centre intake and four outlet slots
+    box(0.84, 0.3, 0.84, [x, f + 2.78, CZ], 'cassette', bld);
+    box(0.95, 0.04, 0.95, [x, f + 2.6, CZ], 'cassette', bld);
+    box(0.4, 0.01, 0.4, [x, f + 2.577, CZ], 'cassette', bld, D);
+    for (const [dx, dz, w, d] of [[0, 0.36, 0.6, 0.06], [0, -0.36, 0.6, 0.06], [0.36, 0, 0.06, 0.6], [-0.36, 0, 0.06, 0.6]])
+      box(w, 0.01, d, [x + dx, f + 2.577, CZ + dz], 'cassette', bld, D);
+  }
+  // ERV above the ceiling, hung from the slab
+  box(1.6, 0.7, 1.2, [8.5, f + 3.08, -2.6], 'erv', bld);
+  box(0.9, 0.45, 0.02, [8.5, f + 3.08, -1.99], 'erv', bld, D);
+  for (const [dx, dz] of [[-0.7, -0.5], [0.7, -0.5], [-0.7, 0.5], [0.7, 0.5]]) box(0.03, 0.5, 0.03, [8.5 + dx, f + 3.68, -2.6 + dz], 'erv', bld, D);
+  run(V.oaIn(f), 0.3, 'voa', bld, duct('oa'));
+  run(V.fa(f), 0.3, 'vfa', bld, duct('oa'));
+  run(V.ra(f), 0.3, 'vea', bld, duct('ea'));
+  run(V.eaOut(f), 0.3, 'vea', bld, duct('ea'));
+  box(0.42, 0.42, 0.05, [10.2, f + 3.3, -4.03], 'voa', bld, { group: 'oa' });
+  box(0.38, 0.38, 0.05, [9.7, f + 2.85, -4.03], 'vea', bld, { group: 'ea' });
+  for (const x of FAG) { seg([x, f + 3.3, -2.25], [x, f + 2.72, -2.25], 0.2, 'vfa', bld, duct('oa')); box(0.45, 0.05, 0.45, [x, f + 2.6, -2.25], 'vfag', bld, { group: 'oa' }); }
+  for (const x of EAG) { seg([x, f + 2.85, -2.95], [x, f + 2.72, -2.95], 0.2, 'vea', bld, duct('ea')); box(0.45, 0.05, 0.45, [x, f + 2.6, -2.95], 'veag', bld, { group: 'ea' }); }
+}
+CURM = 'both';
+
+/* ---------- look: clay, building 30 % opaque (70 % see-through), no shadows ---------- */
+const S = {
+  struct: [0xf6f5f2, 0.3], volume: [0xf6f5f2, 0.3], equip: [0xfbfaf8, 1], detail: 0xd2ccc1,
+  edge: 0xb9b2a6, structEdge: 0.7, equipEdge: 0.35, ground: 0xffffff,
+  hiFill: 0xffd9a8, hiEdge: 0xd9822b, dim: 0.3, floorDim: 0.3,
+};
+const C = c => new THREE.Color(c);
+function baseLook(u) {
+  const sc = u.sys ? SYS[u.sys] : null;
+  switch (u.role) {
+    case 'struct': return { c: S.struct[0], o: S.struct[1], e: S.edge, eo: S.structEdge };
+    case 'volume': return { c: S.volume[0], o: S.volume[1], e: S.edge, eo: S.structEdge * 0.6 };
+    case 'ground': return { c: S.ground, o: 1, e: 0, eo: 0 };
+    case 'detail': return { c: S.detail, o: 1, e: 0, eo: 0 };
+    case 'pipe': return { c: sc, o: 1, e: 0, eo: 0 };
+    case 'duct': return { c: sc, o: 1, e: C(sc).multiplyScalar(0.55), eo: 0, hc: C(sc).lerp(C(0xffffff), 0.35) };
+    default: return { c: S.equip[0], o: S.equip[1], e: S.edge, eo: S.equipEdge };
+  }
+}
+for (const m of meshes) {
+  const u = m.userData, L = baseLook(u);
+  u.bc = C(L.c); u.bo = L.o; u.ec = C(L.e); u.eo = L.eo; u.hc = L.hc || null;
+  u.em = (u.role === 'pipe' || u.role === 'duct') ? 0.6 : 0;   // neon: self-lit, so the shaded side stays bright
+  m.material.color.copy(u.bc); m.material.opacity = u.bo;
+  if (u.edges) { u.edges.material.color.copy(u.ec); u.edges.material.opacity = u.eo; }
+}
+
+/* ---------- particle flows ---------- */
+const DOT = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fillStyle = '#fff'; g.fill(); return new THREE.CanvasTexture(c); })();
+class Flow {
+  constructor(pts, sys, floor, { density = 3, speed = 2.2, size = 5, jit = 0.2 } = {}, mode = 'both') {
+    this.sys = sys; this.floor = floor; this.mode = mode;
+    this.p = pts.map(a => new THREE.Vector3(...a));
+    this.cum = [0]; for (let i = 1; i < this.p.length; i++) this.cum.push(this.cum[i - 1] + this.p[i].distanceTo(this.p[i - 1]));
+    this.L = this.cum[this.cum.length - 1];
+    this.n = Math.max(6, Math.round(this.L * density)); this.speed = speed; this.size = size;
+    this.u = new Float32Array(this.n); this.j = [];
+    for (let i = 0; i < this.n; i++) {
+      this.u[i] = (i + Math.random() * 0.8) / this.n;
+      this.j.push(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(jit * 2));
+    }
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.n * 3), 3));
+    this.mat = new THREE.PointsMaterial({ color: DOTC[sys], size, sizeAttenuation: false, map: DOT, transparent: true, alphaTest: 0.3, depthTest: false, opacity: 0 });
+    this.obj = new THREE.Points(this.geo, this.mat); this.obj.renderOrder = 10; this.obj.frustumCulled = false;
+    scene.add(this.obj); this.v = new THREE.Vector3();
+  }
+  at(s, out) {
+    let i = 1; while (i < this.cum.length - 1 && this.cum[i] < s) i++;
+    const a = this.cum[i - 1], b = this.cum[i];
+    return out.lerpVectors(this.p[i - 1], this.p[i], b > a ? (s - a) / (b - a) : 0);
+  }
+  update(dt, zs, target) {
+    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.obj.visible = this.mat.opacity > 0.02;
+    if (!this.obj.visible) return;
+    this.mat.size = this.size * zs;
+    const pos = this.geo.attributes.position.array;
+    for (let i = 0; i < this.n; i++) {
+      this.u[i] = (this.u[i] + dt * this.speed / this.L) % 1;
+      this.at(this.u[i] * this.L, this.v).add(this.j[i]);
+      pos[i * 3] = this.v.x; pos[i * 3 + 1] = this.v.y; pos[i * 3 + 2] = this.v.z;
+    }
+    this.geo.attributes.position.needsUpdate = true;
+  }
+}
+const W = { density: 1.6, speed: 2.6, size: 3.6, jit: 0 };
+const AIR = { density: 2.2, speed: 2.2, size: 4.2, jit: 0.15 };
+const chwsFull = f => P.chwsMain.slice(0, 5).concat([[3.4, f + 1.2, -3.0]], chwsBranch(f).slice(1));
+const chwrFull = f => chwrBranch(f).concat(P.chwrMain.slice(1));
+const airChwsFull = f => A.chwsMain.slice(0, 3).concat([[3.4, f + 1.2, -3.0]], chwsBranch(f).slice(1));
+const airChwrFull = f => chwrBranch(f).concat(A.chwrMain.slice(1));
+const flows = [
+  ...AHU.map(([, f]) => new Flow(chwsFull(f), 'chws', 'riser', W, 'water')),
+  ...AHU.map(([, f]) => new Flow(chwrFull(f), 'chwr', 'riser', W, 'water')),
+  new Flow(P.cwr, 'cwr', 'riser', W, 'water'), new Flow(P.cws, 'cws', 'riser', W, 'water'),
+  ...AHU.map(([, f]) => new Flow(airChwsFull(f), 'chws', 'riser', W, 'air')),
+  ...AHU.map(([, f]) => new Flow(airChwrFull(f), 'chwr', 'riser', W, 'air')),
+  new Flow(MW.street.concat(MW.toTank.slice(1)), 'mw', 'riser', W, 'water'),
+  new Flow(MW.toTower, 'mw', 'riser', W, 'water'),
+  new Flow(MW.street.concat(MW.fillUp.slice(1), MW.fillW.slice(1)), 'mw', 'riser', { ...W, density: 0.7, speed: 1.4 }, 'water'),
+  new Flow(MW.street.concat(MW.fillUp.slice(1), MW.fillA.slice(1)), 'mw', 'riser', { ...W, density: 0.7, speed: 1.8 }, 'air'),
+];
+
+/* ---------- air: arrows along the ducts, puffs at diffusers and return grilles ---------- */
+const ARW_GEO = new THREE.ConeGeometry(0.15, 0.4, 12);
+class Arrows {
+  constructor(pts, sys, floor, { gap = 1.1, speed = 1.6 } = {}) {
+    this.sys = sys; this.floor = floor; this.mode = 'both';
+    this.p = pts.map(a => new THREE.Vector3(...a));
+    this.cum = [0]; for (let i = 1; i < this.p.length; i++) this.cum.push(this.cum[i - 1] + this.p[i].distanceTo(this.p[i - 1]));
+    this.L = this.cum[this.cum.length - 1]; this.n = Math.max(3, Math.round(this.L / gap)); this.step = this.L / this.n;
+    this.speed = speed; this.off = 0;
+    this.mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(SYS[sys]).offsetHSL(0, 0, -0.22), transparent: true, opacity: 0, depthTest: false });
+    this.obj = new THREE.InstancedMesh(ARW_GEO, this.mat, this.n); this.obj.renderOrder = 11; this.obj.frustumCulled = false;
+    scene.add(this.obj);
+    this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.sc = new THREE.Vector3();
+    this.v = new THREE.Vector3(); this.d = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
+  }
+  update(dt, zs, target) {
+    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.obj.visible = this.mat.opacity > 0.02;
+    if (!this.obj.visible) return;
+    this.off = (this.off + dt * this.speed) % this.step;
+    this.sc.setScalar(zs * 0.7);
+    for (let k = 0; k < this.n; k++) {
+      const s = this.off + k * this.step;
+      let i = 1; while (i < this.cum.length - 1 && this.cum[i] < s) i++;
+      const a = this.cum[i - 1], b = this.cum[i];
+      this.v.lerpVectors(this.p[i - 1], this.p[i], b > a ? (s - a) / (b - a) : 0);
+      this.d.subVectors(this.p[i], this.p[i - 1]).normalize();
+      this.q.setFromUnitVectors(this.up, this.d);
+      this.m4.compose(this.v, this.q, this.sc); this.obj.setMatrixAt(k, this.m4);
+    }
+    this.obj.instanceMatrix.needsUpdate = true;
+  }
+}
+// dir 'out': air leaves a diffuser, falls and spreads, fading into the room; 'in': room air rises and gathers into a grille
+class Puffs {
+  constructor(origins, sys, floor, dir, { per = 12, drop = 1.15, spread = 0.9, speed = 0.55, size = 4, four = false } = {}) {
+    this.sys = sys; this.floor = floor; this.mode = 'both'; this.dir = dir;
+    this.o = origins; this.drop = drop; this.speed = speed; this.size = size;
+    this.n = origins.length * per; this.t = []; this.s = [];
+    for (let i = 0; i < this.n; i++) {
+      this.t.push(Math.random());
+      const a = four ? Math.floor(Math.random() * 4) * Math.PI / 2 + (Math.random() - 0.5) * 0.45 : Math.random() * Math.PI * 2;
+      const r = (four ? 0.75 + Math.random() * 0.25 : 0.35 + Math.random() * 0.65) * spread;
+      this.s.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    this.c0 = new THREE.Color(SYS[sys]); this.c1 = new THREE.Color(0xffffff); this.cc = new THREE.Color();
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.n * 3), 3));
+    this.geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.n * 3), 3));
+    this.mat = new THREE.PointsMaterial({ size, sizeAttenuation: false, map: DOT, vertexColors: true, transparent: true, alphaTest: 0.3, depthTest: false, opacity: 0 });
+    this.obj = new THREE.Points(this.geo, this.mat); this.obj.renderOrder = 10; this.obj.frustumCulled = false;
+    scene.add(this.obj);
+  }
+  update(dt, zs, target) {
+    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.obj.visible = this.mat.opacity > 0.02;
+    if (!this.obj.visible) return;
+    this.mat.size = this.size * zs;
+    const pos = this.geo.attributes.position.array, col = this.geo.attributes.color.array, per = this.n / this.o.length;
+    for (let i = 0; i < this.n; i++) {
+      this.t[i] = (this.t[i] + dt * this.speed) % 1;
+      const k = this.dir === 'out' ? this.t[i] : 1 - this.t[i];   // k: 0 at the opening, 1 far out in the room
+      const o = this.o[Math.floor(i / per)], e = Math.sqrt(k);
+      pos[i * 3] = o[0] + this.s[i][0] * e; pos[i * 3 + 1] = o[1] - k * this.drop; pos[i * 3 + 2] = o[2] + this.s[i][1] * e;
+      this.cc.copy(this.c0).lerp(this.c1, k * 0.9);
+      col[i * 3] = this.cc.r; col[i * 3 + 1] = this.cc.g; col[i * 3 + 2] = this.cc.b;
+    }
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.color.needsUpdate = true;
+  }
+}
+flows.push(
+  ...AHU.map(([, f, n]) => new Arrows(saPath(f), 'sa', n)),
+  ...AHU.map(([, f, n]) => new Arrows(raPath(f), 'ra', n)),
+  ...AHU.map(([, f, n]) => new Arrows(oaPath(f), 'oa', n, { gap: 0.9 })),
+  ...AHU.map(([, f, n]) => new Puffs(DROPS.map(x => [x, f + 2.55, -2.0]), 'sa', n, 'out')),
+  ...AHU.map(([, f, n]) => new Puffs(RAG.map(x => [x, f + 2.55, -0.6]), 'ra', n, 'in', { per: 10 })),
+);
+const vrf = o => { o.mode = 'vrf'; return o; };
+flows.push(
+  ...['lHead', 'lStub'].map(k => new Flow(RF[k], 'rfl', 'riser', W, 'vrf')),
+  ...['gHead', 'gStub'].map(k => new Flow(RF[k], 'rfg', 'riser', W, 'vrf')),
+  ...VRF_FLOORS.map(([, f, n]) => new Flow(lMain(f), 'rfl', n, W, 'vrf')),
+  ...VRF_FLOORS.map(([, f, n]) => new Flow(gMain(f), 'rfg', n, W, 'vrf')),
+  ...VRF_FLOORS.flatMap(([, f, n]) => DROPS.map(x => new Flow(lBr(f, x), 'rfl', n, W, 'vrf'))),
+  ...VRF_FLOORS.flatMap(([, f, n]) => DROPS.map(x => new Flow(gBr(f, x), 'rfg', n, W, 'vrf'))),
+  ...VRF_FLOORS.flatMap(([, f, n]) => [vrf(new Arrows(V.oaIn(f), 'oa', n, { gap: 0.8 })), vrf(new Arrows(V.fa(f), 'oa', n)),
+    vrf(new Arrows(V.ra(f), 'ea', n)), vrf(new Arrows(V.eaOut(f), 'ea', n, { gap: 0.6 }))]),
+  // cassette: room air rises into the centre grille (RA), cooled air leaves on four sides (SA)
+  ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(DROPS.map(x => [x, f + 2.55, CZ]), 'ra', n, 'in', { per: 10, drop: 1.0, spread: 0.3 }))),
+  ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(DROPS.map(x => [x, f + 2.55, CZ]), 'sa', n, 'out', { per: 16, drop: 0.9, spread: 1.1, four: true }))),
+  ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(FAG.map(x => [x, f + 2.55, -2.25]), 'oa', n, 'out', { per: 8, drop: 0.8, spread: 0.6 }))),
+  ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(EAG.map(x => [x, f + 2.55, -2.95]), 'ea', n, 'in', { per: 8, drop: 0.9, spread: 0.7 }))),
+);
+
+/* ---------- labels ---------- */
+const LABELS = [
+  ['ahu2', 'AHU-L02-01', [8, 6.25, -1.4], 'L02', 'equip', 1], ['ahu3', 'AHU-L03-01', [8, 10.25, -1.4], 'L03', 'equip', 1],
+  ['chiller', 'WATER COOLED CHILLER', [-4, 2.15, 1.25], 'L01', 'equip', 1, 'water'], ['chwp', 'CHW PUMP', [1.1, 1.15, 0.0], 'L01', 'equip', 1, 'water'], ['cwp', 'CW PUMP', [8.3, 1.4, 3.2], 'L01', 'equip', 1, 'water'],
+  ['tower', 'COOLING TOWER', [7.2, 15.9, -1.5], 'Roof', 'equip', 1, 'water'],
+  ['achiller', 'AIR COOLED CHILLER', [7.2, 15.0, -1.5], 'Roof', 'equip', 1, 'air'], ['achwp', 'CHW PUMP', [2.6, 13.25, -2.2], 'Roof', 'equip', 1, 'air'],
+  ['chws', 'CHWS 7 °C', [3.4, 2.5, -3.0], 'riser', 'chw'], ['chwr', 'CHWR 12 °C', [3.9, 6.2, -3.4], 'riser', 'chw'],
+  ['cwr', 'CWR 37 °C', [11.0, 7, -3.0], 'riser', 'cw', 0, 'water'], ['cws', 'CWS 32 °C', [11.6, 3.5, -3.6], 'riser', 'cw', 0, 'water'],
+  ['sa', 'SUPPLY AIR', [-6, 7.6, -2.0], 'L02', 'sa'], ['ra', 'RETURN AIR', [-6, 11.6, -0.6], 'L03', 'ra'], ['diffuser', 'DIFFUSER', [-4, 9.85, -2.0], 'L03', 'sa'],
+  ['mwentry', 'WATER METER', [-12.6, 2.05, -2.0], 'L01', 'equip', 1], ['mwtank', 'MAKE-UP WATER TANK', [-9.0, 2.65, -2.8], 'L01', 'equip', 1, 'water'],
+  ['mwp', 'MAKE-UP PUMP', [-6.5, 1.0, -2.6], 'L01', 'equip', 1, 'water'], ['exptank', 'EXPANSION TANK', [2.6, 1.55, -0.9], 'L01', 'equip', 1, 'water'],
+  ['exptank', 'EXPANSION TANK', [1.0, 13.75, -3.4], 'Roof', 'equip', 1, 'air'],
+  ['mw', 'MW MAKE-UP WATER', [10.85, 5.0, -3.85], 'riser', 'mw', 0, 'water'], ['mw', 'MW FILL', [1.4, 5.0, -3.85], 'riser', 'mw', 0, 'air'],
+  ['mwfill', 'BACKFLOW PREVENTER', [-5, 3.15, -0.9], 'L01', 'mw', 0, 'water'], ['mwfill', 'BACKFLOW PREVENTER', [-5, 3.15, -3.85], 'L01', 'mw', 0, 'air'],
+  ['oa', 'OUTDOOR AIR', [10.4, 6.95, -4.0], 'L02', 'oa'], ['valve', 'CONTROL VALVE', [8.4, 5.2, -3.05], 'L02', 'chw'],
+  ['odu', 'VRF OUTDOOR UNIT', [7.0, 14.2, -1.6], 'Roof', 'equip', 1, 'vrf'], ['cassette', 'CEILING CASSETTE', [0, 6.6, -2.0], 'L02', 'equip', 1, 'vrf'],
+  ['erv', 'ERV', [8.5, 7.2, -2.6], 'L02', 'equip', 1, 'vrf'], ['refnet', 'BRANCH JOINT', [0, 7.2, -2.8], 'L02', 'rf', 0, 'vrf'],
+  ['rfl', 'LIQUID LINE', [3.5, 6.0, -3.5], 'riser', 'rf', 0, 'vrf'], ['rfg', 'GAS LINE', [3.9, 6.0, -3.5], 'riser', 'rf', 0, 'vrf'],
+  ['voa', 'OUTDOOR AIR INTAKE', [10.2, 7.2, -4.0], 'L02', 'oa', 0, 'vrf'], ['vfa', 'FRESH AIR', [-2, 7.2, -1.0], 'L02', 'oa', 0, 'vrf'],
+  ['vea', 'EXHAUST AIR', [-1, 7.2, -0.2], 'L02', 'ra', 0, 'vrf'], ['vfag', 'FRESH AIR GRILLE', [-2, 6.6, -1.0], 'L02', 'oa', 0, 'vrf'],
+  ['veag', 'EXHAUST GRILLE', [-1, 6.6, -0.2], 'L02', 'ra', 0, 'vrf'],
+];
+
+
+/* ---------- info (properties) ---------- */
+const PUMP_NOTE = 'Shown as one pump. Real plants usually install two: one running (duty) and one standby, so the system keeps going during repair.';
+const ahuInfo = (lv) => ['AHU-L0' + lv + '-01', 'Return air enters the far end and mixes with outdoor air. The air is filtered, cooled by the chilled-water coil and pushed out the other end into the supply duct by the fan.',
+  { Category: 'Mechanical Equipment', Level: '0' + lv, System: 'Chilled Water · Air', Connections: 'CHWS / CHWR · SA / RA / OA' }];
+const INFO = {
+  ahu1: ahuInfo(1), ahu2: ahuInfo(2), ahu3: ahuInfo(3),
+  chiller: ['Water Cooled Chiller', 'The evaporator cools the chilled water to about 7 °C. The heat it takes out leaves through the condenser into the condenser water loop.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Chilled Water · Condenser Water', Connections: 'CHWS / CHWR · CWS / CWR' }],
+  chwp: ['Chilled Water Pump (CHWP)', 'Sits on the return side: it takes the warmer water coming back from the AHUs and pushes it into the chiller evaporator. Usually one duty, one standby.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Chilled Water', Connections: 'CHWR → Chiller', Note: PUMP_NOTE }],
+  cwp: ['Condenser Water Pump (CWP)', 'Draws cooled water from the cooling tower basin and pushes it into the chiller condenser.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Condenser Water', Connections: 'CWS → Chiller', Note: PUMP_NOTE }],
+  achiller: ['Air Cooled Chiller', 'Cools the chilled water to about 7 °C. The heat goes straight to outdoor air: fans on top pull air across finned condenser coils on both sides. No cooling tower, condenser water pump or condenser pipes are needed.',
+    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Chilled Water', Connections: 'CHWS out · CHWR in', 'Best for': 'Small to medium buildings' }],
+  achwp: ['Chilled Water Pump (CHWP)', 'Next to the roof chiller on the return side: it takes the warmer water rising from the AHUs and pushes it into the chiller.',
+    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Chilled Water', Connections: 'CHWR → Chiller', Note: PUMP_NOTE }],
+  tower: ['Cooling Tower', 'Warm condenser water enters at the top and is sprayed over the fill while the fans pull outdoor air up through it. Cooled water collects in the basin.',
+    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Condenser Water', Connections: 'CWR in (top) · CWS out (basin) · MW top-up (basin)' }],
+  chws: ['Chilled Water Supply (CHWS)', 'About 7 °C water from the chiller, carried along the riser and branched to each AHU coil.',
+    { Category: 'Pipe', System: 'Chilled Water', Temperature: '≈ 7 °C' }],
+  chwr: ['Chilled Water Return (CHWR)', 'Warmer water (about 12 °C) coming back from the AHU coils, through the CHW pumps, to the chiller.',
+    { Category: 'Pipe', System: 'Chilled Water', Temperature: '≈ 12 °C' }],
+  cwr: ['Condenser Water Return (CWR)', 'Warm water leaving the chiller condenser, rising to the top of the cooling tower.',
+    { Category: 'Pipe', System: 'Condenser Water', Temperature: '≈ 37 °C' }],
+  cws: ['Condenser Water Supply (CWS)', 'Cooled water from the tower basin, down through the CW pumps, back to the chiller condenser.',
+    { Category: 'Pipe', System: 'Condenser Water', Temperature: '≈ 32 °C' }],
+  valve: ['Chilled Water Control Valve', 'Opens and closes to let more or less chilled water through the AHU coil, so the supply air stays at its set temperature.',
+    { Category: 'Pipe Accessory', System: 'Chilled Water', Location: 'CHWR at each AHU' }],
+  sa: ['Supply Air Duct', 'Carries cooled air from the AHU along the ceiling and down to the diffusers.', { Category: 'Duct', System: 'Supply Air' }],
+  ra: ['Return Air Duct', 'Brings room air back through return grilles to the far end of the AHU.', { Category: 'Duct', System: 'Return Air' }],
+  oa: ['Outdoor Air Duct', 'A louver on the back wall lets fresh air in. It joins the return air just before the AHU, so the rooms always get some fresh air.',
+    { Category: 'Duct', System: 'Outdoor Air', Connections: 'Louver → AHU return end' }],
+  diffuser: ['Diffuser', 'Spreads supply air evenly into the room.', { Category: 'Air Terminal', System: 'Supply Air' }],
+  mwentry: ['Water Meter & Main Valve', 'City water enters the building here. From this point it splits: one line feeds the make-up water tank for the cooling tower, a small line tops up the chilled-water loop.',
+    { Category: 'Plumbing Fixture', Level: 'L01', System: 'Make-up Water', Source: 'City water main' }],
+  mwtank: ['Make-up Water Tank', 'Stores city water for the cooling tower only, separate from the domestic tank that serves toilets and basins. The inlet pipe stops above the water surface (an air gap), so tank water can never flow back into the city supply.',
+    { Category: 'Plumbing Equipment', Level: 'L01', System: 'Make-up Water', Serves: 'Cooling tower basin',
+      'Why separate': 'The tower draws a lot of water all the time; a shared tank could run the building short. Separate also keeps treated tower water away from drinking water, and lets its use be metered on its own.' }],
+  mwp: ['Make-up Water Pump', 'Lifts water from the make-up tank to the roof. A float valve in the cooling tower basin opens when the level drops and closes when it is full.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Make-up Water', Connections: 'Tank → Tower basin', Note: PUMP_NOTE }],
+  mw: ['Make-up Water Pipe (MW)', 'Water-cooled: replaces the water the cooling tower loses all the time to evaporation, spray carried off by the wind, and blowdown (draining some water to stop minerals building up). A small branch also tops up the chilled-water loop. Air-cooled: there is no tower, so only the small fill line to the chilled-water loop is left.',
+    { Category: 'Pipe', System: 'Make-up Water', Source: 'City water' }],
+  mwfill: ['Backflow Preventer & Pressure Reducing Valve', 'On the fill line to the chilled-water loop. It lowers city pressure to what the loop needs, tops the loop up automatically, and stops treated loop water flowing back into the city supply.',
+    { Category: 'Pipe Accessory', System: 'Make-up Water → Chilled Water' }],
+  exptank: ['Expansion Tank', 'A closed tank with a rubber diaphragm inside. Chilled water grows a little when it warms and shrinks when it cools; the tank takes up that change and keeps the loop pressure steady. Connected to the return pipe just before the pump.',
+    { Category: 'Mechanical Equipment', System: 'Chilled Water', Type: 'Closed, diaphragm', Connections: 'CHWR (pump suction) · MW fill' }],
+  odu: ['VRF Outdoor Unit', 'Compressors and a large finned coil, with fans on top. It sends cold liquid refrigerant down to the indoor units and throws the room heat it gets back out to the air. The compressors speed up or slow down to match how many indoor units are running.',
+    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'VRF', Connections: 'Liquid out · Gas in', Note: 'Two modules work as one system; more can be added as the building grows.' }],
+  cassette: ['Ceiling Cassette (VRF Indoor Unit)', 'Sits in the ceiling. A fan pulls room air up through the centre grille, across a coil cooled by refrigerant, and blows it out on all four sides. Each one has its own control, so each room can be set to its own temperature.',
+    { Category: 'Mechanical Equipment', System: 'VRF', Connections: 'Liquid · Gas · Condensate drain' }],
+  erv: ['Energy Recovery Ventilator (ERV)', 'VRF units only cool the air already in the room, so fresh air needs a unit of its own. The ERV brings outdoor air in and sends stale room air out. Inside, the two streams pass each other, so the cool outgoing air pre-cools the hot air coming in.',
+    { Category: 'Mechanical Equipment', System: 'Outdoor Air · Exhaust Air', Connections: 'OA in · Exhaust out · Fresh air to rooms · Room air back' }],
+  refnet: ['Branch Joint (Refnet)', 'A factory-made Y-fitting that splits the refrigerant to each indoor unit. It is used instead of an ordinary tee so every unit gets the right share.',
+    { Category: 'Pipe Accessory', System: 'Refrigerant' }],
+  rfl: ['Refrigerant Liquid Line', 'The smaller pipe. Carries liquid refrigerant from the outdoor unit to each indoor unit, where a valve lets it boil and soak up heat from the room air.',
+    { Category: 'Pipe (insulated copper)', System: 'Refrigerant', Direction: 'Outdoor unit → indoor units' }],
+  rfg: ['Refrigerant Gas Line', 'The larger pipe. Carries the refrigerant, now a gas holding the room heat, back up to the outdoor unit compressors.',
+    { Category: 'Pipe (insulated copper)', System: 'Refrigerant', Direction: 'Indoor units → outdoor unit' }],
+  voa: ['Outdoor Air Intake', 'A louver on the back wall where the ERV draws fresh outdoor air.', { Category: 'Duct', System: 'Outdoor Air', Connections: 'Louver → ERV' }],
+  vfa: ['Fresh Air Duct', 'Carries outdoor air from the ERV along the ceiling to small grilles in the rooms.', { Category: 'Duct', System: 'Outdoor Air', Connections: 'ERV → fresh air grilles' }],
+  vea: ['Exhaust Air Duct', 'Draws stale room air to the ERV, which passes its coolness to the incoming air and then pushes it out through the wall.', { Category: 'Duct', System: 'Exhaust Air', Connections: 'Grilles → ERV → louver' }],
+  vfag: ['Fresh Air Grille', 'Lets a small, steady stream of outdoor air into the room.', { Category: 'Air Terminal', System: 'Outdoor Air' }],
+  veag: ['Exhaust Grille', 'Takes stale room air away to the ERV.', { Category: 'Air Terminal', System: 'Exhaust Air' }],
+};
+
+/* ---------- state: systems, floors, selection ---------- */
+const $ = id => document.getElementById(id);
+const groupOn = { chw: true, cw: true, rf: true, ea: true, sa: true, ra: true, oa: true, mw: true, equip: true, building: true };
+let sel = null, MODE = 'water';
+const VIEW = { target: [-0.4, 7.4, 0], size: 11.2 };
+const focused = () => true;
+// 'all': every mode (building) · 'both': the two chiller modes · 'water' / 'air' / 'vrf': that mode only
+const modeOk = m => m === 'all' || m === MODE || (m === 'both' && MODE !== 'vrf');
+function applyVis() {
+  for (const m of meshes) m.visible = groupOn[m.userData.group] && modeOk(m.userData.mode);
+  if (sel && !reg[sel].some(m => m.visible)) closeInfo();
+}
+document.querySelectorAll('#systems button').forEach(b => b.onclick = () => {
+  const g = b.dataset.g; groupOn[g] = !groupOn[g]; b.classList.toggle('off', !groupOn[g]); applyVis();
+});
+const HOWTO = ' Point at any part to see its name, click it to see what it does.';
+const LEAD = {
+  water: 'Chilled water, condenser water and air working together. The plant room sits on the ground floor and cools the two floors above.',
+  air: 'An air-cooled chiller on the roof makes the chilled water and throws the heat straight to outdoor air, so there is no cooling tower.',
+  vrf: 'Refrigerant runs from outdoor units on the roof straight to ceiling units in each room. No chilled water, no AHU; an ERV on each floor brings in fresh air.',
+};
+function setMode(m) {
+  MODE = m;
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('lead').textContent = LEAD[m] + HOWTO;
+  const na = { cw: m !== 'water', chw: m === 'vrf', mw: m === 'vrf', rf: m !== 'vrf', ea: m !== 'vrf' };
+  for (const [g, v] of Object.entries(na)) document.querySelector(`#systems [data-g="${g}"]`).classList.toggle('na', v);
+  applyVis();
+}
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+renderer.domElement.addEventListener('dblclick', () => goCam(VIEW));
+function goCam(c, instant) {
+  const toT = new THREE.Vector3(...c.target);
+  const toP = toT.clone().addScaledVector(DIR, 80);
+  const toZ = BASE / c.size;
+  if (instant) { controls.target.copy(toT); camera.position.copy(toP); camera.zoom = toZ; camera.updateProjectionMatrix(); return; }
+  tw = { t: 0, dur: 1.2, fT: controls.target.clone(), tT: toT, fP: camera.position.clone(), tP: toP, fZ: camera.zoom, tZ: toZ };
+}
+addEventListener('keydown', e => { if (e.key === 'Escape') closeInfo(); });
+
+/* ---------- picking ---------- */
+const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down = null;
+function visibleChain(o) { while (o) { if (!o.visible) return false; o = o.parent; } return true; }
+function pick(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(clickables, false).find(h => INFO[h.object.userData.key] && visibleChain(h.object) && focused(h.object.userData.floor));
+  return hit ? hit.object.userData.key : null;
+}
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; hideHover(); });
+const hoverEl = document.getElementById('hover');
+const nameOf = k => LABELS.find(l => l[0] === k && modeOk(l[6] || 'both'))?.[1] || INFO[k][0].toUpperCase();
+function hideHover() { hoverEl.classList.remove('on'); }
+renderer.domElement.addEventListener('pointerleave', hideHover);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const k = pick(e);
+  if (k) openInfo(k); else closeInfo();
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (e.buttons) { hideHover(); return; }
+  const k = pick(e);
+  renderer.domElement.style.cursor = k ? 'pointer' : 'grab';
+  if (!k) { hideHover(); return; }
+  const r = view.getBoundingClientRect();
+  hoverEl.textContent = nameOf(k);
+  const x = Math.min(e.clientX - r.left + 14, r.width - hoverEl.offsetWidth - 4);
+  hoverEl.style.transform = `translate(${x}px, ${e.clientY - r.top + 12}px)`;
+  hoverEl.classList.add('on');
+});
+function openInfo(k) {
+  sel = k;
+  const [title, desc, props] = INFO[k];
+  $('infoT').textContent = title; $('infoD').textContent = desc;
+  $('infoP').innerHTML = Object.entries(props || {}).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  $('info').classList.add('show');
+}
+function closeInfo() { sel = null; $('info').classList.remove('show'); }
+$('infoX').onclick = closeInfo;
+
+/* ---------- loop ---------- */
+const clock = new THREE.Clock(); const tmp = new THREE.Vector3(); const tc = new THREE.Color();
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const HI = { fill: new THREE.Color(S.hiFill), edge: new THREE.Color(S.hiEdge) };
+function updateVisuals(dt) {
+  const k = 1 - Math.exp(-dt * 8);
+  for (const m of meshes) {
+    if (!m.visible) continue;
+    const u = m.userData, on = sel === u.key, dimSel = sel && !on, foc = focused(u.floor);
+    if (on) tc.copy(u.hc || (u.role === 'pipe' ? u.bc : HI.fill)); else tc.copy(u.bc);
+    m.material.color.lerp(tc, k);
+    if (u.em) m.material.emissive.copy(m.material.color).multiplyScalar(u.em);
+    const isBld = u.role === 'struct' || u.role === 'volume';
+    let o = u.bo * (dimSel ? S.dim : 1) * (foc || isBld ? 1 : S.floorDim);
+    if (on && u.role === 'duct') o = Math.max(o, 0.8);
+    m.material.opacity += (o - m.material.opacity) * k;
+    m.material.depthWrite = m.material.opacity > 0.6;
+    if (u.edges) {
+      u.edges.material.color.lerp(on ? HI.edge : u.ec, k);
+      const eo = (on ? Math.max(u.eo, 0.9) : u.eo) * (dimSel ? 0.5 : 1) * (foc ? 1 : 0.45);
+      u.edges.material.opacity += (eo - u.edges.material.opacity) * k;
+    }
+  }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (tw) {
+    tw.t += dt; const e = ease(Math.min(1, tw.t / tw.dur));
+    controls.target.lerpVectors(tw.fT, tw.tT, e);
+    camera.position.lerpVectors(tw.fP, tw.tP, e);
+    camera.zoom = tw.fZ + (tw.tZ - tw.fZ) * e; camera.updateProjectionMatrix();
+    if (e >= 1) tw = null;
+  }
+  controls.update();
+  fans.forEach(f => f.rotation.y += dt * 5);
+  const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
+  for (const f of flows) f.update(dt, zs, groupOn[SYS_GROUP[f.sys]] && modeOk(f.mode) ? 1 : 0);
+  updateVisuals(dt);
+  renderer.render(scene, camera);
+}
+resize();
+setMode('water');
+goCam(VIEW, true); tw = null;
+window.setMode = setMode; window.openInfo = openInfo;
+frame();
+</script>
+</body>
+</html>
