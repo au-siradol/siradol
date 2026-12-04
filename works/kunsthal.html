@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kunsthal: the Floors</title>
+<style>
+body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; color: #111; margin: 0; padding: 0 24px 8px; height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
+body > :is(.study-bar, .canvas-container, .panels, .reference-notes) { width: 100%; flex-shrink: 0; }
+.study-bar { max-width: 960px; margin: 0 auto; padding: 14px 0 8px; border-bottom: 1px solid #111; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; box-sizing: border-box; }
+.study-bar a { color: #111; text-decoration: none; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
+.study-bar a:hover { color: #1976d2; }
+.study-bar .titlegroup { flex: 1 1 0; display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; min-width: 0; }
+.study-bar .idx { font-size: 11px; color: #999; letter-spacing: 1px; flex: none; }
+.study-bar .titleline { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; text-align: right; }
+.study-bar .titleline b { font-weight: 600; }
+.study-bar .titleline .sep { color: #ccc; margin: 0 7px; }
+.study-bar .titleline .sub { color: #666; }
+
+.canvas-container { max-width: 960px; margin: 16px auto 0; position: relative; flex: 1 1 0 !important; min-height: 160px; }
+canvas#view { display: block; width: 100%; height: 100%; background: #fff; border: 1px solid #eaeaea; box-sizing: border-box; cursor: grab; touch-action: none; }
+canvas#view:active { cursor: grabbing; }
+canvas#view:focus { outline: none; }
+
+.panels { max-width: 960px; margin: 8px auto 0; font-size: 11px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: end; padding-top: 8px; }
+.ctl { display: flex; flex-direction: column; gap: 6px; }
+.ctl span { font-size: 11px; color: #666; }
+.ctl b { color: #111; }
+.col-r { display: flex; justify-content: flex-end; }
+.btn-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.seg { display: inline-flex; border: 1px solid #b5b5b5; }
+.seg button { height: 28px; border: none; border-right: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
+.seg button:last-child { border-right: none; }
+.seg button.active { background: #111; color: #fff; }
+.seg button:hover:not(.active) { background: #f0f0f0; }
+.tog { height: 28px; border: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
+.tog.active { background: #111; color: #fff; border-color: #111; }
+.tog:hover:not(.active) { background: #f0f0f0; }
+input[type=range] { -webkit-appearance: none; appearance: none; height: 1px; background: #999; outline: none; cursor: pointer; width: 100%; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #111; cursor: pointer; }
+input[type=range]::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: #111; border: none; cursor: pointer; }
+input[type=range]::-moz-range-track { height: 1px; background: #999; }
+
+.reference-notes { max-width: 960px; margin: 18px auto 0; font-size: 12px; line-height: 1.45; color: #666; }
+.reference-notes[open] { max-height: 30dvh; overflow: auto; }
+.reference-notes summary { cursor: pointer; font-size: 11px; font-weight: 600; color: #111; padding: 8px 0; }
+.reference-notes a { color: inherit; text-underline-offset: 2px; }
+.reference-notes p, .reference-notes ul { max-width: 85em; margin: 0 0 8px; }
+@media (max-width: 700px) {
+  body { padding: 0 16px 8px; }
+  .cols { grid-template-columns: 1fr; }
+  .col-r, .btn-row { justify-content: flex-start; }
+}
+</style>
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-kunsthal">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">14</span>
+    <span class="titleline"><b>The Floors</b><span class="sep">&mdash;</span><span class="sub">OMA / Rem Koolhaas, Kunsthal, Rotterdam 1987&ndash;1992 &middot; a spiral in four squares</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the Kunsthal floors; drag to orbit, scroll to zoom"></canvas>
+</div>
+
+<div class="panels">
+  <div class="cols">
+    <label class="ctl"><span>Cut at <b id="cutVal">+14.0 m</b></span>
+      <input type="range" autocomplete="off" id="cut" min="0.5" max="14" step="0.1" value="14"></label>
+    <div class="col-r">
+      <div class="btn-row">
+        <div class="seg" id="views">
+          <button type="button" data-v="park" class="active">Park</button>
+          <button type="button" data-v="dike">Dike</button>
+          <button type="button" data-v="top">Plan</button>
+        </div>
+        <button type="button" class="tog active" id="tRoof">Roof</button>
+        <button type="button" class="tog active" id="tCol">Columns</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<details class="reference-notes">
+  <summary>Reading and sources</summary>
+  <p>Only the floors, in the manner of OMA's foam study models: every surface a person can stand on, the roofs as thin plates, and the columns as wires. The square is crossed by a road at park level and by a public ramp from the Museum Park (north) up to the dike (south); the floors turn around that crossing as one continuous route.</p>
+  <ul>
+    <li><b>Drawings read:</b> site plan, cross-road level plan, dike level plan, upper level plan, roof plan, the north&ndash;south sections through the ramp and the auditorium, the east&ndash;west section and the two axonometrics of the circuit (El Croquis monograph, pp. 74&ndash;105).</li>
+    <li><b>Scale is estimated.</b> The scan is too coarse to read the dimension strings. Proportions are measured off the grid lines (A&ndash;N, 1&ndash;21) and set to size by one published figure: the ramp climbs about 6 m from park to dike (<a href="https://kunsthal.nl/en/about-kunsthal/building" rel="noopener">kunsthal.nl</a>). That gives a square of about 55 &times; 56 m and a ramp of about 1:10.</li>
+    <li><b>My readings, not drawn as such:</b> the auditorium floor sloping from about +4.6 m in the north to +0.6 m in the south; Hall 3 floor at +7.5 m; the third ramp and the bridge to Hall 3, placed from the axonometric and the text; office floors at 3, 6, 8.8 and 11.5 m.</li>
+    <li><b>Left out:</b> walls, glass, the tower, the skylights, stairs and lifts other than the two stairs on the route, and the site.</li>
+  </ul>
+  <p>Sources: <a href="https://www.oma.com/projects/kunsthal" rel="noopener">OMA, Kunsthal</a>; <a href="https://kunsthal.nl/en/about-kunsthal/building" rel="noopener">Kunsthal, the building</a>.</p>
+</details>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- units: metres. x = east, y = up, z = south; origin = north-west corner of the square at park level ---------- */
+const W = 55.1;             // grid A..N
+const RAMP_Z0 = -8, RAMP_Z1 = 54, DIKE = 6;
+const rampY = z => Math.max(0, Math.min(DIKE, (z - RAMP_Z0) / (RAMP_Z1 - RAMP_Z0) * DIKE));
+const gardenY = z => 8.5 + (z - 3) / 47 * 5;      // roof garden, rising to the south
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.localClippingEnabled = true;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 2000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6e8, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.3);
+sun.position.set(-50, 110, -35);
+sun.target.position.set(27, 0, 28);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 300 });
+sun.shadow.bias = -0.0004;
+sun.shadow.radius = 4;
+scene.add(sun, sun.target);
+
+/* a shadow on white, no ground drawn */
+const catcher = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.12 }));
+catcher.rotation.x = -Math.PI / 2; catcher.position.set(27, -0.45, 28); catcher.receiveShadow = true;
+scene.add(catcher);
+
+/* the cut: everything above this height is taken away */
+const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 14);
+
+const groups = {};
+for (const k of ['floors', 'roof', 'columns']) { groups[k] = new THREE.Group(); scene.add(groups[k]); }
+
+const foam = new THREE.MeshStandardMaterial({ color: 0xa9d3d4, roughness: 0.85, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [cut] });
+const wire = new THREE.MeshStandardMaterial({ color: 0x2b2f30, roughness: 0.5, metalness: 0.3, clippingPlanes: [cut] });
+const line = new THREE.LineBasicMaterial({ color: 0x5f8f91, transparent: true, opacity: 0.45, clippingPlanes: [cut] });
+
+/* a six-faced solid from 8 corners: bottom 4 then top 4, both in the same turning order */
+function solid(P, group, { edges = true } = {}) {
+  const Q = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const pos = [];
+  for (const [a, b, c, d] of Q) for (const i of [a, b, c, a, c, d]) pos.push(...P[i]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, foam);
+  mesh.castShadow = mesh.receiveShadow = true;
+  group.add(mesh);
+  if (edges) group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), line));
+  return mesh;
+}
+const box = (x0, x1, y0, y1, z0, z1, g, o) => solid([
+  [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
+  [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], g, o);
+/* a slab whose top runs from ya at z0 to yb at z1 */
+const slope = (x0, x1, z0, z1, ya, yb, t, g, o) => solid([
+  [x0, ya - t, z0], [x1, ya - t, z0], [x1, yb - t, z1], [x0, yb - t, z1],
+  [x0, ya, z0], [x1, ya, z0], [x1, yb, z1], [x0, yb, z1]], g, o);
+/* a slab over any quadrilateral in plan [[x,z] x4], top height from yfn(z) */
+const quad = (C4, yfn, t, g, o) => solid([
+  ...C4.map(([x, z]) => [x, yfn(z) - t, z]), ...C4.map(([x, z]) => [x, yfn(z), z])], g, o);
+function column(x, z, y0, y1) {
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, y1 - y0, 8), wire);
+  c.position.set(x, (y0 + y1) / 2, z); c.castShadow = true;
+  groups.columns.add(c);
+}
+
+/* ================= floors ================= */
+const F = groups.floors, T = 0.4;            // slab thickness
+// park level: restaurant / auditorium wing and Hall 1
+box(0.9, 15.8, -T, 0, 0, 39, F);
+box(23.6, W, -T, 0, 0, 39, F);
+// the public ramp: from the park, through the square, up to the dike
+slope(15.8, 21.1, RAMP_Z0, RAMP_Z1, 0, DIKE, T, F);
+box(15.8, 21.1, DIKE - T, DIKE, RAMP_Z1, 60.5, F);
+// the inner ramp, same slope, on the other side of the glass wall (left out)
+slope(21.1, 23.6, 0, RAMP_Z1, rampY(0), DIKE, T, F);
+box(21.1, 23.6, DIKE - T, DIKE, RAMP_Z1, 60.5, F);
+// stair from the entrance down into Hall 1
+for (let i = 0; i < 8; i++) {
+  const y = rampY(21) * (1 - i / 8), x = 23.6 + i * 0.35;
+  box(x, x + 0.35, y - 0.3, y, 19.8, 22.6, F, { edges: i === 0 || i === 7 });
+}
+// auditorium: terraced, falling the other way from the ramp
+{
+  const n = 16, z0 = 3.5, z1 = 36, ya = 4.6, yb = 0.6;
+  for (let i = 0; i < n; i++) {
+    const za = z0 + (z1 - z0) * i / n, zb = z0 + (z1 - z0) * (i + 1) / n;
+    const y = ya + (yb - ya) * i / (n - 1);
+    box(0.9, 13, y - 0.3, y, za, zb, F);
+  }
+}
+// Hall 2 at dike level, over Hall 1 and the road; open terrace to the boulevard
+box(23.6, W, DIKE - T, DIKE, 0, 47, F);
+box(23.6, W, DIKE - T, DIKE, 47, 60.5, F);
+// Hall 3, single height over the auditorium, and the bridge that reaches it
+box(0.9, 15.5, 7.5 - T, 7.5, 3.5, 36, F);
+box(15.5, 23.6, 7.5 - T, 7.5, 28.4, 31, F);
+// third ramp along the roof garden, from Hall 2 up to the bridge
+slope(23.6, 25.6, 6, 29.7, DIKE, 7.5, T, F);
+// roof garden: a sloping strip laid across the square
+quad([[15.5, 3], [24, 3], [29, 50], [22, 50]], gardenY, T, F);
+// steps from Hall 3 up onto the roof garden
+for (let i = 0; i < 6; i++) {
+  const x = 15.5 + i * 0.45, y = 7.5 + (gardenY(22) - 7.5) * (i + 1) / 6;
+  box(x, x + 0.45, y - 0.25, y, 20.5, 23, F, { edges: i === 0 || i === 5 });
+}
+// east gallery: a sloping strip along the east wall
+slope(50.7, W - 0.4, 32, 2.7, DIKE, 9, T, F);
+// offices south of the road
+[0, 3, 6, 8.8].forEach(y => box(0.9, 15.8, y - T, y, 48, 60.5, F));
+
+/* ================= roofs, thin plates ================= */
+const R = groups.roof, RT = 0.25;
+quad([[23.7, 0], [W, 0], [W, 47], [28.7, 47]], () => 13.2, RT, R);   // Hall 2
+box(23.6, W, 12.8 - RT, 12.8, 47, 60.5, R);                          // canopy over the terrace
+box(0.9, 15.5, 11 - RT, 11, 3.5, 36, R);                             // Hall 3
+box(0.9, 15.8, 11.5 - RT, 11.5, 48, 60.5, R);                        // offices
+
+/* ================= columns, as wires ================= */
+const topOf = z => (z <= 47 ? 13.2 : 12.8) - RT;
+[[33.5, 2.7], [45.6, 9.1], [33.5, 15.4], [45.6, 21.6], [33.5, 27.9]].forEach(([x, z]) => column(x, z, 0, DIKE - T));   // Hall 1
+[[33.5, 2.7], [45.6, 9.1], [33.5, 15.4], [45.6, 21.6], [33.5, 27.9], [33.5, 40], [45.6, 40]].forEach(([x, z]) => column(x, z, DIKE, topOf(z)));   // Hall 2
+[[33.5, 43], [45.6, 43]].forEach(([x, z]) => column(x, z, 0, DIKE - T));   // over the road
+[[18, 17.3], [19.5, 27.9], [21.2, 38.4], [22.9, 49]].forEach(([x, z]) => column(x, z, rampY(z), gardenY(Math.min(z, 49)) - T));   // along the ramp
+[30, 40, 50].forEach(x => column(x, 60, DIKE, 12.8 - RT));             // terrace
+[[4, 8], [12, 8], [4, 20], [12, 20], [4, 32], [12, 32]].forEach(([x, z]) => column(x, z, 7.5, 11 - RT));   // Hall 3
+[[2, 50], [14.7, 50], [2, 59], [14.7, 59]].forEach(([x, z]) => column(x, z, 0, 11.5 - RT));   // offices
+
+/* ================= UI ================= */
+const cutEl = document.getElementById('cut'), cutVal = document.getElementById('cutVal');
+cutEl.addEventListener('input', () => { cut.constant = +cutEl.value; cutVal.textContent = `+${(+cutEl.value).toFixed(1)} m`; });
+
+function bindToggle(id, key) {
+  const b = document.getElementById(id);
+  b.addEventListener('click', () => { const on = !b.classList.contains('active'); b.classList.toggle('active', on); groups[key].visible = on; });
+}
+bindToggle('tRoof', 'roof'); bindToggle('tCol', 'columns');
+
+const VIEWS = {
+  park: { pos: [-40, 44, -50], tgt: [27, 4, 28] },
+  dike: { pos: [92, 44, 108], tgt: [27, 4, 30] },
+  top:  { pos: [27.5, 135, 30.5], tgt: [27.5, 0, 30] }
+};
+let camAnim = null;
+function setView(k, instant) {
+  const v = VIEWS[k];
+  const to = { pos: new THREE.Vector3(...v.pos), tgt: new THREE.Vector3(...v.tgt) };
+  if (instant) { camera.position.copy(to.pos); controls.target.copy(to.tgt); controls.update(); return; }
+  camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone() }, to, t0: performance.now() };
+}
+document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#views button').forEach(x => x.classList.toggle('active', x === b));
+  setView(b.dataset.v);
+}));
+controls.addEventListener('start', () => { camAnim = null; });
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+resize();
+setView('park', true);
+
+renderer.setAnimationLoop(now => {
+  if (camAnim) {
+    const k = Math.min(1, (now - camAnim.t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
+    controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
+    if (k >= 1) camAnim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
