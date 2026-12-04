@@ -89,13 +89,15 @@ input[type=range]::-moz-range-track { height: 1px; background: #999; }
 
 <details class="reference-notes">
   <summary>Reading and sources</summary>
-  <p>Only the floors, in the manner of OMA's foam study models: every surface a person can stand on, the roofs as thin plates, and the columns as wires. The square is crossed by a road at park level and by a public ramp from the Museum Park (north) up to the dike (south); the floors turn around that crossing as one continuous route.</p>
+  <p>Only the floors, in the manner of OMA's foam study models: every surface a person can stand on, the roofs as plates, and the columns as wires. The square is crossed by a road at park level and by a public ramp from the Museum Park (north) up to the dike (south); the floors turn around that crossing as one continuous route.</p>
   <ul>
     <li><b>Drawings read:</b> site plan, cross-road level plan, dike level plan, upper level plan, roof plan, the north&ndash;south sections through the ramp and the auditorium, the east&ndash;west section and the two axonometrics of the circuit (El Croquis monograph, pp. 74&ndash;105).</li>
     <li><b>Scale is estimated.</b> The scan is too coarse to read the dimension strings. Proportions are measured off the grid lines (A&ndash;N, 1&ndash;21) and set to size by one published figure: the ramp climbs about 6 m from park to dike (<a href="https://kunsthal.nl/en/about-kunsthal/building" rel="noopener">kunsthal.nl</a>). That gives a square of about 55 &times; 56 m and a ramp of about 1:10.</li>
-    <li><b>My readings, not drawn as such:</b> the auditorium floor sloping from about +4.6 m in the north to +0.6 m in the south; Hall 3 floor at +7.5 m; the third ramp and the bridge to Hall 3, placed from the axonometric and the text; office floors at 3, 6, 8.8 and 11.5 m.</li>
-    <li><b>The base:</b> a grey board about 100 &times; 100 m. The park is flat at 0; the road through the building is a shallow groove; the dike rises from 0 to +6 m between about 48 and 60.5 m from the north wall, with the Maasboulevard as a groove on top. The slope is drawn straight; on site it is grassed and not exactly even.</li>
-    <li><b>Left out:</b> walls, glass, the tower, the skylights, stairs and lifts other than the two stairs on the route, trees and paving.</li>
+    <li><b>Columns, read from the plans:</b> the five round columns of Hall 1; the five black columns on a diagonal through the ramp; the west wing's grid of three lines by seven rows, of which only the east line rises through Hall 3 (the others stop under its floor, and the middle line stops under the auditorium south of row 9); the offices' grid of three by two; one column on the terrace. <b>From the photographs:</b> the columns along the west glass of the restaurant and auditorium lean, alternately; the direction and angle (about 1.6 m over their height) are my estimate. Hall 2 has no columns in plan, so its floor rests on Hall 1's and its roof floats here, where walls and trusses would carry it.</li>
+    <li><b>Floors as foam:</b> slabs are drawn 0.8 m thick and roofs 0.5 m, thicker than built, as the sheets of a foam model are. Their top surfaces stay at the levels read from the sections.</li>
+    <li><b>My readings, not drawn as such:</b> the auditorium seats sloping from about +4.6 m in the north to +0.6 m in the south, with a sloping aisle beside them; Hall 3 floor at +7.5 m; the third ramp and the bridge to Hall 3, placed from the axonometric and the text; office floors at 3, 6, 8.8 and 11.5 m.</li>
+    <li><b>The base:</b> a kraft-coloured board about 100 &times; 100 m. The park is flat at 0; the road through the building is a shallow groove; the dike rises from 0 to +6 m between about 48 and 60.5 m from the north wall, with the Maasboulevard as a groove on top. The slope is drawn straight; on site it is grassed and not exactly even.</li>
+    <li><b>Left out:</b> walls, glass, the tower, the skylights, the roof trusses, stairs and lifts other than the two stairs on the route, trees and paving.</li>
   </ul>
   <p>Sources: <a href="https://www.oma.com/projects/kunsthal" rel="noopener">OMA, Kunsthal</a>; <a href="https://kunsthal.nl/en/about-kunsthal/building" rel="noopener">Kunsthal, the building</a>.</p>
 </details>
@@ -107,75 +109,87 @@ input[type=range]::-moz-range-track { height: 1px; background: #999; }
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /* ---------- units: metres. x = east, y = up, z = south; origin = north-west corner of the square at park level ---------- */
 const W = 55.1;             // grid A..N
 const RAMP_Z0 = -8, RAMP_Z1 = 54, DIKE = 6;
+const T = 0.8, RT = 0.5;    // slab and roof thickness, as foam sheets
 const rampY = z => Math.max(0, Math.min(DIKE, (z - RAMP_Z0) / (RAMP_Z1 - RAMP_Z0) * DIKE));
 const gardenY = z => 8.5 + (z - 3) / 47 * 5;      // roof garden, rising to the south
+const AUD = { z0: 3.5, z1: 36, ya: 4.6, yb: 0.6 };  // auditorium, falling to the south
+const audY = z => AUD.ya + (AUD.yb - AUD.ya) * (z - AUD.z0) / (AUD.z1 - AUD.z0);
+const H3 = { z0: 0.3, z1: 36.5, floor: 7.5, roof: 11 };
 
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.VSMShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xffffff);
-const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 2000);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 2000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
 
-/* soft studio light, as in a photograph of a foam model */
+/* soft studio light, as in a photograph of a foam model: the room does most of the work */
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.3;
-scene.add(new THREE.HemisphereLight(0xffffff, 0xcfd6d8, 0.55));
-const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-sun.position.set(-50, 110, -35);
-sun.target.position.set(27, 0, 28);
+scene.environmentIntensity = 0.6;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xe7e2da, 0.45));
+const sun = new THREE.DirectionalLight(0xffffff, 0.75);
+sun.position.set(-25, 120, -10);
+sun.target.position.set(27, 0, 30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 300 });
-sun.shadow.bias = -0.0004;
-sun.shadow.radius = 4;
+sun.shadow.radius = 14;
+sun.shadow.blurSamples = 20;
+sun.shadow.bias = -0.0006;
 scene.add(sun, sun.target);
 
-/* the cut: everything above this height is taken away */
+/* the cut: everything of the building above this height is taken away */
 const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 14);
 
 const groups = {};
 for (const k of ['ground', 'floors', 'roof', 'columns']) { groups[k] = new THREE.Group(); scene.add(groups[k]); }
 
-/* the grain of cut foam: fine speckle with a few larger pores, drawn once on a canvas */
-function grain(base, spread, seed) {
+/* a very fine grain, drawn once on a canvas: foam is almost smooth, kraft board a little less */
+function grain(base, spread, seed, fibres = 0) {
   const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
   const g = c.getContext('2d'), img = g.createImageData(N, N);
   let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < N * N; i++) {
-    let v = base + (rnd() - 0.5) * spread;
-    if (rnd() < 0.004) v -= spread * 1.6;                 // a pore
+    const v = base + (rnd() - 0.5) * spread;
     img.data.set([v, v, v, 255], i * 4);
   }
   g.putImageData(img, 0, 0);
+  g.globalAlpha = 0.08;
+  for (let i = 0; i < fibres; i++) {                    // short fibres in the board
+    const x = rnd() * N, y = rnd() * N, a = rnd() * Math.PI, l = 6 + rnd() * 18;
+    g.strokeStyle = rnd() < 0.5 ? '#000' : '#fff';
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   return t;
 }
-const foamTone = grain(236, 26, 7);  foamTone.colorSpace = THREE.SRGBColorSpace;
-const foamBump = grain(128, 90, 11);
-const greyTone = grain(232, 30, 23); greyTone.colorSpace = THREE.SRGBColorSpace;
+const foamTone = grain(248, 7, 7);           foamTone.colorSpace = THREE.SRGBColorSpace;
+const foamBump = grain(128, 40, 11);
+const kraftTone = grain(240, 16, 23, 2500); kraftTone.colorSpace = THREE.SRGBColorSpace;
 
-const foam = new THREE.MeshStandardMaterial({ color: 0x98c9c8, map: foamTone, bumpMap: foamBump, bumpScale: 0.6, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [cut] });
-const grey = new THREE.MeshStandardMaterial({ color: 0xa3a3a0, map: greyTone, bumpMap: foamBump, bumpScale: 0.4, roughness: 1, metalness: 0, side: THREE.DoubleSide });
-const wire = new THREE.MeshStandardMaterial({ color: 0x2b2f30, roughness: 0.5, metalness: 0.3, clippingPlanes: [cut] });
-const line = new THREE.LineBasicMaterial({ color: 0x5f8f91, transparent: true, opacity: 0.2, clippingPlanes: [cut] });
-const greyLine = new THREE.LineBasicMaterial({ color: 0x6f6f6c, transparent: true, opacity: 0.25 });
+const foam = new THREE.MeshStandardMaterial({ color: 0x9ccbc9, map: foamTone, bumpMap: foamBump, bumpScale: 0.12, roughness: 1, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [cut] });
+const kraft = new THREE.MeshStandardMaterial({ color: 0xcab697, map: kraftTone, bumpMap: foamBump, bumpScale: 0.15, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+const wire = new THREE.MeshStandardMaterial({ color: 0x2b2f30, roughness: 0.45, metalness: 0.4, clippingPlanes: [cut] });
 
 /* a six-faced solid from 8 corners: bottom 4 then top 4, both in the same turning order;
    each face takes its texture by projection along its main direction (2.5 m per tile) */
-function solid(P, group, { edges = true, material = foam } = {}) {
+function solid(P, group, { material = foam } = {}) {
   const Q = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
   const pos = [], uv = [];
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
@@ -199,7 +213,6 @@ function solid(P, group, { edges = true, material = foam } = {}) {
   const mesh = new THREE.Mesh(geo, material);
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(mesh);
-  if (edges) group.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), material === grey ? greyLine : line));
   return mesh;
 }
 const box = (x0, x1, y0, y1, z0, z1, g, o) => solid([
@@ -212,15 +225,21 @@ const slope = (x0, x1, z0, z1, ya, yb, t, g, o) => solid([
 /* a slab over any quadrilateral in plan [[x,z] x4], top height from yfn(z) */
 const quad = (C4, yfn, t, g, o) => solid([
   ...C4.map(([x, z]) => [x, yfn(z) - t, z]), ...C4.map(([x, z]) => [x, yfn(z), z])], g, o);
-function column(x, z, y0, y1) {
-  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, y1 - y0, 8), wire);
-  c.position.set(x, (y0 + y1) / 2, z); c.castShadow = true;
+/* a wire from (x, y0, z - lean/2) to (x, y1, z + lean/2) */
+const UP = new THREE.Vector3(0, 1, 0);
+function column(x, z, y0, y1, lean = 0) {
+  const p0 = new THREE.Vector3(x, y0, z - lean / 2), p1 = new THREE.Vector3(x, y1, z + lean / 2);
+  const d = p1.clone().sub(p0);
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, d.length(), 8), wire);
+  c.position.copy(p0).addScaledVector(d, 0.5);
+  c.quaternion.setFromUnitVectors(UP, d.normalize());
+  c.castShadow = true;
   groups.columns.add(c);
 }
 
 /* ================= the base: park, road, dike slope, boulevard ================= */
 {
-  const Gd = groups.ground, o = { material: grey };
+  const Gd = groups.ground, o = { material: kraft };
   const X0 = -22, X1 = 78, Z0 = -22, Z1 = 82, BOT = -1.4, PARK = -0.05, ROAD = -0.35;
   // a wedge rising from the park at z 48 to the dike at z 60.5, between x0 and x1
   const bank = (x0, x1) => solid([
@@ -230,14 +249,14 @@ function column(x, z, y0, y1) {
   box(X0, X1, BOT, ROAD, 39, 48, Gd, o);                 // the road through the building
   bank(X0, 0.9); bank(W, X1);                            // the dike slope either side
   box(0.9, 23.6, BOT, PARK, 48, 60.5, Gd, o);            // left open for the offices and under the ramp
-  box(23.6, W, BOT, DIKE - 0.4, 48, 60.5, Gd, o);        // fill under the terrace of Hall 2
+  box(23.6, W, BOT, DIKE - T, 48, 60.5, Gd, o);          // fill under the terrace of Hall 2
   box(X0, X1, BOT, DIKE, 60.5, 66, Gd, o);               // dike top
   box(X0, X1, BOT, DIKE - 0.25, 66, 78, Gd, o);          // Maasboulevard
   box(X0, X1, BOT, DIKE, 78, Z1, Gd, o);
 }
 
 /* ================= floors ================= */
-const F = groups.floors, T = 0.4;            // slab thickness
+const F = groups.floors;
 // park level: restaurant / auditorium wing and Hall 1
 box(0.9, 15.8, -T, 0, 0, 39, F);
 box(23.6, W, -T, 0, 0, 39, F);
@@ -250,53 +269,77 @@ box(21.1, 23.6, DIKE - T, DIKE, RAMP_Z1, 60.5, F);
 // stair from the entrance down into Hall 1
 for (let i = 0; i < 8; i++) {
   const y = rampY(21) * (1 - i / 8), x = 23.6 + i * 0.35;
-  box(x, x + 0.35, y - 0.3, y, 19.8, 22.6, F, { edges: i === 0 || i === 7 });
+  box(x, x + 0.35, y - 0.3, y, 19.8, 22.6, F);
 }
-// auditorium: terraced, falling the other way from the ramp
+// auditorium: terraced seats, falling the other way from the ramp, and a sloping aisle beside them
 {
-  const n = 16, z0 = 3.5, z1 = 36, ya = 4.6, yb = 0.6;
+  const n = 16;
   for (let i = 0; i < n; i++) {
-    const za = z0 + (z1 - z0) * i / n, zb = z0 + (z1 - z0) * (i + 1) / n;
-    const y = ya + (yb - ya) * i / (n - 1);
-    box(0.9, 13, y - 0.3, y, za, zb, F);
+    const za = AUD.z0 + (AUD.z1 - AUD.z0) * i / n, zb = AUD.z0 + (AUD.z1 - AUD.z0) * (i + 1) / n;
+    const y = AUD.ya + (AUD.yb - AUD.ya) * i / (n - 1);
+    box(1.4, 8, y - 0.4, y, za, zb, F);
   }
+  slope(8, 13, AUD.z0, AUD.z1, AUD.ya, AUD.yb, 0.4, F);
 }
 // Hall 2 at dike level, over Hall 1 and the road; open terrace to the boulevard
 box(23.6, W, DIKE - T, DIKE, 0, 47, F);
 box(23.6, W, DIKE - T, DIKE, 47, 60.5, F);
 // Hall 3, single height over the auditorium, and the bridge that reaches it
-box(0.9, 15.5, 7.5 - T, 7.5, 3.5, 36, F);
-box(15.5, 23.6, 7.5 - T, 7.5, 28.4, 31, F);
+box(0.9, 15.5, H3.floor - T, H3.floor, H3.z0, H3.z1, F);
+box(15.5, 23.6, H3.floor - T, H3.floor, 28.4, 31, F);
 // third ramp along the roof garden, from Hall 2 up to the bridge
-slope(23.6, 25.6, 6, 29.7, DIKE, 7.5, T, F);
+slope(23.6, 25.6, 6, 29.7, DIKE, H3.floor, T, F);
 // roof garden: a sloping strip laid across the square
 quad([[15.5, 3], [24, 3], [29, 50], [22, 50]], gardenY, T, F);
 // steps from Hall 3 up onto the roof garden
 for (let i = 0; i < 6; i++) {
-  const x = 15.5 + i * 0.45, y = 7.5 + (gardenY(22) - 7.5) * (i + 1) / 6;
-  box(x, x + 0.45, y - 0.25, y, 20.5, 23, F, { edges: i === 0 || i === 5 });
+  const x = 15.5 + i * 0.45, y = H3.floor + (gardenY(22) - H3.floor) * (i + 1) / 6;
+  box(x, x + 0.45, y - 0.3, y, 20.5, 23, F);
 }
 // east gallery: a sloping strip along the east wall
 slope(50.7, W - 0.4, 32, 2.7, DIKE, 9, T, F);
 // offices south of the road
 [0, 3, 6, 8.8].forEach(y => box(0.9, 15.8, y - T, y, 48, 60.5, F));
 
-/* ================= roofs, thin plates ================= */
-const R = groups.roof, RT = 0.25;
+/* ================= roofs, as plates ================= */
+const R = groups.roof;
 quad([[23.7, 0], [W, 0], [W, 47], [28.7, 47]], () => 13.2, RT, R);   // Hall 2
 box(23.6, W, 12.8 - RT, 12.8, 47, 60.5, R);                          // canopy over the terrace
-box(0.9, 15.5, 11 - RT, 11, 3.5, 36, R);                             // Hall 3
+box(0.9, 15.5, H3.roof - RT, H3.roof, H3.z0, H3.z1, R);              // Hall 3
 box(0.9, 15.8, 11.5 - RT, 11.5, 48, 60.5, R);                        // offices
 
-/* ================= columns, as wires ================= */
-const topOf = z => (z <= 47 ? 13.2 : 12.8) - RT;
-[[33.5, 2.7], [45.6, 9.1], [33.5, 15.4], [45.6, 21.6], [33.5, 27.9]].forEach(([x, z]) => column(x, z, 0, DIKE - T));   // Hall 1
-[[33.5, 2.7], [45.6, 9.1], [33.5, 15.4], [45.6, 21.6], [33.5, 27.9], [33.5, 40], [45.6, 40]].forEach(([x, z]) => column(x, z, DIKE, topOf(z)));   // Hall 2
-[[33.5, 43], [45.6, 43]].forEach(([x, z]) => column(x, z, 0, DIKE - T));   // over the road
-[[18, 17.3], [19.5, 27.9], [21.2, 38.4], [22.9, 49]].forEach(([x, z]) => column(x, z, rampY(z), gardenY(Math.min(z, 49)) - T));   // along the ramp
-[30, 40, 50].forEach(x => column(x, 60, DIKE, 12.8 - RT));             // terrace
-[[4, 8], [12, 8], [4, 20], [12, 20], [4, 32], [12, 32]].forEach(([x, z]) => column(x, z, 7.5, 11 - RT));   // Hall 3
-[[2, 50], [14.7, 50], [2, 59], [14.7, 59]].forEach(([x, z]) => column(x, z, 0, 11.5 - RT));   // offices
+/* ================= columns, as wires, read from the plans ================= */
+// Hall 1: five round columns, carrying the floor of Hall 2
+[[33.3, 2.8], [45.7, 9.2], [33.3, 15.4], [45.7, 21.6], [33.3, 28.0]].forEach(([x, z]) => column(x, z, 0, DIKE - T));
+// the black columns on a diagonal through the ramp, up to the roof garden
+[[16.4, 7.0], [17.8, 17.4], [19.5, 27.9], [21.2, 38.4], [22.8, 49.0]].forEach(([x, z]) => column(x, z, 0, gardenY(z) - T));
+// west wing: three lines by seven rows
+{
+  const rows = [2.8, 8.4, 14.0, 19.6, 25.2, 30.8, 36.3];
+  rows.forEach((z, i) => {
+    // west line, along the glass: leaning, alternately, under the restaurant and the auditorium (photographs)
+    column(1.1, z, 0, H3.floor - T, i === 0 ? 0 : (i % 2 ? 1.6 : -1.6));
+    // middle line: through the seats to Hall 3 in the north, under the seats in the south
+    column(6.6, z, 0, z <= 19.6 ? H3.floor - T : audY(z) - 0.4);
+    // east line: only rows 1, 4-7 rise through Hall 3 to its roof
+    column(12.1, z, 0, (z === 8.4 || z === 14.0) ? H3.floor - T : H3.roof - RT);
+  });
+}
+// offices: three by two
+[1.0, 6.4, 11.9].forEach(x => [47.5, 53.1].forEach(z => column(x, z, 0, 11.5 - RT)));
+// terrace
+column(24.6, 53.1, DIKE, 12.8 - RT);
+
+/* ================= render: the scene, then soft shading in the corners ================= */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 1, 1);
+gtao.blendIntensity = 1;
+gtao.updateGtaoMaterial({ radius: 4, distanceExponent: 1.4, thickness: 2, scale: 1.1, samples: 16 });
+gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+if (gtao.normalMaterial) gtao.normalMaterial.clippingPlanes = [cut];   // the shading follows the cut
+composer.addPass(gtao);
+composer.addPass(new OutputPass());
 
 /* ================= UI ================= */
 const cutEl = document.getElementById('cut'), cutVal = document.getElementById('cutVal');
@@ -330,6 +373,8 @@ function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
   const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
   renderer.setSize(w, h, false);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(canvas.parentElement);
@@ -344,7 +389,7 @@ renderer.setAnimationLoop(now => {
     if (k >= 1) camAnim = null;
   }
   controls.update();
-  renderer.render(scene, camera);
+  composer.render();
 });
 </script>
 </body>
