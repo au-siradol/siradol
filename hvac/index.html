@@ -358,9 +358,10 @@ CURM = 'both';
 
 /* ---------- air ducts ---------- */
 const saPath = f => [[6.4, f + 1.3, -2.0], [5.4, f + 1.3, -2.0], [5.4, f + DH, -2.0], [-10, f + DH, -2.0]];
-const raPath = f => [[-9.5, f + DH, -0.6], [10.4, f + DH, -0.6], [10.4, f + 1.3, -0.6], [9.6, f + 1.3, -0.6]];
+const RZ = 2.0;   // return / exhaust grilles: front half of the floor, 4 m from the supply row so air crosses the room first
+const raPath = f => [[-9.5, f + DH, RZ], [10.4, f + DH, RZ], [10.4, f + DH, -0.6], [10.4, f + 1.3, -0.6], [9.6, f + 1.3, -0.6]];
 const oaPath = f => [[10.4, f + 2.1, -4.0], [10.4, f + 2.1, -0.75], [10.4, f + 1.3, -0.6], [9.6, f + 1.3, -0.6]];
-const DROPS = [-8, -4, 0, 3], RAG = [-7, -2, 2];
+const DROPS = [-8, -4, 0, 3], RAG = [-6, -2, 1.5];   // returns sit between the diffusers
 for (const [, f, n] of AHU) {
   CURF = n;
   run(saPath(f), 0.55, 'sa', bld, duct('sa'));
@@ -372,8 +373,8 @@ for (const [, f, n] of AHU) {
     box(0.7, 0.06, 0.7, [x, f + CEIL, -2.0], 'diffuser', bld, { group: 'sa' });
   }
   for (const x of RAG) {
-    seg([x, f + DH, -0.6], [x, f + CEIL + 0.12, -0.6], 0.3, 'ra', bld, duct('ra'));
-    box(0.55, 0.06, 0.55, [x, f + CEIL, -0.6], 'ra', bld, { group: 'ra' });
+    seg([x, f + DH, RZ], [x, f + CEIL + 0.12, RZ], 0.3, 'ra', bld, duct('ra'));
+    box(0.55, 0.06, 0.55, [x, f + CEIL, RZ], 'ra', bld, { group: 'ra' });
   }
 }
 
@@ -412,7 +413,7 @@ const V = {
   // fresh air runs high, exhaust low, so the two stay apart in the front view
   oaIn: f => [[10.2, f + FA, -4.0], [10.2, f + FA, -2.25], [9.3, f + FA, -2.25]],
   fa: f => [[7.7, f + FA, -2.25], [-7, f + FA, -2.25]],
-  ra: f => [[-6, f + EX, -2.95], [7.7, f + EX, -2.95]],
+  ra: f => [[-6, f + EX, RZ], [6.8, f + EX, RZ], [6.8, f + EX, -2.95], [7.7, f + EX, -2.95]],
   eaOut: f => [[9.3, f + EX, -2.95], [9.7, f + EX, -2.95], [9.7, f + EX, -4.0]],
 };
 const FAG = [-7, -2, 2], EAG = [-6, -1, 4];
@@ -443,7 +444,7 @@ for (const [, f, n] of VRF_FLOORS) {
   box(0.42, 0.42, 0.05, [10.2, f + FA, -4.03], 'voa', bld, { group: 'oa' });
   box(0.38, 0.38, 0.05, [9.7, f + EX, -4.03], 'vea', bld, { group: 'ea' });
   for (const x of FAG) { seg([x, f + FA, -2.25], [x, f + CEIL + 0.12, -2.25], 0.2, 'vfa', bld, duct('oa')); box(0.45, 0.05, 0.45, [x, f + CEIL, -2.25], 'vfag', bld, { group: 'oa' }); }
-  for (const x of EAG) { seg([x, f + EX, -2.95], [x, f + CEIL + 0.12, -2.95], 0.2, 'vea', bld, duct('ea')); box(0.45, 0.05, 0.45, [x, f + CEIL, -2.95], 'veag', bld, { group: 'ea' }); }
+  for (const x of EAG) { seg([x, f + EX, RZ], [x, f + CEIL + 0.12, RZ], 0.2, 'vea', bld, duct('ea')); box(0.45, 0.05, 0.45, [x, f + CEIL, RZ], 'veag', bld, { group: 'ea' }); }
 }
 CURM = 'both';
 
@@ -607,7 +608,7 @@ flows.push(
   ...AHU.map(([, f, n]) => new Arrows(raPath(f), 'ra', n)),
   ...AHU.map(([, f, n]) => new Arrows(oaPath(f), 'oa', n, { gap: 0.9 })),
   ...AHU.map(([, f, n]) => new Puffs(DROPS.map(x => [x, f + CEIL - 0.05, -2.0]), 'sa', n, 'out')),
-  ...AHU.map(([, f, n]) => new Puffs(RAG.map(x => [x, f + CEIL - 0.05, -0.6]), 'ra', n, 'in', { per: 10 })),
+  ...AHU.map(([, f, n]) => new Puffs(RAG.map(x => [x, f + CEIL - 0.05, RZ]), 'ra', n, 'in', { per: 10 })),
 );
 const vrf = o => { o.mode = 'vrf'; return o; };
 flows.push(
@@ -623,7 +624,7 @@ flows.push(
   ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(DROPS.map(x => [x, f + CEIL - 0.05, CZ]), 'ra', n, 'in', { per: 10, drop: 1.0, spread: 0.3 }))),
   ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(DROPS.map(x => [x, f + CEIL - 0.05, CZ]), 'sa', n, 'out', { per: 16, drop: 0.9, spread: 1.1, four: true }))),
   ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(FAG.map(x => [x, f + CEIL - 0.05, -2.25]), 'oa', n, 'out', { per: 8, drop: 0.8, spread: 0.6 }))),
-  ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(EAG.map(x => [x, f + CEIL - 0.05, -2.95]), 'ea', n, 'in', { per: 8, drop: 0.9, spread: 0.7 }))),
+  ...VRF_FLOORS.map(([, f, n]) => vrf(new Puffs(EAG.map(x => [x, f + CEIL - 0.05, RZ]), 'ea', n, 'in', { per: 8, drop: 0.9, spread: 0.7 }))),
 );
 
 /* ---------- labels ---------- */
@@ -634,7 +635,7 @@ const LABELS = [
   ['achiller', 'AIR COOLED CHILLER', [7.2, RY + 3.0, -1.5], 'Roof', 'equip', 1, 'air'], ['achwp', 'CHW PUMP', [2.6, RY + 1.25, -2.2], 'Roof', 'equip', 1, 'air'],
   ['chws', 'CHWS 7 °C', [3.4, 2.5, -3.0], 'riser', 'chw'], ['chwr', 'CHWR 12 °C', [3.9, 6.2, -3.4], 'riser', 'chw'],
   ['cwr', 'CWR 37 °C', [11.0, 7, -3.0], 'riser', 'cw', 0, 'water'], ['cws', 'CWS 32 °C', [11.6, 3.5, -3.6], 'riser', 'cw', 0, 'water'],
-  ['sa', 'SUPPLY AIR', [-6, 7.85, -2.0], 'L02', 'sa'], ['ra', 'RETURN AIR', [-6, 11.85, -0.6], 'L03', 'ra'], ['diffuser', 'DIFFUSER', [-4, 10.05, -2.0], 'L03', 'sa'],
+  ['sa', 'SUPPLY AIR', [-6, 7.85, -2.0], 'L02', 'sa'], ['ra', 'RETURN AIR', [-4, 11.85, RZ], 'L03', 'ra'], ['diffuser', 'DIFFUSER', [-4, 10.05, -2.0], 'L03', 'sa'],
   ['mwentry', 'WATER METER', [-12.6, 2.05, -2.0], 'L01', 'equip', 1], ['mwtank', 'MAKE-UP WATER TANK', [-9.0, 2.65, -2.8], 'L01', 'equip', 1, 'water'],
   ['mwp', 'MAKE-UP PUMP', [-6.5, 1.0, -2.6], 'L01', 'equip', 1, 'water'], ['exptank', 'EXPANSION TANK', [2.6, 1.55, -0.9], 'L01', 'equip', 1, 'water'],
   ['exptank', 'EXPANSION TANK', [1.0, RY + 1.75, -3.4], 'Roof', 'equip', 1, 'air'],
@@ -645,8 +646,8 @@ const LABELS = [
   ['erv', 'ERV', [8.5, 7.45, -2.6], 'L02', 'equip', 1, 'vrf'], ['refnet', 'BRANCH JOINT', [0, 7.1, -2.8], 'L02', 'rf', 0, 'vrf'],
   ['rfl', 'LIQUID LINE', [3.5, 6.0, -3.5], 'riser', 'rf', 0, 'vrf'], ['rfg', 'GAS LINE', [3.9, 6.0, -3.5], 'riser', 'rf', 0, 'vrf'],
   ['voa', 'OUTDOOR AIR INTAKE', [10.2, 7.35, -4.0], 'L02', 'oa', 0, 'vrf'], ['vfa', 'FRESH AIR', [-2, 7.35, -1.0], 'L02', 'oa', 0, 'vrf'],
-  ['vea', 'EXHAUST AIR', [-1, 7.0, -0.2], 'L02', 'ra', 0, 'vrf'], ['vfag', 'FRESH AIR GRILLE', [-2, 6.8, -1.0], 'L02', 'oa', 0, 'vrf'],
-  ['veag', 'EXHAUST GRILLE', [-1, 6.8, -0.2], 'L02', 'ra', 0, 'vrf'],
+  ['vea', 'EXHAUST AIR', [-3, 7.3, RZ], 'L02', 'ra', 0, 'vrf'], ['vfag', 'FRESH AIR GRILLE', [-2, 6.8, -1.0], 'L02', 'oa', 0, 'vrf'],
+  ['veag', 'EXHAUST GRILLE', [-1, 6.6, RZ], 'L02', 'ra', 0, 'vrf'],
 ];
 
 
