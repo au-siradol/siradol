@@ -3,7 +3,8 @@
    red; whole, or exploded into its levels.
    Geometry: works/corbusier/build-model.html -> Export -> works/corbusier/<house>.glb, one mesh a piece named
    "floors|F-01" (floors, ramps, stairs), "roof|R-01", "columns|C-01", "ground|B-1", with the piece's edge lines as
-   "edges|F-01".
+   "edges|F-01". A house may also have "walls|W-01" (with "edges|W-01") and "glass|G-01": a layer of its own, hidden
+   until the page's Walls button (#tWalls) shows it.
 
    The page passes:
      glb        the model
@@ -12,6 +13,8 @@
      top        everything above this height is cut away
      overview   { pos, tgt, fov } for the whole model; overviewEx the same for the exploded one
      look       how far ahead a station looks along the line (m), 6 if not given
+     wallBreaks heights the walls and glass are cut at, each band going with the level of the same number (a band
+                from a slab's underside up to the next one's stands on that slab); breaks if not given
      route      the promenade in order: [x, y, z] a turn, [x, y, z, 'name'] a station. y is the floor there: the line
                 lies on the highest top it finds from 0.4 m over that height to 0.7 m under it (a beam or a parapet higher up
                 is passed under), so a ramp needs only its two ends. The string
@@ -46,7 +49,9 @@ export function promenade(C) {
     // C.columnColor: a darker shade where the columns stand straight on the base, with no ground-floor slab between
     columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xc4c8ca, clippingPlanes: clip }),
     edge: new THREE.LineBasicMaterial({ color: 0x7d8285, clippingPlanes: clip }),
-    groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae })
+    groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae }),
+    glass: new THREE.MeshBasicMaterial({ color: 0xc9dde4, transparent: true, opacity: 0.4, depthWrite: false,
+      side: THREE.DoubleSide, clippingPlanes: clip })
   };
   const ground = new THREE.Group(); scene.add(ground);
 
@@ -57,6 +62,8 @@ export function promenade(C) {
   const BREAKS = C.breaks, GAP = C.gap, NL = BREAKS.length + 1;
   const levelOf = y => BREAKS.filter(b => y > b).length;
   const levels = Array.from({ length: NL }, () => { const g = new THREE.Group(); scene.add(g); return g; });
+  // the walls and glass, a group in each level (so they lift with it), shown or hidden together
+  const wallGroups = levels.map(L => { const g = new THREE.Group(); g.visible = false; L.add(g); return g; });
   let ex = 0, exTo = 0;
   const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
   const off = (L, e = ex) => L * GAP * smooth(e);
@@ -92,6 +99,21 @@ export function promenade(C) {
     }
     return bins.map(a => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(a, 3)));
   }
+  /* the same for line segments: each cut where it crosses a height in `cuts`; returns flat arrays, one a band */
+  function sliceLines(geo, cuts) {
+    const P = geo.attributes.position.array, bins = cuts.map(() => []).concat([[]]);
+    for (let i = 0; i < P.length; i += 6) {
+      let a = [P[i], P[i + 1], P[i + 2]], b = [P[i + 3], P[i + 4], P[i + 5]];
+      if (a[1] > b[1]) [a, b] = [b, a];
+      const ys = [a[1], ...cuts.filter(c => c > a[1] && c < b[1]), b[1]];
+      for (let j = 0; j < ys.length - 1; j++) {
+        const at = y => { const t = b[1] > a[1] ? (y - a[1]) / (b[1] - a[1]) : 0; return [a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t]; };
+        const p = j === 0 ? a : at(ys[j]), q = j === ys.length - 2 ? b : at(ys[j + 1]);
+        bins[cuts.filter(c => (p[1] + q[1]) / 2 > c).length].push(...p, ...q);
+      }
+    }
+    return bins;
+  }
 
   const api = { scene, camera, controls, levels, pickable, off, getEx: () => ex, ready: false };
   window.lc = api;
@@ -100,15 +122,29 @@ export function promenade(C) {
     gltf.scene.updateMatrixWorld(true);
     const bins = {}, lineBins = {};                                  // level|kind -> geometries, merged below
     const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
-    const cols = [], edges = [], levelOfCode = {};
+    const cols = [], edges = [], levelOfCode = {}, wallBins = {};      // wallBins: level|kind -> geometries
+    const WB = C.wallBreaks || BREAKS;
+    const putWall = (k, geo) => sliceBands(geo.index ? geo.toNonIndexed() : geo, WB).forEach((g, L) => {
+      if (g.attributes.position.count) (wallBins[`${Math.min(L, NL - 1)}|${k}`] = wallBins[`${Math.min(L, NL - 1)}|${k}`] || []).push(g); });
     gltf.scene.traverse(o => {
       const [k, code] = o.name.split('|');
       if (C.omitPieces?.includes(code)) return;
-      if (o.isLineSegments) { if (k === 'edges') edges.push({ o, code }); return; }
+      if (o.isLineSegments) {
+        if (k !== 'edges') return;
+        if (code.startsWith('W-')) {                                 // a wall's lines, cut into the same bands as the walls
+          const g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
+          if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+          g.applyMatrix4(o.matrixWorld);
+          sliceLines(g.index ? g.toNonIndexed() : g, WB).forEach((a, L) => {
+            if (a.length) (wallBins[`${Math.min(L, NL - 1)}|lines`] = wallBins[`${Math.min(L, NL - 1)}|lines`] || []).push(a); });
+        } else edges.push({ o, code });
+        return;
+      }
       if (!o.isMesh) return;
       const geo = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
       if (o.geometry.index) geo.setIndex(o.geometry.index.clone());
       geo.applyMatrix4(o.matrixWorld);
+      if (k === 'walls' || k === 'glass') { putWall(k, geo); return; }      // not a floor: the route does not stand on it
       if (k === 'ground') {
         ground.add(new THREE.Mesh(geo, MAT.ground));
         ground.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.groundEdge));
@@ -157,6 +193,13 @@ export function promenade(C) {
       if (k === 'columns') levels[+L].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.edge));
     }
     for (const [L, geos] of Object.entries(lineBins)) levels[+L].add(new THREE.LineSegments(mergeGeometries(geos), MAT.edge));
+    for (const [key, list] of Object.entries(wallBins)) {
+      const [L, k] = key.split('|'), g = wallGroups[+L];
+      if (k === 'lines') g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',
+        new THREE.Float32BufferAttribute(list.flat(), 3)), MAT.edge));
+      else g.add(new THREE.Mesh(mergeGeometries(list), k === 'glass' ? MAT.glass : MAT.solid));
+    }
+    if (wallsBtn) wallsBtn.disabled = !Object.keys(wallBins).length;
     buildRoute();
     api.ready = true;
   }, undefined, err => { console.error(C.glb + ' did not load', err); });
@@ -367,6 +410,10 @@ export function promenade(C) {
     routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
     box.hidden = !routeG.visible; updateSteps();
   });
+  // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
+  const wallsBtn = document.getElementById('tWalls');
+  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); if (wallsBtn) wallsBtn.classList.toggle('active', on); }
+  if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
   updateSteps();
   controls.addEventListener('start', () => { camAnim = null; });
 
@@ -407,5 +454,5 @@ export function promenade(C) {
     renderer.render(scene, camera);
     placeDots();
   });
-  Object.assign(api, { LIFT, goStation, goOverview, setLook, getStep: () => step, routeG });
+  Object.assign(api, { LIFT, goStation, goOverview, setLook, setWalls, getStep: () => step, routeG, wallGroups });
 }

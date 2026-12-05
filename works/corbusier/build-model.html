@@ -31,7 +31,7 @@ tbody tr { cursor: pointer; }
   <button type="button" id="vTop">Top</button>
   <label>below <input type="range" id="clip" min="0" max="20" step="0.1" value="20"> <span id="clipV"></span></label>
   <button type="button" id="export">Export</button>
-  <span class="key"><i style="background:#ffffff"></i>floor<i style="background:#bcd7ea"></i>roof<i style="background:#f2a65a"></i>ramp<i style="background:#f4dc5c"></i>stair<i style="background:#8a9196"></i>column<i style="background:#e05a4f"></i>dropped</span>
+  <span class="key"><i style="background:#ffffff"></i>floor<i style="background:#bcd7ea"></i>roof<i style="background:#f2a65a"></i>ramp<i style="background:#f4dc5c"></i>stair<i style="background:#8a9196"></i>column<i style="background:#d9cdbf"></i>wall<i style="background:#7fc4de"></i>glass<i style="background:#e05a4f"></i>dropped</span>
   <span id="status">loading…</span>
 </div>
 <div id="wrap"><canvas id="view"></canvas><div id="labs"></div></div>
@@ -50,7 +50,10 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* Strips a third-party SketchUp model of a Le Corbusier building down to what the study pages draw: floors, roofs,
    ramps, stairs and columns, in metres with y up, one mesh per piece named "group|code" (as kunsthal/kunsthal.glb).
-   Walls, glass, frames, furniture, trees and the Google Earth site are left out.
+   Walls and glass are left out, unless a building's table asks for them (walls, panes: Savoye), as "walls|W-01" and
+   "glass|G-01" for a layer the page can show or hide. Frames, furniture, trees and the Google Earth site are left out.
+   A table can also ask for one plain slab a level in place of the plates laid on it (slabs), and for a ramp to be
+   redrawn as a plain solid (solid).
 
    1. Every SketchUp group is split into its connected pieces.
    2. Each piece is sorted by its shape: a flat plate is a floor (or a roof where nothing lies over it), a slanted plate
@@ -90,7 +93,56 @@ const BUILDINGS = {
   savoye: { name: 'Villa Savoye', src: '/src/savoye.dae', out: 'villa-savoye.glb', siteMax: 40,
     origin: [21, 0.05, -31.5],                              // the ground floor's top is 0.05 in the model
     keepBox: [-16, -3, -17, 16, 12, 17],
-    as: { '8224.0': 'floor' } },                            // the roof garden's floor, laid to a slight fall
+    dropBoxes: [[-1e3, -1e3, -1e3, 1e3, -0.5, 1e3]],         // the basement, under the ground floor
+    // walls and glass on a layer of their own: the upright pieces of the house's own group, cut off at the ground
+    // floor slab's underside, and the panes of the window groups; window frames and doors are left out
+    walls: { groups: ['group_59'], cut: -0.30 },
+    panes: ['group_38', 'group_63', 'group_206', 'group_251'],
+    // one plain slab a level, in place of the plates the model lays at its top and its underside (finishes, rugs, tiles);
+    // the first floor's holes under 2 m² are where the cupboards and the terrace's planter and table stood, and are
+    // filled; its two true openings are the ramp's and the spiral stair's. The roof keeps all its openings: over the
+    // hanging garden and the ramp, the spiral stair, three roof lights, and one 2.8 m square with a curb at x -7.3 z 3.4.
+    slabs: [
+      { top: 0, under: -0.30, band: [-0.13, 0.08], underBand: [-0.35, -0.2] },
+      { top: 3.10, under: 2.80, band: [2.95, 3.16], underBand: [2.55, 2.86], fill: 2 },
+      { top: 6.60, under: 6.30, band: [6.5, 6.85], underBand: [5.95, 6.35] }
+    ],
+    // the ramp redrawn as plain slabs from the tops of its flights and landings (the one up to the roof is laid in
+    // tiles, half of them missing): 0.15 m thick inside, as the landing at 1.55 over its underside at 1.40; 0.2 outside
+    solid: { '8158.0.5': 0.15, '8158.0.2': 0.15, '8158.0.4': 0.15, '7357.0': 0.2 },
+    roundColumns: true,                                     // the pilotis cut out of the frame are ragged: redrawn round
+    as: Object.assign({ '8224.0': 'floor' },                // the roof garden's floor, laid to a slight fall
+      Object.fromEntries([
+        '7260.0.1', '7260.0.2', '7246.0.124',               // plates 0.15-0.2 under the ground floor's top, inside the base
+        '7709.0', '7689.0.0', '7689.0.1', '7689.0.2', '7689.0.7', '7541.0', '7542.0', '7706.0',
+                                                            // ground floor: built-ins, the tables, the wash basin in the hall
+        '7433.0', '7346.0.5', '7346.0.6', '7346.0.11', '7346.0.12', '7338.0.3', '7269.0.12', '7269.0.14', '7269.0.24',
+        '7269.0.40', '7397.0.3', '7795.0', '7326.0.12', '7414.0', '7415.0', '7391.0', '8041.0', '7375.0', '7504.0',
+        '7376.0', '7369.0', '7377.0', '7521.0', 'tiles:7269.0.47', 'tiles:7269.0.58',
+                                                            // first floor: cupboards, beds, benches, the bath and its tiles
+        '7246.0.156', '7246.0.157', '8024.0', 'tiles:7984.0', // the table and the planter on the terrace
+        '7792.0', '8008.0', '8009.0', '7246.0.49', '7246.0.50', // the planters and the table on the roof
+        '9211.0', '9204.0', '7491.0',                       // railings drawn as ramps, and the tiled chaise in the bathroom
+        '7246.0.195', '7246.0.180', '7246.0.176', '7246.0.182', '7246.0.173', '7246.0.174', '7246.0.168', '7244.0.32',
+        '7468.0.0', '7468.0.1', '7246.0.35',                // the undersides of the ramp's flights and landings (it is redrawn solid)
+        '7246.0.187', '7246.0.167',                         // the spiral stair's twisted undersides
+        '7953.0',                                           // the spiral stair's post a second time, the full height
+        '7787.0.c0', '7347.0.c0', '7347.0.c1', '7326.0.c0', '7246.0.c9', '7246.0.c10'
+                                                            // posts about 0.12 m thick: door frames and screen posts, not pilotis
+      ].map(id => [id, 'drop'])),
+      Object.fromEntries([
+        '8039.0', '8037.0', '7244.0.14', '8011.0', '7333.0', '7269.0.19', '7412.0', '7390.0', '8036.0',
+                                                            // the sills under the strip windows, at 3.9-4.1
+        '7338.0.0', '7338.0.1', '7338.0.2', '7338.0.7', '7397.0.0', '7397.0.1', '7397.0.2', '7347.0.10', '7326.0.8',
+        '7326.0.10', '7326.0.11', '7326.0.13', '7269.0.37', '7269.0.38',
+                                                            // the heads over doors and openings, at 4.6-5.3
+        '7246.0.22', '7246.0.27', '8022.0',                 // the tops of the screens round the solarium, and the roof over its stair
+        '7246.0.c0', '7246.0.c1',                           // two posts about 0.2 m thick, off the column grid
+        '8167.0', '7783.0'                                  // the chimney
+      ].map(id => [id, 'wall'])),
+      // the pilotis on the drive side, at x -4.4, 0.3 and 5.1 from z 4.2 to 9.1: each two or three come joined by the
+      // round-ended beams over them, so the rules take them for walls
+      Object.fromEntries(['7459.0', '7424.0', '7460.0'].map(id => [id, 'column']))) },
   shodhan: { name: 'Villa Shodhan', src: '/src/shodhan.dae', out: 'villa-shodhan.glb', siteMax: 40,
     origin: [-43, 0.3, -0.6],                               // the ground floor's top is 0.3 in the model; x, z: the middle of the parasol roof
     keepBox: [-17, -3.5, -17, 17, 17, 17] }                // the house only: the outbuildings to the west are left out
@@ -105,8 +157,13 @@ const DEFAULTS = {
   siteMax: 1e9,                           // a plate wider than this is the site, left out
   keepBox: null,                          // [x0, y0, z0, x1, y1, z1]: everything outside is left out
   dropBoxes: [],                          // boxes whose pieces (by centre) are left out
-  as: {},                                 // id -> 'floor' | 'roof' | 'ramp' | 'stair' | 'column' | 'drop'
+  as: {},                                 // id -> 'floor' | 'roof' | 'ramp' | 'stair' | 'column' | 'wall' | 'drop'
   join: [],                               // [[id, id, ...], ...]: pieces drawn as one (each keeps the first one's class)
+  walls: null,                            // { groups, cut }: upright pieces of these top groups are walls, cut off below `cut`
+  panes: null,                            // [group, ...]: the upright glass of these top groups is kept as glass
+  slabs: null,                            // [{ top, under, band, underBand }, ...]: one plain slab a level (makeSlabs)
+  solid: {},                              // id -> thickness: a ramp or landing redrawn as a plain solid (solidPieces)
+  roundColumns: false,                    // the columns cut out of mixed pieces redrawn round and whole (roundColumns)
   margin: 6                               // the base reaches this far past the building
 };
 const params = new URLSearchParams(location.search);
@@ -424,6 +481,303 @@ function edgeLines(geo) {
 }
 
 const inBox = (p, b) => p[0] >= b[0] && p[1] >= b[1] && p[2] >= b[2] && p[0] <= b[3] && p[1] <= b[4] && p[2] <= b[5];
+const topGroup = path => path.split(' / ')[2] || '';      // "SketchUp / SketchUp_Instance_0 / group_59 / ..." -> group_59
+const plainUnit = n => ({ mats: [''], mat: new Uint16Array(n) });
+
+/* ---------------- walls and glass (cfg.walls, cfg.panes) ---------------- */
+/* a piece's triangles above the height y0, cut where they cross it */
+function clipBelow(P, tris, y0) {
+  const out = [];
+  for (const t of tris) {
+    const o = t * 9, poly = [[P[o], P[o + 1], P[o + 2]], [P[o + 3], P[o + 4], P[o + 5]], [P[o + 6], P[o + 7], P[o + 8]]];
+    const ys = poly.map(q => q[1]);
+    if (Math.min(...ys) >= y0) { for (const q of poly) out.push(...q); continue; }
+    if (Math.max(...ys) <= y0) continue;
+    const keep = [];
+    for (let j = 0; j < 3; j++) {
+      const a = poly[j], b = poly[(j + 1) % 3];
+      if (a[1] >= y0) keep.push(a);
+      if ((a[1] < y0) !== (b[1] < y0)) { const s = (y0 - a[1]) / (b[1] - a[1]); keep.push([a[0] + (b[0] - a[0]) * s, y0, a[2] + (b[2] - a[2]) * s]); }
+    }
+    for (let j = 1; j < keep.length - 1; j++) out.push(...keep[0], ...keep[j], ...keep[j + 1]);
+  }
+  const Q = Float32Array.from(out);
+  return { P: Q, tris: Array.from({ length: Q.length / 9 }, (_, i) => i) };
+}
+/* walls: what was left out that stands upright (most of its area upright, 0.8 m tall or more) in the given top groups,
+   inside the keep box and out of the drop boxes, cut off at cfg.walls.cut; pieces set by hand keep their class */
+function takeWalls(units) {
+  const groups = new Set(cfg.walls.groups);
+  for (const p of all) {
+    if (p.cls !== 'drop' || p.why === 'glass' || p.why === 'by hand') continue;
+    if (!groups.has(topGroup(units[p.unit].path)) || p.f.dy < 0.8 || p.f.aV / p.f.area <= 0.6) continue;
+    if ((cfg.keepBox && !inBox(p.f.ctr, cfg.keepBox)) || cfg.dropBoxes.some(b => inBox(p.f.ctr, b))) continue;
+    const c = clipBelow(p.P, p.tris, cfg.walls.cut);
+    if (!c.tris.length) continue;
+    Object.assign(p, { P: c.P, tris: c.tris, f: features(c.P, c.tris, plainUnit(c.tris.length)), cls: 'wall', why: 'upright' });
+  }
+}
+/* glass: the upright panes of the given top groups (a level pane is a table top or a roof light, left out) */
+function takePanes(units) {
+  const groups = new Set(cfg.panes);
+  for (const p of all) {
+    if (p.cls !== 'drop' || p.why !== 'glass' || !groups.has(topGroup(units[p.unit].path))) continue;
+    if (p.f.aH / p.f.area > 0.5) continue;
+    if ((cfg.keepBox && !inBox(p.f.ctr, cfg.keepBox)) || cfg.dropBoxes.some(b => inBox(p.f.ctr, b))) continue;
+    p.cls = 'glass'; p.why = 'pane';
+  }
+}
+
+/* ---------------- one plain slab a level (cfg.slabs) ---------------- */
+/* the cells of a grid (cell (i, k) is x0 + i R .. x0 + (i+1) R, z0 + k R ..) whose middles a triangle covers in plan;
+   fn(cell, l1, l2) with the middle's weights for the triangle's first two corners */
+function rasterTri(ax, az, bx, bz, cx, cz, x0, z0, R, nx, nz, fn) {
+  const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+  if (Math.abs(d) < 1e-12) return;
+  const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / R)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - x0) / R));
+  const k0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / R)), k1 = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - z0) / R));
+  for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) {
+    const px = x0 + (i + 0.5) * R, pz = z0 + (k + 0.5) * R;
+    const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / d, l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / d;
+    if (l1 >= -1e-6 && l2 >= -1e-6 && l1 + l2 <= 1 + 1e-6) fn(i * nz + k, l1, l2);
+  }
+}
+/* gaps of up to n cells between covered cells, along x or along z, filled: the joints between plates and the lines
+   where walls stand on the slab (corners stay square, as a straight gap is filled only across) */
+function fillGaps(on, nx, nz, n) {
+  const out = on.slice();
+  for (let k = 0; k < nz; k++) { let last = -1; for (let i = 0; i < nx; i++) if (on[i * nz + k]) { if (last >= 0 && i - last - 1 <= n) for (let j = last + 1; j < i; j++) out[j * nz + k] = 1; last = i; } }
+  for (let i = 0; i < nx; i++) { let last = -1; for (let k = 0; k < nz; k++) if (on[i * nz + k]) { if (last >= 0 && k - last - 1 <= n) for (let j = last + 1; j < k; j++) out[i * nz + j] = 1; last = k; } }
+  return out;
+}
+/* the outlines of the covered cells, as closed loops of [x, z] (marching squares over the grid softened by a 3 x 3
+   average, so a slanted or curved edge comes out smooth; the grid's outer ring must be empty) */
+function traceLoops(on, nx, nz, x0, z0, R) {
+  const g = new Float32Array(nx * nz);
+  for (let i = 1; i < nx - 1; i++) for (let k = 1; k < nz - 1; k++) {
+    let s = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) s += on[(i + a) * nz + k + b];
+    g[i * nz + k] = s / 9;
+  }
+  const val = (i, k) => g[i * nz + k], inn = (i, k) => val(i, k) > 0.5;
+  // edges: h (i, k) joins nodes (i, k)-(i+1, k); v (i, k) joins (i, k)-(i, k+1); a node is a cell's middle
+  const pts = new Map(), segs = [];
+  const cross = (h, i, k) => {
+    const id = (i * nz + k) * 2 + (h ? 0 : 1);
+    if (!pts.has(id)) {
+      const a = val(i, k), b = h ? val(i + 1, k) : val(i, k + 1), t = (0.5 - a) / (b - a);
+      pts.set(id, h ? [x0 + (i + 0.5 + t) * R, z0 + (k + 0.5) * R] : [x0 + (i + 0.5) * R, z0 + (k + 0.5 + t) * R]);
+    }
+    return id;
+  };
+  for (let i = 0; i < nx - 1; i++) for (let k = 0; k < nz - 1; k++) {
+    const c = [inn(i, k), inn(i + 1, k), inn(i + 1, k + 1), inn(i, k + 1)];
+    if (c[0] === c[1] && c[1] === c[2] && c[2] === c[3]) continue;
+    const E = [() => cross(true, i, k), () => cross(false, i + 1, k), () => cross(true, i, k + 1), () => cross(false, i, k)];
+    const corner = [[3, 0], [0, 1], [1, 2], [2, 3]];               // the two edges either side of each corner
+    const crossed = [c[0] !== c[1], c[1] !== c[2], c[3] !== c[2], c[0] !== c[3]];
+    const n = crossed.filter(Boolean).length;
+    if (n === 2) { const [a, b] = [0, 1, 2, 3].filter(j => crossed[j]); segs.push([E[a](), E[b]()]); continue; }
+    // a saddle: cut off the corners that differ from the square's middle
+    const mid = (val(i, k) + val(i + 1, k) + val(i + 1, k + 1) + val(i, k + 1)) / 4 > 0.5;
+    for (let j = 0; j < 4; j++) if (c[j] !== mid) segs.push([E[corner[j][0]](), E[corner[j][1]]()]);
+  }
+  const at = new Map();
+  segs.forEach((s, n) => { for (const e of s) (at.get(e) || at.set(e, []).get(e)).push(n); });
+  const done = new Uint8Array(segs.length), loops = [];
+  for (let s0 = 0; s0 < segs.length; s0++) {
+    if (done[s0]) continue;
+    const loop = [];
+    let s = s0, from = segs[s0][0];
+    while (s !== undefined && !done[s]) {
+      done[s] = 1; loop.push(pts.get(from));
+      const to = segs[s][0] === from ? segs[s][1] : segs[s][0], nb = at.get(to);
+      from = to; s = nb[0] === s ? nb[1] : nb[0];
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+/* a closed loop drawn straight to within tol (Douglas-Peucker, in two halves) */
+function simplifyLoop(pts, tol) {
+  if (pts.length < 5) return pts;
+  const dp = q => {
+    const keep = new Uint8Array(q.length); keep[0] = keep[q.length - 1] = 1;
+    const stack = [[0, q.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop(), [ax, az] = q[a], [bx, bz] = q[b], L = Math.hypot(bx - ax, bz - az) || 1e-9;
+      let far = -1, fd = tol;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs((bx - ax) * (az - q[i][1]) - (ax - q[i][0]) * (bz - az)) / L; if (d > fd) { fd = d; far = i; } }
+      if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+    }
+    return q.filter((_, i) => keep[i]);
+  };
+  let far = 0, fd = -1;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (d > fd) { fd = d; far = i; } }
+  const a = dp(pts.slice(0, far + 1)), b = dp(pts.slice(far).concat([pts[0]]));
+  return a.slice(0, -1).concat(b.slice(0, -1));
+}
+const loopArea = l => { let s = 0; for (let i = 0; i < l.length; i++) { const p = l[i], q = l[(i + 1) % l.length]; s += p[0] * q[1] - q[0] * p[1]; } return s / 2; };
+const inLoop = (pt, l) => {
+  let c = false;
+  for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+    const a = l[i], b = l[j];
+    if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+};
+/* for each level: the level faces at its top (band) and its underside (underBand) of the floors and roofs that lie
+   there (80% or more of their level area), drawn on a 5 cm grid; gaps up to 0.4 m closed, the outline traced and drawn
+   straight to within 4 cm, crumbs under 1 m² and holes under `fill` m² (0.5 if not given) left out, and the shape
+   raised from `under` to `top` as one plain piece. The plates it is made of are left out, so the level draws no line
+   but its true edges. */
+const slabRegions = [];                                   // each slab's underside and plan, for roundColumns
+const underSlab = (x, z) => slabRegions.filter(r => r.parts.some(p => inLoop([x, z], p.outer) && !p.holes.some(h => inLoop([x, z], h)))).map(r => r.under);
+function makeSlabs() {
+  const R = 0.05, M = 6;
+  for (const s of cfg.slabs) {
+    const inBand = y => (y >= s.band[0] && y <= s.band[1]) || (y >= s.underBand[0] && y <= s.underBand[1]);
+    const T = [], used = [], partly = [];
+    for (const p of all) {
+      // a wall's foot in the bands reaches the slab out under the wall (a front's band of wall stands on the slab's
+      // edge, where the floor stops at its inner face); the wall itself stays
+      if (p.cls === 'wall') {
+        const P = p.P;
+        for (const t of p.tris) {
+          const o = t * 9;
+          const ax = P[o + 3] - P[o], ay = P[o + 4] - P[o + 1], az = P[o + 5] - P[o + 2], bx = P[o + 6] - P[o], by = P[o + 7] - P[o + 1], bz = P[o + 8] - P[o + 2];
+          const ny = az * bx - ax * bz, len = Math.hypot(ay * bz - az * by, ny, ax * by - ay * bx);
+          if (len > 1e-9 && Math.abs(ny) / len >= 0.996 && inBand((P[o + 1] + P[o + 4] + P[o + 7]) / 3)) T.push(P[o], P[o + 2], P[o + 3], P[o + 5], P[o + 6], P[o + 8]);
+        }
+        continue;
+      }
+      // a leftover of a piece cut apart (a slab's underside with its beams, too deep to pass for a floor) counts too,
+      // where it lies in the building's own groups and in the keep box
+      const part = p.cls === 'drop' && p.why === 'part' && (!cfg.walls || cfg.walls.groups.includes(topGroup(cb.units[p.unit].path))) &&
+        (!cfg.keepBox || inBox(p.f.ctr, cfg.keepBox));
+      if (p.cls !== 'floor' && p.cls !== 'roof' && !part) continue;
+      const P = p.P, mine = [];
+      let aIn = 0, aH = 0;
+      for (const t of p.tris) {
+        const o = t * 9;
+        const ax = P[o + 3] - P[o], ay = P[o + 4] - P[o + 1], az = P[o + 5] - P[o + 2], bx = P[o + 6] - P[o], by = P[o + 7] - P[o + 1], bz = P[o + 8] - P[o + 2];
+        const ny = az * bx - ax * bz, len = Math.hypot(ay * bz - az * by, ny, ax * by - ay * bx);
+        if (!(len > 1e-9) || Math.abs(ny) / len < 0.996) continue;
+        aH += len;
+        if (inBand((P[o + 1] + P[o + 4] + P[o + 7]) / 3)) { aIn += len; mine.push(P[o], P[o + 2], P[o + 3], P[o + 5], P[o + 6], P[o + 8]); }
+      }
+      if (!aIn) continue;
+      if (aIn >= 0.8 * aH) { used.push(p); for (const v of mine) T.push(v); } else if (!part) partly.push(`${p.id} ${(aIn / aH * 100).toFixed(0)}%`);
+    }
+    if (!used.length) { console.warn('slab at', s.top, ': no plates'); continue; }
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < T.length; i += 2) { x0 = Math.min(x0, T[i]); x1 = Math.max(x1, T[i]); z0 = Math.min(z0, T[i + 1]); z1 = Math.max(z1, T[i + 1]); }
+    x0 -= M * R; z0 -= M * R;
+    const nx = Math.ceil((x1 - x0) / R) + M, nz = Math.ceil((z1 - z0) / R) + M, on = new Uint8Array(nx * nz);
+    for (let i = 0; i < T.length; i += 6) rasterTri(T[i], T[i + 1], T[i + 2], T[i + 3], T[i + 4], T[i + 5], x0, z0, R, nx, nz, c => { on[c] = 1; });
+    const loops = traceLoops(fillGaps(on, nx, nz, 8), nx, nz, x0, z0, R).map(l => simplifyLoop(l, 0.04)).filter(l => l.length >= 3);
+    const depth = loops.map(l => loops.filter(o => o !== l && inLoop(l[0], o)).length);
+    const shapes = [], holes = [], fill = s.fill ?? 0.5, region = { under: s.under, parts: [] };
+    loops.forEach((l, i) => {
+      if (depth[i] % 2 || Math.abs(loopArea(l)) < 1) return;
+      const shape = new THREE.Shape(l.map(([x, z]) => new THREE.Vector2(x, z))), part = { outer: l, holes: [] };
+      loops.forEach((h, j) => {
+        if (depth[j] !== depth[i] + 1 || !inLoop(h[0], l)) return;
+        const a = Math.abs(loopArea(h)), c = h.reduce((m, q) => [m[0] + q[0] / h.length, m[1] + q[1] / h.length], [0, 0]);
+        holes.push(`${a.toFixed(1)} m² at x ${c[0].toFixed(1)} z ${c[1].toFixed(1)}${a < fill ? ' (filled)' : ''}`);
+        if (a >= fill) { shape.holes.push(new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, z)))); part.holes.push(h); }
+      });
+      shapes.push(shape); region.parts.push(part);
+    });
+    slabRegions.push(region);
+    // the shape lies in x, z: turned a quarter about x it is raised downwards, from 0 to -(top - under), then lifted to top
+    const geo = new THREE.ExtrudeGeometry(shapes, { depth: s.top - s.under, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, s.top, 0);
+    const P = Float32Array.from(geo.attributes.position.array), tris = Array.from({ length: P.length / 9 }, (_, i) => i);
+    used.forEach(p => { p.cls = 'drop'; p.why = `in the slab at ${s.top}`; });
+    all.push({ id: `slab:${s.top}`, unit: used[0].unit, P, tris, f: features(P, tris, plainUnit(tris.length)), cls: 'floor', why: `one slab: ${used.length} plates` });
+    window.cb.slabUsed = Object.assign(window.cb.slabUsed || {}, { [s.top]: used.map(p => p.id) });
+    console.info(`slab at ${s.top}: ${used.length} plates, ${shapes.length} parts; holes ${holes.join(', ')}` +
+      (partly.length ? `; partly in its bands, kept apart: ${partly.join(', ')}` : ''));
+  }
+}
+/* a ramp or a landing redrawn as a plain solid (cfg.solid: id -> thickness): its faces that are not upright, sorted by
+   the plane they lie in (a flight, a landing), each plane's outline in plan traced on a 5 cm grid (the gaps among its
+   tiles closed, its outer outline only), laid on that plane and given the thickness straight down. So a ramp laid in
+   tiles, with half of them missing, reads as one plain slab with lines only at its edges and where the slope turns. */
+function solidPieces() {
+  const R = 0.05, M = 4;
+  for (const [id, depth] of Object.entries(cfg.solid)) {
+    const p = all.find(q => q.id === id);
+    if (!p || p.cls === 'drop') { console.warn('solid: no kept piece', id); continue; }
+    const P = p.P, planes = [];
+    for (const t of p.tris) {
+      const o = t * 9;
+      const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], wx = P[o + 6] - P[o], wy = P[o + 7] - P[o + 1], wz = P[o + 8] - P[o + 2];
+      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, len = Math.hypot(nx, ny, nz);
+      if (!(len > 1e-9) || Math.abs(ny) / len < 0.5) continue;
+      // its plane as y = a x + b z + c; a face joins a plane of the same slope that passes within 5 cm of its middle
+      const a = -nx / ny, b = -nz / ny, cx = (P[o] + P[o + 3] + P[o + 6]) / 3, cy = (P[o + 1] + P[o + 4] + P[o + 7]) / 3, cz = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
+      let pl = planes.find(q => Math.abs(q.a - a) < 0.02 && Math.abs(q.b - b) < 0.02 && Math.abs(q.a * cx + q.b * cz + q.c - cy) < 0.05);
+      if (!pl) planes.push(pl = { a, b, c: cy - a * cx - b * cz, T: [], area: 0 });
+      pl.T.push(P[o], P[o + 2], P[o + 3], P[o + 5], P[o + 6], P[o + 8]); pl.area += len / 2;
+    }
+    const out = [];
+    for (const pl of planes) {
+      if (pl.area < 1) continue;                     // a crumb of a tile at a seam, not a flight or a landing
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (let i = 0; i < pl.T.length; i += 2) { x0 = Math.min(x0, pl.T[i]); x1 = Math.max(x1, pl.T[i]); z0 = Math.min(z0, pl.T[i + 1]); z1 = Math.max(z1, pl.T[i + 1]); }
+      x0 -= M * R; z0 -= M * R;
+      const nx = Math.ceil((x1 - x0) / R) + M, nz = Math.ceil((z1 - z0) / R) + M, on = new Uint8Array(nx * nz);
+      for (let i = 0; i < pl.T.length; i += 6) rasterTri(pl.T[i], pl.T[i + 1], pl.T[i + 2], pl.T[i + 3], pl.T[i + 4], pl.T[i + 5], x0, z0, R, nx, nz, c => { on[c] = 1; });
+      // a missing tile up to 0.8 m across, at the edge, is closed as well as one inside
+      const loops = traceLoops(fillGaps(on, nx, nz, 16), nx, nz, x0, z0, R).map(l => simplifyLoop(l, 0.03));
+      const y = (x, z) => pl.a * x + pl.b * z + pl.c;
+      for (const l of loops) {
+        if (loops.some(o => o !== l && inLoop(l[0], o)) || Math.abs(loopArea(l)) < 0.3) continue;
+        const L = loopArea(l) > 0 ? l : l.slice().reverse();
+        for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(L.map(([x, z]) => new THREE.Vector2(x, z)), []))
+          for (const [dy, f] of [[0, [i, j, k]], [-depth, [i, k, j]]]) for (const m of f) out.push(L[m][0], y(L[m][0], L[m][1]) + dy, L[m][1]);
+        L.forEach(([xa, za], i) => {
+          const [xb, zb] = L[(i + 1) % L.length], ya = y(xa, za), yb = y(xb, zb);
+          out.push(xa, ya, za, xb, yb - depth, zb, xb, yb, zb, xa, ya, za, xa, ya - depth, za, xb, yb - depth, zb);
+        });
+      }
+    }
+    const Q = Float32Array.from(out), tris = Array.from({ length: Q.length / 9 }, (_, i) => i);
+    Object.assign(p, { P: Q, tris, f: features(Q, tris, plainUnit(tris.length)), why: `redrawn solid, ${depth} m thick` });
+  }
+}
+
+/* the columns cut out of a piece that was floors and walls in one (ids "...cN") come out ragged, open where wall faces
+   were taken from round them and running to a point inside the walls; each is redrawn as a plain round column, 24-sided
+   (its sides meet at less than the 20 degrees that draw a line): its middle and width from a whole end (0.28 m across
+   where neither end is whole), from its foot up to its own top or the underside of the first slab over it, whichever is
+   lower; a foot in the beams under a slab (less than 0.45 m below its underside) runs on through it (cfg.roundColumns) */
+function roundColumns() {
+  const N = 24;
+  for (const p of all) {
+    if (p.cls !== 'column' || !/\.c\d+$/.test(p.id)) continue;
+    const P = p.P, y0 = p.f.min[1], y1 = p.f.max[1], ends = [y0, y1].map(() => [1e9, -1e9, 1e9, -1e9, 0]);
+    for (const t of p.tris) for (let k = 0; k < 3; k++) {
+      const o = t * 9 + k * 3, y = P[o + 1], e = y < y0 + 0.1 ? ends[0] : y > y1 - 0.1 ? ends[1] : null;
+      if (!e) continue;
+      e[0] = Math.min(e[0], P[o]); e[1] = Math.max(e[1], P[o]); e[2] = Math.min(e[2], P[o + 2]); e[3] = Math.max(e[3], P[o + 2]); e[4]++;
+    }
+    const whole = ends.find(e => e[4] >= 8 && e[1] - e[0] >= 0.2 && e[3] - e[2] >= 0.2);
+    const cx = whole ? (whole[0] + whole[1]) / 2 : p.f.ctr[0], cz = whole ? (whole[2] + whole[3]) / 2 : p.f.ctr[2];
+    const r = whole ? Math.min(whole[1] - whole[0], whole[3] - whole[2]) / 2 : 0.14;
+    const top = Math.min(y1, ...underSlab(cx, cz).filter(u => u > y0 + 0.45));
+    const out = [];
+    for (let i = 0; i < N; i++) {
+      const a = i / N * Math.PI * 2, b = (i + 1) / N * Math.PI * 2;
+      const xa = cx + r * Math.cos(a), za = cz + r * Math.sin(a), xb = cx + r * Math.cos(b), zb = cz + r * Math.sin(b);
+      out.push(xa, y0, za, xb, y0, zb, xb, top, zb, xa, y0, za, xb, top, zb, xa, top, za,   // the side
+        cx, y0, cz, xb, y0, zb, xa, y0, za, cx, top, cz, xa, top, za, xb, top, zb);          // the ends
+    }
+    const Q = Float32Array.from(out), tris = Array.from({ length: Q.length / 9 }, (_, i) => i);
+    Object.assign(p, { P: Q, tris, f: features(Q, tris, plainUnit(tris.length)), why: `redrawn round, ${(2 * r).toFixed(2)} m, ${y0.toFixed(2)}-${top.toFixed(2)}` });
+  }
+}
 
 /* ---------------- view ---------------- */
 const canvas = document.getElementById('view');
@@ -437,8 +791,9 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-30, 60,
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 5000);
 const controls = new OrbitControls(camera, canvas);
 const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
-const COLORS = { floor: 0xffffff, roof: 0xbcd7ea, ramp: 0xf2a65a, stair: 0xf4dc5c, column: 0x8a9196 };
+const COLORS = { floor: 0xffffff, roof: 0xbcd7ea, ramp: 0xf2a65a, stair: 0xf4dc5c, column: 0x8a9196, wall: 0xd9cdbf, glass: 0x7fc4de };
 const MATS = Object.fromEntries(Object.entries(COLORS).map(([k, c]) => [k, new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, clippingPlanes: [clipPlane], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })]));
+Object.assign(MATS.glass, { transparent: true, opacity: 0.4, depthWrite: false });
 const selMat = new THREE.MeshLambertMaterial({ color: 0x1976d2, side: THREE.DoubleSide, clippingPlanes: [clipPlane] });
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x777777, clippingPlanes: [clipPlane] });
 const dropMat = new THREE.MeshBasicMaterial({ color: 0xe05a4f, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [clipPlane] });
@@ -502,6 +857,11 @@ async function build() {
     for (const p of parts) all.splice(all.indexOf(p), 1);
     all.push({ id: ids.join('+'), unit: parts[0].unit, P, tris, f: features(P, tris, unit), cls: parts[0].cls, why: 'joined' });
   }
+  if (cfg.walls) takeWalls(units);
+  if (cfg.panes) takePanes(units);
+  if (cfg.slabs) makeSlabs();
+  if (Object.keys(cfg.solid).length) solidPieces();
+  if (cfg.roundColumns) roundColumns();
   // the pieces drawn
   const kept = all.filter(p => p.cls !== 'drop');
   bbox = new THREE.Box3();
@@ -522,14 +882,15 @@ async function build() {
     geo.computeVertexNormals(); geo.computeBoundingBox();
     bbox.union(geo.boundingBox);
     const mesh = new THREE.Mesh(geo, MATS[p.cls === 'roof' ? 'roof' : p.cls] || MATS.floor);
-    p.lines = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(edgeLines(geo), 3));
+    const lines = p.cls === 'glass' ? new Float32Array(0) : edgeLines(geo);       // glass draws no lines
+    p.lines = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(lines, 3));
     mesh.add(new THREE.LineSegments(p.lines, edgeMat));
     mesh.userData.p = p;
     scene.add(mesh);
     return Object.assign(p, { mesh, geo });
   });
   // roofs: a floor with no floor, ramp or stair over its middle
-  const rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), plates = pieces.filter(p => p.cls !== 'column').map(p => p.mesh);
+  const rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), plates = pieces.filter(p => !['column', 'wall', 'glass'].includes(p.cls)).map(p => p.mesh);
   for (const p of pieces) {
     if (p.cls !== 'floor' || cfg.as[p.id]) continue;
     const bb = p.geo.boundingBox, pts = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]];
@@ -540,7 +901,7 @@ async function build() {
     if (!covered) { p.cls = 'roof'; p.mesh.material = MATS.roof; }
   }
   // codes, by class, then level, then x and z
-  const PRE = { floor: 'F', roof: 'R', ramp: 'RA', stair: 'ST', column: 'C' };
+  const PRE = { floor: 'F', roof: 'R', ramp: 'RA', stair: 'ST', column: 'C', wall: 'W', glass: 'G' };
   for (const [cls, pre] of Object.entries(PRE)) {
     const list = pieces.filter(p => p.cls === cls).sort((p, q) =>
       Math.round(p.geo.boundingBox.min.y * 2) - Math.round(q.geo.boundingBox.min.y * 2) || p.f.ctr[0] - q.f.ctr[0] || p.f.ctr[2] - q.f.ctr[2]);
@@ -564,7 +925,8 @@ async function build() {
   table();
   const count = k => pieces.filter(p => p.cls === k).length;
   say(`${cfg.name}: ${nTri} triangles in ${units.length} groups (${byName} meshes left out by name) → ${all.length} pieces; kept ` +
-    `${count('floor')} floors, ${count('roof')} roofs, ${count('ramp')} ramps, ${count('stair')} stairs, ${count('column')} columns; ` +
+    `${count('floor')} floors, ${count('roof')} roofs, ${count('ramp')} ramps, ${count('stair')} stairs, ${count('column')} columns` +
+    (cfg.walls || cfg.panes ? `, ${count('wall')} walls, ${count('glass')} panes; ` : '; ') +
     `size ${s.x.toFixed(1)} × ${s.z.toFixed(1)} m, ${bbox.min.y.toFixed(2)} to ${bbox.max.y.toFixed(2)} m high · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   window.cb.ready = true;
 }
@@ -631,7 +993,7 @@ document.getElementById('vIso').addEventListener('click', () => view('iso'));
 document.getElementById('vTop').addEventListener('click', () => view('top'));
 
 /* export: one mesh per piece, positions only, named "group|code"; the base as "ground|B-1" */
-const GROUP = { floor: 'floors', ramp: 'floors', stair: 'floors', roof: 'roof', column: 'columns' };
+const GROUP = { floor: 'floors', ramp: 'floors', stair: 'floors', roof: 'roof', column: 'columns', wall: 'walls', glass: 'glass' };
 function exportGLB() {
   return new Promise((res, rej) => {
     const out = new THREE.Scene(), plain = new THREE.MeshBasicMaterial();
@@ -666,12 +1028,13 @@ function planCuts() {
 /* Flat: the pieces as the study page draws them, white without light, columns grey */
 const flatMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: [clipPlane], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const flatCol = new THREE.MeshBasicMaterial({ color: 0xc4c8ca, clippingPlanes: [clipPlane] });
+const flatGlass = new THREE.MeshBasicMaterial({ color: 0xd4e4ea, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: [clipPlane] });
 let flat = false;
 const tFlat = document.createElement('button'); tFlat.type = 'button'; tFlat.textContent = 'Flat';
 document.getElementById('vTop').after(tFlat);
 function setFlat(on) {
   flat = on; tFlat.classList.toggle('on', on);
-  for (const p of pieces) p.mesh.material = on ? (p.cls === 'column' ? flatCol : flatMat) : MATS[p.cls] || MATS.floor;
+  for (const p of pieces) p.mesh.material = on ? (p.cls === 'column' ? flatCol : p.cls === 'glass' ? flatGlass : flatMat) : MATS[p.cls] || MATS.floor;
   edgeMat.color.set(on ? 0x7d8285 : 0x777777);
 }
 tFlat.addEventListener('click', () => setFlat(!flat));

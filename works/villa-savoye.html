@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Villa Savoye: the Promenade</title>
-<link rel="stylesheet" href="corbusier/promenade.css?v=20261205">
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261206">
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 </head>
 <body class="study-page page-corbusier">
@@ -33,31 +33,46 @@
         <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
       </div>
     </div>
-    <div class="seg" id="looks">
-      <button type="button" data-l="solid" class="active">Solid</button>
-      <button type="button" data-l="explode">Exploded</button>
+    <div class="pro">
+      <button type="button" class="tog" id="tWalls" title="Show or hide the walls and glass">Walls</button>
+      <div class="seg" id="looks">
+        <button type="button" data-l="solid" class="active">Solid</button>
+        <button type="button" data-l="explode">Exploded</button>
+      </div>
     </div>
   </div>
-  <p class="note">Geometry from a SketchUp model by another author, used as found and not checked against the drawings; only its floors, ramps, stairs and columns are drawn. The route is a reading of the house.</p>
 </div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
-import { promenade } from './corbusier/viewer.js?v=20261205';
+import { promenade } from './corbusier/viewer.js?v=20261206';
 
 /* Villa Savoye, in the model's own metres: x across the house, z along the ramp, the curved glass of the entrance
-   hall on the +z side; the ground at 0, the first floor at 3.10, the roof garden at 6.60.
-   The ramp (build-model.html: RA-02, RA-08, RA-11, RA-17) climbs in four flights of about 8.6 m, two side by side
-   each storey: up towards -z on the east lane (x 0.4 to 1.6), round a landing at z -7, back on the west lane
-   (x -0.9 to 0.3). The lower two are inside, the upper two out on the terrace garden. */
+   hall on the +z side; the ground floor at 0, the first floor at 3.10, the roof garden at 6.60.
+   The ramp (build-model.html: RA-01, the landing F-02 and RA-02 inside, RA-03 outside) climbs in four flights of
+   about 8.6 m, two side by side each storey: up towards -z on the east lane (x 0.4 to 1.6), round a landing at z -7,
+   back on the west lane (x -0.9 to 0.3). The lower two are inside, the upper two out on the terrace garden.
+   Drawn: one plain slab a level, without the model's finishes, rugs and tiles, its holes under the cupboards filled;
+   the ramp redrawn as plain slabs from the tops of its flights (the outer one is laid in tiles, half of them missing
+   in the model); the spiral stair and the stair to the roof; the columns, the ragged ones redrawn round, and the
+   pilotis on the drive side with the round-ended beams over them. Furniture, the cupboards and the basement are left
+   out. The walls and the glass are a layer of their own, hidden until Walls is pressed; window frames and doors are
+   left out, so they read as openings.
+   The geometry is from a SketchUp model by another author (its name and link are not known yet). Checked against
+   published descriptions (Cite de l'architecture fact sheet, Wikipedia, Designing Buildings, Structurae, areq.net):
+   the house is 21.5 x 19 m and 9.40 m high, where the model has 21.5 x 19.3 m and 9.40; the pilotis stand 4.75 m
+   apart, as the model's column lines do; the slabs reach out past the columns. Not checked: the storey heights, as
+   no dimensioned section was found. The route is a reading of the house. (This was the note under the model; it was
+   taken off the page at the user's request.) */
 const R = 7.3, cz = -0.3;                                  // the drive round the curved glass: a circle about the hall
 const arc = deg => [R * Math.cos(deg * Math.PI / 180), 0, cz + R * Math.sin(deg * Math.PI / 180)];
 
 promenade({
-  glb: 'corbusier/villa-savoye.glb',
-  breaks: [2.5, 5.7, 8.2], gap: 5, top: 10.5,
+  glb: 'corbusier/villa-savoye.glb?v=20261206',
+  breaks: [2.5, 5.7], gap: 5, top: 10.5,
+  wallBreaks: [2.8, 6.3],                                  // the walls from each slab's underside up stand on that slab
   overview: { pos: [23, 25, 29], tgt: [0.3, 1.5, -0.4], fov: 30 },
   overviewEx: { pos: [30, 39, 37], tgt: [0.3, 8, -0.4], fov: 30 },
   route: [
@@ -89,9 +104,8 @@ promenade({
     [-0.3, 4.75, -6.6],
     [-0.3, 6.5, 1.95],
     [-0.3, 6.6, 3.2],
-    [-0.3, 6.6, 6.0],
-    [3.2, 6.6, 7.0, 'Roof garden, the solarium']
-  ]
+    [-0.3, 6.6, 5.0, 'Roof garden, the solarium']  // the end of the ramp, facing the window in the solarium's screen
+  ]                                                  // (x -1.7 to 0.2, sill 7.7, head 8.7, at z 8.1)
 });
 </script>
 </body>
