@@ -43,7 +43,8 @@ export function promenade(C) {
     // pushed further back than the slabs: paving that lies at 0, level with the base, is drawn over it, not through it
     ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }),
-    columns: new THREE.MeshBasicMaterial({ color: 0xc4c8ca, clippingPlanes: clip }),
+    // C.columnColor: a darker shade where the columns stand straight on the base, with no ground-floor slab between
+    columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xc4c8ca, clippingPlanes: clip }),
     edge: new THREE.LineBasicMaterial({ color: 0x7d8285, clippingPlanes: clip }),
     groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae })
   };
@@ -102,6 +103,7 @@ export function promenade(C) {
     const cols = [], edges = [], levelOfCode = {};
     gltf.scene.traverse(o => {
       const [k, code] = o.name.split('|');
+      if (C.omitPieces?.includes(code)) return;
       if (o.isLineSegments) { if (k === 'edges') edges.push({ o, code }); return; }
       if (!o.isMesh) return;
       const geo = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
@@ -334,12 +336,13 @@ export function promenade(C) {
       box.appendChild(b);
       return b;
     });
-    for (let n = 0; n < stations.length; n++) SEQ.push([n, 1]);
+    for (let n = 0; n < stations.length; n++) SEQ.push([n, C.turnAtEnd && n === stations.length - 1 ? -1 : 1]);
     for (let n = stations.length - 2; n >= 0; n--) SEQ.push([n, -1]);
     updateSteps();
   }
   let step = -1;                                                     // place in SEQ; -1 the overview
   function goStation(n, d = 1, k) {
+    if (C.turnAtEnd && n === stations.length - 1) d = -1;
     current = n; facing = d;
     step = k !== undefined ? k : (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d));
     flyTo(eyeView(stations[n], d)); updateSteps();

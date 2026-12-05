@@ -68,7 +68,25 @@ const BUILDINGS = {
     as: { '51.0': 'drop' } },
   carpenter: { name: 'Carpenter Center', src: '/src/carpenter.glb', out: 'carpenter-center.glb', rotY: 77, siteMax: 80,
     origin: [0, 0.4, 0],                                    // the site's top (and the ground floor) is 0.4 in the model
-    dropBoxes: [[-1e3, -1e3, -1e3, 1e3, -0.5, 1e3]] },       // the basement, under the base
+    dropBoxes: [[-1e3, -1e3, -1e3, 1e3, -0.5, 1e3]],         // the basement, under the base
+    // floors and pilotis only: what is left out by hand
+    as: Object.fromEntries([
+      '196.3.0', '196.4.0', '196.5.0', '196.8.0', '196.10.0',          // plan lines with no thickness, 0.4 under the ground floor
+      '198.0.1', '198.0.2', '198.0.3', '198.0.4', '198.0.5', '198.0.6', '198.0.8', '198.0.10', '198.0.13', '198.0.14',
+      '198.0.16', '198.0.17', '198.0.18', '198.0.19', '198.0.23', '198.0.25', '198.0.26', '198.0.27', '198.0.28', '198.0.29',
+                                                                        // small plates along the curved studio's edge at 9.7, each twice
+      '336.0.c0', '336.0.c1', '336.0.c2', '198.1.c0', '198.1.c1', '198.1.c2', '198.1.c3', '198.1.c4',
+      '206.0.c0', '206.0.c1', '206.0.c2', '206.0.c3', '206.0.c4', '206.0.c5', '206.0.c6', '206.0.c7', '206.0.c8', '206.0.c9',
+      '206.0.c10', '206.0.c11',                                         // posts 0.10-0.38 m on the fronts: mullions and fins, not pilotis
+      '377.0.0', '377.0.1', '377.1.0', '377.1.1', '377.2.0', '377.2.1', '377.3.0', '377.3.1', '377.4.0', '377.4.1',
+      '336.0.0', '336.0.1', '336.4.0', '336.4.1', '336.5.0', '198.0.0', '198.0.30', '198.0.31', '198.1.0', '198.1.1',
+      '198.1.2', '198.2.0', '198.2.1', '206.0.0', '206.0.1', '206.0.2', '206.0.3', '206.3.0', '206.3.1', '281.0.0',
+      '281.0.1', '281.1.0', '281.1.1', '281.3.2', '281.3.3',
+                                                                        // what lies on or under each slab: curbs, beams, thin and flat
+                                                                        // plates, and the lid over the lift at 17.8; one slab a floor stays
+      '212.1'                                                           // the stair tower's roof at 19.6: no column under it
+    ].map(id => [id, 'drop'])),
+    join: [['333.0', '333.1']] },                                       // the floor at 8.0, in two halves either side of the slot over the ramp
   savoye: { name: 'Villa Savoye', src: '/src/savoye.dae', out: 'villa-savoye.glb', siteMax: 40,
     origin: [21, 0.05, -31.5],                              // the ground floor's top is 0.05 in the model
     keepBox: [-16, -3, -17, 16, 12, 17],
@@ -88,6 +106,7 @@ const DEFAULTS = {
   keepBox: null,                          // [x0, y0, z0, x1, y1, z1]: everything outside is left out
   dropBoxes: [],                          // boxes whose pieces (by centre) are left out
   as: {},                                 // id -> 'floor' | 'roof' | 'ramp' | 'stair' | 'column' | 'drop'
+  join: [],                               // [[id, id, ...], ...]: pieces drawn as one (each keeps the first one's class)
   margin: 6                               // the base reaches this far past the building
 };
 const params = new URLSearchParams(location.search);
@@ -471,6 +490,17 @@ async function build() {
     if (cfg.keepBox && !inBox(p.f.ctr, cfg.keepBox) && p.cls !== 'drop') { p.cls = 'drop'; p.why = 'outside'; }
     if (cfg.dropBoxes.some(b => inBox(p.f.ctr, b)) && p.cls !== 'drop') { p.cls = 'drop'; p.why = 'drop box'; }
     if (cfg.as[p.id]) { p.cls = cfg.as[p.id]; p.why = 'by hand'; }
+  }
+  // pieces joined by hand into one: their triangles copied into one list, the parts taken out
+  for (const ids of cfg.join) {
+    const parts = ids.map(id => all.find(p => p.id === id)).filter(p => p && p.cls !== 'drop');
+    if (parts.length < 2) { console.warn('join: fewer than two pieces kept of', ids); continue; }
+    const n = parts.reduce((s, p) => s + p.tris.length, 0), P = new Float32Array(n * 9);
+    let k = 0;
+    for (const p of parts) for (const t of p.tris) { for (let j = 0; j < 9; j++) P[k * 9 + j] = p.P[t * 9 + j]; k++; }
+    const tris = Array.from({ length: n }, (_, i) => i), unit = { mats: [''], mat: new Uint8Array(n) };
+    for (const p of parts) all.splice(all.indexOf(p), 1);
+    all.push({ id: ids.join('+'), unit: parts[0].unit, P, tris, f: features(P, tris, unit), cls: parts[0].cls, why: 'joined' });
   }
   // the pieces drawn
   const kept = all.filter(p => p.cls !== 'drop');
