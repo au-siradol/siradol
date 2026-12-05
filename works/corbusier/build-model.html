@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Le Corbusier models: build and check</title>
+<style>
+body { margin: 0; font: 12px/1.4 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #111; background: #f4f4f4; display: grid; grid-template-columns: 1fr 360px; grid-template-rows: auto 1fr; height: 100vh; }
+#bar { grid-column: 1 / 3; display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #ccc; flex-wrap: wrap; }
+#bar button, #bar select { font: inherit; height: 24px; border: 1px solid #aaa; background: #fff; cursor: pointer; }
+#bar button.on { background: #111; color: #fff; }
+#wrap { position: relative; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; background: #fff; }
+#side { overflow: auto; border-left: 1px solid #ccc; padding: 8px; background: #fff; }
+#info { white-space: pre-wrap; font: 11px/1.35 ui-monospace, Menlo, monospace; border-bottom: 1px solid #ddd; padding-bottom: 8px; margin-bottom: 8px; min-height: 80px; }
+table { border-collapse: collapse; width: 100%; font: 10.5px ui-monospace, Menlo, monospace; }
+td, th { padding: 1px 4px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
+tr.sel { background: #ffe9a8; }
+tbody tr { cursor: pointer; }
+.lab { position: absolute; left: 0; top: 0; font: 600 9px/1 Menlo, monospace; color: #111; background: rgba(255,255,255,.85); padding: 1px 2px; pointer-events: none; white-space: nowrap; }
+#status { color: #666; margin-left: 8px; }
+.key i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; vertical-align: -1px; border: 1px solid #999; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="pick"></select>
+  <button type="button" id="tDrop">Dropped</button>
+  <button type="button" id="tCodes">Codes</button>
+  <button type="button" id="vIso">Iso</button>
+  <button type="button" id="vTop">Top</button>
+  <label>below <input type="range" id="clip" min="0" max="20" step="0.1" value="20"> <span id="clipV"></span></label>
+  <button type="button" id="export">Export</button>
+  <span class="key"><i style="background:#ffffff"></i>floor<i style="background:#bcd7ea"></i>roof<i style="background:#f2a65a"></i>ramp<i style="background:#f4dc5c"></i>stair<i style="background:#8a9196"></i>column<i style="background:#e05a4f"></i>dropped</span>
+  <span id="status">loading…</span>
+</div>
+<div id="wrap"><canvas id="view"></canvas><div id="labs"></div></div>
+<div id="side"><div id="info">Click a piece.</div><table><thead><tr><th>code</th><th>class</th><th>y</th><th>size a×b×h</th><th>id</th></tr></thead><tbody id="rows"></tbody></table></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* Strips a third-party SketchUp model of a Le Corbusier building down to what the study pages draw: floors, roofs,
+   ramps, stairs and columns, in metres with y up, one mesh per piece named "group|code" (as kunsthal/kunsthal.glb).
+   Walls, glass, frames, furniture, trees and the Google Earth site are left out.
+
+   1. Every SketchUp group is split into its connected pieces.
+   2. Each piece is sorted by its shape: a flat plate is a floor (or a roof where nothing lies over it), a slanted plate
+      a ramp, a run of small level steps a stair, a slender upright a column, a thin upright sheet a wall (left out).
+      A piece that is floor and walls in one is cut: its level and sloping faces and its low edges are kept.
+   3. Each building's table below corrects what the rules get wrong, piece by piece (ids are "group.piece").
+   The geometry is the model maker's; nothing here is checked against the drawings, except the overall size.
+
+   Serve with the local build server: /src/<name> are the source files, POST /save/<file> writes works/corbusier/.
+   ?b=laroche|carpenter|savoye|shodhan  &post=1 to save on Export. */
+
+const BUILDINGS = {
+  laroche: { name: 'Villa La Roche', src: '/src/laroche.glb', out: 'villa-la-roche.glb', rotY: 52.5,
+    // the model has no stair and no ramp; 51.0 is the frame of a sloping skylight with glass louvres
+    as: { '51.0': 'drop' } },
+  carpenter: { name: 'Carpenter Center', src: '/src/carpenter.glb', out: 'carpenter-center.glb', rotY: 77, siteMax: 80,
+    origin: [0, 0.4, 0],                                    // the site's top (and the ground floor) is 0.4 in the model
+    dropBoxes: [[-1e3, -1e3, -1e3, 1e3, -0.5, 1e3]] },       // the basement, under the base
+  savoye: { name: 'Villa Savoye', src: '/src/savoye.dae', out: 'villa-savoye.glb', siteMax: 40,
+    origin: [21, 0.05, -31.5],                              // the ground floor's top is 0.05 in the model
+    keepBox: [-16, -3, -17, 16, 12, 17],
+    as: { '8224.0': 'floor' } },                            // the roof garden's floor, laid to a slight fall
+  shodhan: { name: 'Villa Shodhan', src: '/src/shodhan.dae', out: 'villa-shodhan.glb', siteMax: 40,
+    origin: [-43, 0.3, -0.6],                               // the ground floor's top is 0.3 in the model; x, z: the middle of the parasol roof
+    keepBox: [-17, -3.5, -17, 17, 17, 17] }                // the house only: the outbuildings to the west are left out
+};
+const DEFAULTS = {
+  scale: 1, rotY: 0, origin: [0, 0, 0],   // final = rotY(source * scale) - origin; the site ground is y 0
+  dropName: /Google[ _]Earth/i,            // groups left out by name (path of SketchUp group names)
+  glass: /glass|vidrio|verre|glas\b|translucent/i,
+  minSize: 0.35,                          // anything smaller than this in every direction is left out
+  slabMax: 0.8,                           // thickest a floor plate may be
+  colMax: 0.9,                            // widest a column may be
+  siteMax: 1e9,                           // a plate wider than this is the site, left out
+  keepBox: null,                          // [x0, y0, z0, x1, y1, z1]: everything outside is left out
+  dropBoxes: [],                          // boxes whose pieces (by centre) are left out
+  as: {},                                 // id -> 'floor' | 'roof' | 'ramp' | 'stair' | 'column' | 'drop'
+  margin: 6                               // the base reaches this far past the building
+};
+const params = new URLSearchParams(location.search);
+const KEY = params.get('b') in BUILDINGS ? params.get('b') : 'laroche';
+const cfg = Object.assign({}, DEFAULTS, BUILDINGS[KEY]);
+const pick = document.getElementById('pick');
+for (const [k, b] of Object.entries(BUILDINGS)) pick.add(new Option(b.name, k, false, k === KEY));
+pick.addEventListener('change', () => { params.set('b', pick.value); location.search = params.toString(); });
+const statusEl = document.getElementById('status');
+const say = t => { statusEl.textContent = t; };
+
+/* ---------------- load ---------------- */
+function loadSource() {
+  return new Promise((res, rej) => {
+    const mgr = new THREE.LoadingManager();
+    const PIX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    mgr.setURLModifier(u => (/\.(jpe?g|png|gif|bmp|tga|tiff?)$/i.test(u) ? PIX : u));   // textures are not needed
+    if (cfg.src.endsWith('.dae')) new ColladaLoader(mgr).load(cfg.src, c => res(c.scene), undefined, rej);
+    else new GLTFLoader(mgr).load(cfg.src, g => res(g.scene), undefined, rej);
+  });
+}
+
+/* every mesh's triangles in world space, by SketchUp group ("unit"): a glTF mesh of several materials comes as a group
+   of meshes, which are one unit; a Collada mesh keeps its materials as geometry groups */
+function collect(root) {
+  root.updateMatrixWorld(true);
+  const S = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(cfg.rotY)).multiply(new THREE.Matrix4().makeScale(cfg.scale, cfg.scale, cfg.scale));
+  const O = new THREE.Vector3(...cfg.origin);
+  const units = new Map(), v = new THREE.Vector3(), M = new THREE.Matrix4();
+  let byName = 0;
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const names = [];
+    for (let p = o; p && p !== root; p = p.parent) if (p.name) names.unshift(p.name);
+    const path = names.join(' / ');
+    if (cfg.dropName && cfg.dropName.test(path)) { byName++; return; }
+    const owner = o.parent && o.parent.isGroup && o.parent.children.length > 1 && o.parent.children.every(c => c.isMesh) ? o.parent : o;
+    let u = units.get(owner);
+    if (!u) units.set(owner, (u = { path, P: [], mat: [], mats: [] }));
+    const g = o.geometry, pos = g.attributes.position, idx = g.index;
+    const n = (idx ? idx.count : pos.count) / 3;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const base = u.mats.length;
+    mats.forEach(m => u.mats.push((m && m.name) || ''));
+    const triMat = new Uint16Array(n).fill(base);
+    if (Array.isArray(o.material) && g.groups.length)
+      for (const gr of g.groups) for (let t = gr.start / 3; t < Math.min(n, (gr.start + gr.count) / 3); t++) triMat[t] = base + gr.materialIndex;
+    M.copy(S).multiply(o.matrixWorld);
+    for (let t = 0; t < n; t++) {
+      for (let k = 0; k < 3; k++) {
+        v.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + k) : t * 3 + k).applyMatrix4(M).sub(O);
+        u.P.push(v.x, v.y, v.z);
+      }
+      u.mat.push(triMat[t]);
+    }
+  });
+  return { units: [...units.values()].map(u => ({ path: u.path, P: Float32Array.from(u.P), mat: Uint16Array.from(u.mat), mats: u.mats })), byName };
+}
+
+/* connected pieces of one unit: triangles that share a corner (welded at 2 mm) */
+function split(P, tris) {
+  const n = tris.length, parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const seen = new Map();
+  for (let i = 0; i < n; i++) {
+    const t = tris[i];
+    for (let k = 0; k < 3; k++) {
+      const o = t * 9 + k * 3;
+      const key = Math.round(P[o] * 500) + ',' + Math.round(P[o + 1] * 500) + ',' + Math.round(P[o + 2] * 500);
+      const j = seen.get(key);
+      if (j === undefined) seen.set(key, i);
+      else { const a = find(j), b = find(i); if (a !== b) parent[a] = b; }
+    }
+  }
+  const groups = new Map();
+  for (let i = 0; i < n; i++) { const r = find(i); let g = groups.get(r); if (!g) groups.set(r, (g = [])); g.push(tris[i]); }
+  return [...groups.values()];
+}
+
+/* what a piece is made of: size (in plan along its own main axes), and how much of its area faces up, slopes or stands */
+function features(P, tris, unit) {
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  let area = 0, aH = 0, aS = 0, aV = 0, aGlass = 0, sx = 0, sz = 0, sw = 0;
+  const levels = new Map();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (const t of tris) {
+    const o = t * 9;
+    a.set(P[o], P[o + 1], P[o + 2]); b.set(P[o + 3], P[o + 4], P[o + 5]); c.set(P[o + 6], P[o + 7], P[o + 8]);
+    for (const q of [a, b, c]) for (let k = 0; k < 3; k++) { const x = q.getComponent(k); if (x < min[k]) min[k] = x; if (x > max[k]) max[k] = x; }
+    e1.subVectors(b, a); e2.subVectors(c, a); e1.cross(e2);
+    const ar = e1.length() / 2;
+    if (!(ar > 1e-7)) continue;
+    const ny = Math.abs(e1.y) / (2 * ar);
+    area += ar;
+    if (ny >= 0.996) { aH += ar; const y = Math.round((a.y + b.y + c.y) / 3 * 100); levels.set(y, (levels.get(y) || 0) + ar); }
+    else if (ny >= 0.9) aS += ar;                 // a ramp, at most about 26 degrees (a stringer or a sloping roof light is steeper)
+    else aV += ar;
+    if (cfg.glass.test(unit.mats[unit.mat[t]] || '')) aGlass += ar;
+    const cx = (a.x + b.x + c.x) / 3, cz = (a.z + b.z + c.z) / 3;
+    sx += cx * ar; sz += cz * ar; sw += ar;
+  }
+  // main axes in plan, from the spread of the area
+  const mx = sw ? sx / sw : 0, mz = sw ? sz / sw : 0;
+  let cxx = 0, cxz = 0, czz = 0;
+  for (const t of tris) for (let k = 0; k < 3; k++) { const o = t * 9 + k * 3, dx = P[o] - mx, dz = P[o + 2] - mz; cxx += dx * dx; cxz += dx * dz; czz += dz * dz; }
+  const th = 0.5 * Math.atan2(2 * cxz, cxx - czz), cs = Math.cos(th), sn = Math.sin(th);
+  let u0 = 1e9, u1 = -1e9, w0 = 1e9, w1 = -1e9;
+  for (const t of tris) for (let k = 0; k < 3; k++) {
+    const o = t * 9 + k * 3, u = P[o] * cs + P[o + 2] * sn, w = -P[o] * sn + P[o + 2] * cs;
+    if (u < u0) u0 = u; if (u > u1) u1 = u; if (w < w0) w0 = w; if (w > w1) w1 = w;
+  }
+  const A = Math.max(u1 - u0, w1 - w0), B = Math.min(u1 - u0, w1 - w0);
+  // how much of the sides of its plan box the upright faces cover: about 1 for a post, far less for a sliver cut off a wall
+  const cov = aV / (2 * (A + B) * Math.max(max[1] - min[1], 1e-3));
+  // level faces at clearly separate heights, and how many neighbours are a step apart (a stair)
+  const lv = [...levels.entries()].filter(([, ar]) => ar > 0.03).map(([y]) => y / 100).sort((p, q) => p - q);
+  let steps = 0;
+  for (let i = 1; i < lv.length; i++) { const d = lv[i] - lv[i - 1]; if (d >= 0.1 && d <= 0.26) steps++; }
+  return { min, max, dy: max[1] - min[1], A, B, th: THREE.MathUtils.radToDeg(th), area, aH, aS, aV, glass: area ? aGlass / area : 0, levels: lv.length, steps, cov,
+    ctr: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], size: Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) };
+}
+
+function classify(f, part) {
+  if (f.glass >= 0.8) return ['drop', 'glass'];
+  if (f.size < cfg.minSize) return ['drop', 'small'];
+  const shH = f.aH / f.area, shS = f.aS / f.area, shV = f.aV / f.area;
+  if (f.dy >= 1.6 && f.A <= cfg.colMax) return shV > 0.5 && f.B >= 0.12 && f.A <= 2.5 * f.B && f.cov >= 0.5 ? ['column', ''] : ['drop', 'fin'];
+  if (f.steps >= 4 && f.levels >= 5 && f.dy >= 0.5 && f.dy <= 6 && f.B >= 0.6 && f.A <= 12) return ['stair', ''];
+  if (shS >= 0.3 && f.A >= 1.5 && f.B >= 0.6) return ['ramp', ''];
+  if (f.dy <= cfg.slabMax && shH >= 0.3 && f.B >= 0.6 && f.aH / 2 >= 1.0) return f.A > cfg.siteMax ? ['drop', 'site'] : ['floor', ''];
+  if (f.dy >= 1.0 && f.B <= 0.6) return ['drop', 'wall'];
+  if (!part && f.dy > cfg.slabMax && f.aH > 4) return ['mixed', ''];
+  return ['drop', part ? 'part' : 'other'];
+}
+
+/* a piece that is floors, ramps and walls in one is taken apart by the way its faces lie:
+   - level faces, joined where they touch, are plates (the top or the underside of a slab, a landing, a tread);
+   - sloping faces, joined where they touch, are ramps;
+   - an upright face no taller than a slab edge or a step goes with the plate or ramp it touches;
+   - taller upright faces, joined where they touch, are a column if slender, otherwise a wall, left out */
+function cutDeep(P, tris, unit) {
+  const H = [], S = [], low = [], tall = [];
+  for (const t of tris) {
+    const o = t * 9;
+    const ys = [P[o + 1], P[o + 4], P[o + 7]], h = Math.max(...ys) - Math.min(...ys);
+    const ax = P[o + 3] - P[o], ay = P[o + 4] - P[o + 1], az = P[o + 5] - P[o + 2], bx = P[o + 6] - P[o], by = P[o + 7] - P[o + 1], bz = P[o + 8] - P[o + 2];
+    const nx = ay * bz - az * by, nyv = az * bx - ax * bz, nz = ax * by - ay * bx, len = Math.hypot(nx, nyv, nz);
+    if (!(len > 1e-9)) continue;
+    const ny = Math.abs(nyv) / len;
+    (ny >= 0.996 ? H : ny >= 0.9 ? S : h <= 0.6 ? low : tall).push(t);
+  }
+  const parts = split(P, H).concat(split(P, S));
+  const key = (t, k) => { const o = t * 9 + k * 3; return Math.round(P[o] * 500) + ',' + Math.round(P[o + 1] * 500) + ',' + Math.round(P[o + 2] * 500); };
+  const own = new Map();
+  parts.forEach((ts, i) => { for (const t of ts) for (let k = 0; k < 3; k++) own.set(key(t, k), i); });
+  const drop = [], cols = [];
+  for (const t of low) {
+    let o;
+    for (let k = 0; k < 3 && o === undefined; k++) o = own.get(key(t, k));
+    if (o !== undefined) parts[o].push(t); else drop.push(t);
+  }
+  // a column's sides are narrow faces; where they touch a beam or a wall, the broad faces of these are left out first
+  const slim = [];
+  for (const t of tall) {
+    const o = t * 9, xs = [P[o], P[o + 3], P[o + 6]], zs = [P[o + 2], P[o + 5], P[o + 8]];
+    if (Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) <= 0.4) slim.push(t); else drop.push(t);
+  }
+  for (const ts of split(P, slim)) {
+    const f = features(P, ts, unit);
+    if (f.dy >= 1.6 && f.A <= cfg.colMax && f.B >= 0.12 && f.A <= 2.5 * f.B && f.cov >= 0.5) cols.push(ts); else drop.push(...ts);
+  }
+  return { parts, cols, drop };
+}
+
+/* floors laid in tiles: small level plates at one height that touch each other are joined into one floor where they
+   cover 3 m² or more */
+function joinPlates() {
+  const T = all.filter(p => p.cls === 'drop' && p.why !== 'glass' && p.f.dy <= 0.12 && p.f.aH / p.f.area >= 0.7 && p.f.A <= 3);
+  const parent = T.map((_, i) => i), find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const cell = new Map(), K = 2;
+  T.forEach((p, i) => { const k = `${Math.floor(p.f.ctr[0] / K)},${Math.floor(p.f.ctr[2] / K)}`; (cell.get(k) || cell.set(k, []).get(k)).push(i); });
+  T.forEach((p, i) => {
+    const cx = Math.floor(p.f.ctr[0] / K), cz = Math.floor(p.f.ctr[2] / K);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const j of cell.get(`${cx + dx},${cz + dz}`) || []) {
+      if (j <= i) continue;
+      const q = T[j];
+      if (Math.abs(p.f.max[1] - q.f.max[1]) > 0.02) continue;
+      if (p.f.min[0] > q.f.max[0] + 0.03 || q.f.min[0] > p.f.max[0] + 0.03 || p.f.min[2] > q.f.max[2] + 0.03 || q.f.min[2] > p.f.max[2] + 0.03) continue;
+      const a = find(i), b = find(j); if (a !== b) parent[a] = b;
+    }
+  });
+  const groups = new Map();
+  T.forEach((p, i) => { const r = find(i); (groups.get(r) || groups.set(r, []).get(r)).push(p); });
+  for (const g of groups.values()) {
+    if (g.length < 2 || g.reduce((s, p) => s + p.f.aH, 0) < 3) continue;
+    g.forEach(p => { p.cls = 'joined'; });
+    const P = rasterPlate(g);
+    const n = P.length / 9, tris = Array.from({ length: n }, (_, i) => i);
+    all.push({ id: 'tiles:' + g[0].id, unit: g[0].unit, P, tris, f: features(P, tris, { mats: [''], mat: new Uint16Array(n) }), cls: 'floor', why: `${g.length} tiles joined` });
+  }
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].cls === 'joined') all.splice(i, 1);
+}
+/* tiles as one plain plate: the ground they cover, on a 0.2 m grid with the joints closed, at their top height
+   (so a tiled floor reads as one slab, without a line round every tile) */
+function rasterPlate(g) {
+  const S = 0.2;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y = -1e9;
+  for (const p of g) { x0 = Math.min(x0, p.f.min[0]); x1 = Math.max(x1, p.f.max[0]); z0 = Math.min(z0, p.f.min[2]); z1 = Math.max(z1, p.f.max[2]); y = Math.max(y, p.f.max[1]); }
+  const nx = Math.max(1, Math.round((x1 - x0) / S)), nz = Math.max(1, Math.round((z1 - z0) / S)), sx = (x1 - x0) / nx, sz = (z1 - z0) / nz;
+  const on = new Uint8Array(nx * nz);
+  for (const p of g) for (const t of p.tris) {
+    const o = t * 9, ax = p.P[o], az = p.P[o + 2], bx = p.P[o + 3], bz = p.P[o + 5], cx = p.P[o + 6], cz = p.P[o + 8];
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-9) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / sx)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - x0) / sx));
+    const k0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / sz)), k1 = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - z0) / sz));
+    for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) {
+      const px = x0 + (i + 0.5) * sx, pz = z0 + (k + 0.5) * sz;
+      const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / d, l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / d;
+      if (l1 >= -1e-6 && l2 >= -1e-6 && l1 + l2 <= 1 + 1e-6) on[i * nz + k] = 1;
+    }
+  }
+  const at = (i, k) => (i >= 0 && k >= 0 && i < nx && k < nz ? on[i * nz + k] : 0);
+  const closed = on.slice();
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) if (!on[i * nz + k] && ((at(i - 1, k) && at(i + 1, k)) || (at(i, k - 1) && at(i, k + 1)))) closed[i * nz + k] = 1;
+  const out = [];
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+    if (!closed[i * nz + k]) continue;
+    const a = [x0 + i * sx, y, z0 + k * sz], b = [x0 + (i + 1) * sx, y, z0 + k * sz], c = [x0 + (i + 1) * sx, y, z0 + (k + 1) * sz], d = [x0 + i * sx, y, z0 + (k + 1) * sz];
+    out.push(...a, ...d, ...c, ...a, ...c, ...b);
+  }
+  return Float32Array.from(out);
+}
+
+/* loose treads: level plates the size of a step, each too small to keep, become one stair where four or more climb
+   one after another (a rise of 0.1–0.26 m, their middles no more than 0.75 m apart in plan) */
+function joinTreads(units) {
+  const T = all.filter(p => p.cls === 'drop' && p.why !== 'glass' && p.f.dy <= 0.3 && p.f.aH / p.f.area >= 0.4 && p.f.B >= 0.15 && p.f.B <= 0.6 && p.f.A >= 0.5 && p.f.A <= 2.6);
+  const parent = T.map((_, i) => i), find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const cell = new Map(), key = (x, z) => `${Math.floor(x)},${Math.floor(z)}`;
+  T.forEach((p, i) => { const k = key(p.f.ctr[0], p.f.ctr[2]); (cell.get(k) || cell.set(k, []).get(k)).push(i); });
+  T.forEach((p, i) => {
+    const cx = Math.floor(p.f.ctr[0]), cz = Math.floor(p.f.ctr[2]);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const j of cell.get(`${cx + dx},${cz + dz}`) || []) {
+      if (j <= i) continue;
+      const q = T[j], rise = Math.abs(p.f.max[1] - q.f.max[1]);
+      if (rise < 0.1 || rise > 0.26 || Math.hypot(p.f.ctr[0] - q.f.ctr[0], p.f.ctr[2] - q.f.ctr[2]) > 0.75) continue;
+      const a = find(i), b = find(j); if (a !== b) parent[a] = b;
+    }
+  });
+  const groups = new Map();
+  T.forEach((p, i) => { const r = find(i); (groups.get(r) || groups.set(r, []).get(r)).push(p); });
+  for (const g of groups.values()) {
+    if (g.length < 4) continue;
+    const n = g.reduce((s, p) => s + p.tris.length, 0), P = new Float32Array(n * 9);
+    let o = 0;
+    for (const p of g) { for (const t of p.tris) { P.set(p.P.subarray(t * 9, t * 9 + 9), o); o += 9; } p.cls = 'joined'; }
+    const tris = Array.from({ length: n }, (_, i) => i);
+    const f = features(P, tris, { mats: [''], mat: new Uint16Array(n) });
+    all.push({ id: 'treads:' + g[0].id, unit: g[0].unit, P, tris, f, cls: 'stair', why: `${g.length} treads joined` });
+  }
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].cls === 'joined') all.splice(i, 1);
+}
+
+/* the lines the study page draws: folds of more than 20 degrees and the true outline of each piece. SketchUp's
+   triangles often meet edge to middle; such a seam has the same surface on both sides and is not drawn. */
+function edgeLines(geo) {
+  const pos = geo.attributes.position.array, idx = geo.index.array, nT = idx.length / 3;
+  const N = new Float32Array(nT * 3), V = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const C = 2, cells = new Map(), bad = new Uint8Array(nT);
+  for (let t = 0; t < nT; t++) {
+    const a = V(idx[t * 3]), b = V(idx[t * 3 + 1]), c = V(idx[t * 3 + 2]), cr = cross(sub(b, a), sub(c, a)), n = norm(cr);
+    N.set(n, t * 3);
+    // a sliver (narrower than 3 mm at its widest) has no trustworthy direction: it neither draws nor hides a line
+    const longest = Math.max(Math.hypot(...sub(b, a)), Math.hypot(...sub(c, b)), Math.hypot(...sub(a, c)));
+    if (Math.hypot(...cr) / (longest || 1) < 0.003) { bad[t] = 1; continue; }
+    const lo = [0, 1, 2].map(k => Math.floor(Math.min(a[k], b[k], c[k]) / C)), hi = [0, 1, 2].map(k => Math.floor(Math.max(a[k], b[k], c[k]) / C));
+    for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) {
+      const key = i + ',' + j + ',' + k; (cells.get(key) || cells.set(key, []).get(key)).push(t);
+    }
+  }
+  const nAt = t => [N[t * 3], N[t * 3 + 1], N[t * 3 + 2]];
+  const inside = (p, t) => {
+    const a = V(idx[t * 3]), b = V(idx[t * 3 + 1]), c = V(idx[t * 3 + 2]), n = nAt(t);
+    if (Math.abs(dot(n, sub(p, a))) > 0.01) return false;
+    const s1 = dot(cross(sub(b, a), sub(p, a)), n), s2 = dot(cross(sub(c, b), sub(p, b)), n), s3 = dot(cross(sub(a, c), sub(p, c)), n);
+    return (s1 >= -1e-7 && s2 >= -1e-7 && s3 >= -1e-7) || (s1 <= 1e-7 && s2 <= 1e-7 && s3 <= 1e-7);
+  };
+  const covered = (p, t0) => {
+    const n0 = nAt(t0), key = Math.floor(p[0] / C) + ',' + Math.floor(p[1] / C) + ',' + Math.floor(p[2] / C);
+    return (cells.get(key) || []).some(t => t !== t0 && Math.abs(dot(nAt(t), n0)) > 0.999 && inside(p, t));
+  };
+  const edges = new Map();
+  for (let t = 0; t < nT; t++) if (!bad[t]) for (let k = 0; k < 3; k++) {
+    const a = idx[t * 3 + k], b = idx[t * 3 + (k + 1) % 3], key = a < b ? a + '_' + b : b + '_' + a;
+    (edges.get(key) || edges.set(key, []).get(key)).push(t);
+  }
+  const out = [], cosT = Math.cos(THREE.MathUtils.degToRad(20));
+  for (const [key, fs] of edges) {
+    const [ia, ib] = key.split('_').map(Number), a = V(ia), b = V(ib);
+    if (fs.length === 2) { if (Math.abs(dot(nAt(fs[0]), nAt(fs[1]))) < cosT) out.push(...a, ...b); continue; }
+    if (fs.length === 1) {
+      const t = fs[0], n = nAt(t), d = norm(cross(n, sub(b, a))), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+      const tri = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]], third = V(tri.find(i => i !== ia && i !== ib) ?? tri[0]);
+      const side = Math.sign(dot(sub(third, m), d)) || 1, q = [m[0] - side * d[0] * 0.03, m[1] - side * d[1] * 0.03, m[2] - side * d[2] * 0.03];
+      if (covered(q, t)) continue;                       // a seam inside one surface
+    }
+    out.push(...a, ...b);
+  }
+  return Float32Array.from(out);
+}
+
+const inBox = (p, b) => p[0] >= b[0] && p[1] >= b[1] && p[2] >= b[2] && p[0] <= b[3] && p[1] <= b[4] && p[2] <= b[5];
+
+/* ---------------- view ---------------- */
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.localClippingEnabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-30, 60, -20); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 5000);
+const controls = new OrbitControls(camera, canvas);
+const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
+const COLORS = { floor: 0xffffff, roof: 0xbcd7ea, ramp: 0xf2a65a, stair: 0xf4dc5c, column: 0x8a9196 };
+const MATS = Object.fromEntries(Object.entries(COLORS).map(([k, c]) => [k, new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, clippingPlanes: [clipPlane], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })]));
+const selMat = new THREE.MeshLambertMaterial({ color: 0x1976d2, side: THREE.DoubleSide, clippingPlanes: [clipPlane] });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x777777, clippingPlanes: [clipPlane] });
+const dropMat = new THREE.MeshBasicMaterial({ color: 0xe05a4f, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [clipPlane] });
+const groundMat = new THREE.MeshLambertMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide });
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+
+/* ---------------- build ---------------- */
+const all = [];       // every piece: { id, unit, tris, f, cls, why }
+let pieces = [];      // kept pieces with their mesh and code
+let dropMesh = null, dropOwner = null, ground = null, bbox = null;
+
+async function build() {
+  const t0 = performance.now();
+  say('loading ' + cfg.src + ' …');
+  const root = await loadSource();
+  say('collecting …');
+  await new Promise(r => setTimeout(r, 0));
+  const { units, byName } = collect(root);
+  window.cb.units = units;
+  let nTri = 0;
+  units.forEach((u, ui) => {
+    nTri += u.mat.length;
+    const tris = Array.from({ length: u.mat.length }, (_, i) => i);
+    split(u.P, tris).forEach((ts, ci) => {
+      const id = `${ui}.${ci}`;
+      const f = features(u.P, ts, u);
+      let [cls, why] = classify(f, false);
+      if (cls === 'mixed') {
+        const { parts, cols, drop } = cutDeep(u.P, ts, u);
+        if (drop.length) all.push({ id, unit: ui, P: u.P, tris: drop, f: features(u.P, drop, u), cls: 'drop', why: 'walls of a mixed piece' });
+        parts.forEach((ks, k) => {
+          const f2 = features(u.P, ks, u), [c2, w2] = classify(f2, true);
+          all.push({ id: `${id}.${k}`, unit: ui, P: u.P, tris: ks, f: f2, cls: c2, why: w2 });
+        });
+        cols.forEach((ks, k) => all.push({ id: `${id}.c${k}`, unit: ui, P: u.P, tris: ks, f: features(u.P, ks, u), cls: 'column', why: 'from a mixed piece' }));
+        return;
+      }
+      all.push({ id, unit: ui, P: u.P, tris: ts, f, cls, why });
+    });
+  });
+  joinTreads(units);
+  joinPlates();
+  for (const p of all) {
+    if (cfg.keepBox && !inBox(p.f.ctr, cfg.keepBox) && p.cls !== 'drop') { p.cls = 'drop'; p.why = 'outside'; }
+    if (cfg.dropBoxes.some(b => inBox(p.f.ctr, b)) && p.cls !== 'drop') { p.cls = 'drop'; p.why = 'drop box'; }
+    if (cfg.as[p.id]) { p.cls = cfg.as[p.id]; p.why = 'by hand'; }
+  }
+  // the pieces drawn
+  const kept = all.filter(p => p.cls !== 'drop');
+  bbox = new THREE.Box3();
+  pieces = kept.map(p => {
+    const arr = new Float32Array(p.tris.length * 9);
+    p.tris.forEach((t, i) => { for (let k = 0; k < 9; k++) arr[i * 9 + k] = Math.round(p.P[t * 9 + k] * 1000) / 1000; });
+    let geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    geo = mergeVertices(geo);
+    // SketchUp writes a two-sided face twice, front and back: keep one, and leave out triangles with no area
+    const I = geo.index.array, keep = [], seen = new Set();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2];
+      if (a === b || b === c || a === c) continue;
+      const k = [a, b, c].sort((x, y) => x - y).join(',');
+      if (!seen.has(k)) { seen.add(k); keep.push(a, b, c); }
+    }
+    geo.setIndex(keep);
+    geo.computeVertexNormals(); geo.computeBoundingBox();
+    bbox.union(geo.boundingBox);
+    const mesh = new THREE.Mesh(geo, MATS[p.cls === 'roof' ? 'roof' : p.cls] || MATS.floor);
+    p.lines = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(edgeLines(geo), 3));
+    mesh.add(new THREE.LineSegments(p.lines, edgeMat));
+    mesh.userData.p = p;
+    scene.add(mesh);
+    return Object.assign(p, { mesh, geo });
+  });
+  // roofs: a floor with no floor, ramp or stair over its middle
+  const rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), plates = pieces.filter(p => p.cls !== 'column').map(p => p.mesh);
+  for (const p of pieces) {
+    if (p.cls !== 'floor' || cfg.as[p.id]) continue;
+    const bb = p.geo.boundingBox, pts = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]];
+    const covered = pts.some(([s, t]) => {
+      rc.set(new THREE.Vector3(bb.min.x + (bb.max.x - bb.min.x) * s, bb.max.y + 0.05, bb.min.z + (bb.max.z - bb.min.z) * t), up);
+      return rc.intersectObjects(plates, false).some(h => h.object !== p.mesh);
+    });
+    if (!covered) { p.cls = 'roof'; p.mesh.material = MATS.roof; }
+  }
+  // codes, by class, then level, then x and z
+  const PRE = { floor: 'F', roof: 'R', ramp: 'RA', stair: 'ST', column: 'C' };
+  for (const [cls, pre] of Object.entries(PRE)) {
+    const list = pieces.filter(p => p.cls === cls).sort((p, q) =>
+      Math.round(p.geo.boundingBox.min.y * 2) - Math.round(q.geo.boundingBox.min.y * 2) || p.f.ctr[0] - q.f.ctr[0] || p.f.ctr[2] - q.f.ctr[2]);
+    const w = String(list.length).length < 2 ? 2 : String(list.length).length;
+    list.forEach((p, i) => { p.code = `${pre}-${String(i + 1).padStart(w, '0')}`; });
+  }
+  pieces.sort((p, q) => p.code.localeCompare(q.code));
+  // what was left out, in one faint mesh (clickable)
+  const dropped = all.filter(p => p.cls === 'drop'), dp = [], owner = [];
+  dropped.forEach((p, di) => { for (const t of p.tris) { for (let k = 0; k < 9; k++) dp.push(p.P[t * 9 + k]); owner.push(di); } });
+  const dg = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
+  dropMesh = new THREE.Mesh(dg, dropMat); dropMesh.visible = false; dropOwner = { list: dropped, tri: owner }; scene.add(dropMesh);
+  // the base: a plain plate under the building, its top at the site level 0
+  const m = cfg.margin, gx0 = bbox.min.x - m, gx1 = bbox.max.x + m, gz0 = bbox.min.z - m, gz1 = bbox.max.z + m;
+  const gg = new THREE.BoxGeometry(gx1 - gx0, 0.4, gz1 - gz0).translate((gx0 + gx1) / 2, -0.2, (gz0 + gz1) / 2);
+  ground = new THREE.Mesh(gg, groundMat); scene.add(ground);
+  // camera, table, stats
+  const c = bbox.getCenter(new THREE.Vector3()), s = bbox.getSize(new THREE.Vector3()), R = Math.max(s.x, s.z);
+  controls.target.copy(c); camera.position.set(c.x - R * 1.1, c.y + R * 1.1, c.z - R * 1.3); controls.update();
+  const clip = document.getElementById('clip'); clip.max = Math.ceil(bbox.max.y + 1); clip.value = clip.max; clip.dispatchEvent(new Event('input'));
+  table();
+  const count = k => pieces.filter(p => p.cls === k).length;
+  say(`${cfg.name}: ${nTri} triangles in ${units.length} groups (${byName} meshes left out by name) → ${all.length} pieces; kept ` +
+    `${count('floor')} floors, ${count('roof')} roofs, ${count('ramp')} ramps, ${count('stair')} stairs, ${count('column')} columns; ` +
+    `size ${s.x.toFixed(1)} × ${s.z.toFixed(1)} m, ${bbox.min.y.toFixed(2)} to ${bbox.max.y.toFixed(2)} m high · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  window.cb.ready = true;
+}
+
+function table() {
+  const rows = document.getElementById('rows');
+  rows.innerHTML = '';
+  for (const p of pieces) {
+    const tr = document.createElement('tr'), bb = p.geo.boundingBox;
+    tr.innerHTML = `<td>${p.code}</td><td>${p.cls}</td><td>${bb.min.y.toFixed(2)}–${bb.max.y.toFixed(2)}</td><td>${p.f.A.toFixed(1)}×${p.f.B.toFixed(1)}×${p.f.dy.toFixed(1)}</td><td>${p.id}</td>`;
+    tr.addEventListener('click', () => select(p));
+    p.row = tr; rows.appendChild(tr);
+  }
+}
+let selected = null;
+function describe(p) {
+  const f = p.f, bb = f.min.map((x, k) => `${x.toFixed(2)}…${f.max[k].toFixed(2)}`);
+  return `${p.code || '(left out)'}  ${p.cls}${p.why ? ' · ' + p.why : ''}\nid ${p.id}   group: ${window.cb.units[p.unit].path}\n` +
+    `x ${bb[0]}\ny ${bb[1]}\nz ${bb[2]}\nplan ${f.A.toFixed(2)} × ${f.B.toFixed(2)}, height ${f.dy.toFixed(2)}\n` +
+    `area ${f.area.toFixed(1)} m²: level ${(f.aH / f.area * 100).toFixed(0)}%, slope ${(f.aS / f.area * 100).toFixed(0)}%, upright ${(f.aV / f.area * 100).toFixed(0)}%\n` +
+    `level heights ${f.levels}, steps ${f.steps}, triangles ${p.tris.length}`;
+}
+function select(p) {
+  if (selected && selected.mesh) selected.mesh.material = MATS[selected.cls] || MATS.floor;
+  if (selected && selected.row) selected.row.classList.remove('sel');
+  selected = p;
+  document.getElementById('info').textContent = p ? describe(p) : 'Click a piece.';
+  if (!p) return;
+  if (p.mesh) p.mesh.material = selMat;
+  if (p.row) { p.row.classList.add('sel'); p.row.scrollIntoView({ block: 'nearest' }); }
+}
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let down = null;
+canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  const r = canvas.getBoundingClientRect();
+  mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const targets = pieces.map(p => p.mesh).concat(dropMesh && dropMesh.visible ? [dropMesh] : []);
+  const hit = ray.intersectObjects(targets, false).find(h => h.point.y <= clipPlane.constant + 1e-6);
+  if (!hit) return select(null);
+  if (hit.object === dropMesh) select(dropOwner.list[dropOwner.tri[hit.faceIndex]]);
+  else select(hit.object.userData.p);
+});
+
+/* toggles */
+const tDrop = document.getElementById('tDrop'), tCodes = document.getElementById('tCodes'), labs = document.getElementById('labs');
+tDrop.addEventListener('click', () => { dropMesh.visible = !dropMesh.visible; tDrop.classList.toggle('on', dropMesh.visible); });
+let codesOn = false;
+tCodes.addEventListener('click', () => {
+  codesOn = !codesOn; tCodes.classList.toggle('on', codesOn); labs.innerHTML = '';
+  if (codesOn) for (const p of pieces) { const d = document.createElement('div'); d.className = 'lab'; d.textContent = p.code; labs.appendChild(d); p.lab = d; }
+});
+document.getElementById('clip').addEventListener('input', e => { clipPlane.constant = +e.target.value; document.getElementById('clipV').textContent = (+e.target.value).toFixed(1) + ' m'; });
+function view(kind) {
+  const c = bbox.getCenter(new THREE.Vector3()), s = bbox.getSize(new THREE.Vector3()), R = Math.max(s.x, s.z);
+  controls.target.copy(c);
+  if (kind === 'top') camera.position.set(c.x, c.y + R * 2.2, c.z + 0.001);
+  else camera.position.set(c.x - R * 1.1, c.y + R * 1.1, c.z - R * 1.3);
+  controls.update();
+}
+document.getElementById('vIso').addEventListener('click', () => view('iso'));
+document.getElementById('vTop').addEventListener('click', () => view('top'));
+
+/* export: one mesh per piece, positions only, named "group|code"; the base as "ground|B-1" */
+const GROUP = { floor: 'floors', ramp: 'floors', stair: 'floors', roof: 'roof', column: 'columns' };
+function exportGLB() {
+  return new Promise((res, rej) => {
+    const out = new THREE.Scene(), plain = new THREE.MeshBasicMaterial();
+    const add = (geo, name) => {
+      const g = new THREE.BufferGeometry().setAttribute('position', geo.attributes.position.clone());
+      if (geo.index) g.setIndex(geo.index.clone());
+      const m = new THREE.Mesh(g, plain); m.name = name; out.add(m);
+    };
+    pieces.forEach(p => {
+      add(p.geo, `${GROUP[p.cls]}|${p.code}`);
+      if (p.lines.attributes.position.count) { const l = new THREE.LineSegments(p.lines.clone(), new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l); }
+    });
+    add(ground.geometry, 'ground|B-1');
+    new GLTFExporter().parse(out, buf => {
+      if (params.get('post')) fetch('/save/' + cfg.out, { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t + ' → works/corbusier/' + cfg.out); res(t); }, rej);
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'model/gltf-binary' })); a.download = cfg.out; a.click(); res(buf.byteLength); }
+    }, rej, { binary: true });
+  });
+}
+document.getElementById('export').addEventListener('click', () => exportGLB());
+
+/* Plans: the model cut at a few heights, seen from above side by side (cuts from ?cuts=1.2,4,7 or the floor levels) */
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+let plans = null;
+function planCuts() {
+  if (params.get('cuts')) return params.get('cuts').split(',').map(Number);
+  const tops = [...new Set(pieces.filter(p => p.cls === 'floor' && p.f.A * p.f.B > 20).map(p => Math.round(p.geo.boundingBox.max.y * 2) / 2))].sort((a, b) => a - b);
+  const cuts = [];
+  for (const t of tops) if (!cuts.length || t + 1.2 - cuts[cuts.length - 1] > 1.5) cuts.push(t + 1.2);
+  return cuts.slice(0, 6);
+}
+/* Flat: the pieces as the study page draws them, white without light, columns grey */
+const flatMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: [clipPlane], polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const flatCol = new THREE.MeshBasicMaterial({ color: 0xc4c8ca, clippingPlanes: [clipPlane] });
+let flat = false;
+const tFlat = document.createElement('button'); tFlat.type = 'button'; tFlat.textContent = 'Flat';
+document.getElementById('vTop').after(tFlat);
+function setFlat(on) {
+  flat = on; tFlat.classList.toggle('on', on);
+  for (const p of pieces) p.mesh.material = on ? (p.cls === 'column' ? flatCol : flatMat) : MATS[p.cls] || MATS.floor;
+  edgeMat.color.set(on ? 0x7d8285 : 0x777777);
+}
+tFlat.addEventListener('click', () => setFlat(!flat));
+const tPlans = document.createElement('button'); tPlans.type = 'button'; tPlans.textContent = 'Plans';
+document.getElementById('vTop').after(tPlans);
+tPlans.addEventListener('click', () => {
+  plans = plans ? null : planCuts(); tPlans.classList.toggle('on', !!plans); labs.querySelectorAll('.plan').forEach(d => d.remove());
+  if (plans) plans.forEach((h, i) => { const d = document.createElement('div'); d.className = 'lab plan'; d.textContent = `cut at ${h.toFixed(1)} m`; d.dataset.i = i; labs.appendChild(d); });
+});
+function drawPlans() {
+  const W = canvas.clientWidth, H = canvas.clientHeight, n = plans.length, cols = Math.ceil(Math.sqrt(n * W / H)), rows = Math.ceil(n / cols);
+  const w = W / cols, h = H / rows, c = bbox.getCenter(new THREE.Vector3()), s = bbox.getSize(new THREE.Vector3());
+  const half = Math.max(s.x / 2 * h / w, s.z / 2) * 1.08;
+  ortho.left = -half * w / h; ortho.right = half * w / h; ortho.top = half; ortho.bottom = -half; ortho.updateProjectionMatrix();
+  ortho.position.set(c.x, bbox.max.y + 50, c.z); ortho.up.set(0, 0, -1); ortho.lookAt(c.x, 0, c.z);
+  window.cb.planMap = { cols, w, h, half, cx: c.x, cz: c.z, n };   // shot pixel (px, py) in panel i -> x = cx + (px - x0 - w/2) / (h/2) * half, z = cz + (py - y0 - h/2) / (h/2) * half
+  grid.position.y = bbox.max.y + 1; grid.visible = true;
+  renderer.setScissorTest(true);
+  plans.forEach((cut, i) => {
+    const x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h;
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+    clipPlane.constant = cut; renderer.render(scene, ortho);
+    const d = labs.querySelector(`.plan[data-i="${i}"]`); if (d) d.style.transform = `translate(${x + 6}px, ${H - y - h + 6}px)`;
+  });
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  grid.visible = false;
+}
+/* a 1 m grid over the plans, every 5 m darker, the axes through 0 in red (x) and blue (z) */
+const grid = new THREE.Group(); grid.visible = false; scene.add(grid);
+{
+  const fine = [], bold = [], R = 120;
+  for (let k = -R; k <= R; k++) { (k % 5 ? fine : bold).push(k, 0, -R, k, 0, R, -R, 0, k, R, 0, k); }
+  const seg = (arr, color, op) => new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)),
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity: op, depthTest: false }));
+  grid.add(seg(fine, 0x3070c0, 0.12), seg(bold, 0x3070c0, 0.35), seg([-R, 0, 0, R, 0, 0], 0xd02020, 0.9), seg([0, 0, -R, 0, 0, R], 0x2040d0, 0.9));
+  grid.children.forEach(c => { c.renderOrder = 10; });
+}
+
+/* a large picture of the current view (or the plans), saved by the build server for checking */
+async function shot(name, w = 1800, h = 1300) {
+  const el = canvas.parentElement, keep = [el.style.width, el.style.height];
+  el.style.position = 'fixed'; el.style.left = '0'; el.style.top = '0'; el.style.width = w + 'px'; el.style.height = h + 'px'; el.style.zIndex = 9;
+  renderer.setPixelRatio(1); resize();
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+  el.style.position = ''; el.style.width = keep[0]; el.style.height = keep[1]; el.style.zIndex = '';
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); resize();
+  return fetch('/shot/' + name + '.png', { method: 'POST', body: blob }).then(r => r.text());
+}
+
+const v = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (plans) { const keep = clipPlane.constant; drawPlans(); clipPlane.constant = keep; return; }
+  renderer.render(scene, camera);
+  if (codesOn) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    for (const p of pieces) {
+      p.geo.boundingBox.getCenter(v); v.y = p.geo.boundingBox.max.y;
+      const hide = v.y > clipPlane.constant + 0.01;
+      v.project(camera);
+      const off = hide || v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
+      p.lab.style.display = off ? 'none' : '';
+      if (!off) p.lab.style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
+    }
+  }
+});
+resize();
+window.cb = { cfg, all, get pieces() { return pieces; }, select, exportGLB, view, shot, setFlat, setPlans: c => { plans = c; }, scene, camera, controls, clipPlane,
+  find: code => pieces.find(p => p.code === code), byId: id => all.find(p => p.id === id) };
+build().catch(e => { console.error(e); say('failed: ' + e.message); });
+</script>
+</body>
+</html>

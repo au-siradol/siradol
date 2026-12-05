@@ -1,0 +1,408 @@
+/* The Le Corbusier promenade pages: one house a page, drawn the way works/kunsthal.html draws the Kunsthal.
+   No light and no shadow: flat white slabs with thin grey edge lines on a light grey base, the promenade over them in
+   red; whole, or exploded into its levels.
+   Geometry: works/corbusier/build-model.html -> Export -> works/corbusier/<house>.glb, one mesh a piece named
+   "floors|F-01" (floors, ramps, stairs), "roof|R-01", "columns|C-01", "ground|B-1", with the piece's edge lines as
+   "edges|F-01".
+
+   The page passes:
+     glb        the model
+     breaks     heights where no floor lies; exploded, the levels between them lift apart
+     gap        how far each level lifts over the one below (m)
+     top        everything above this height is cut away
+     overview   { pos, tgt, fov } for the whole model; overviewEx the same for the exploded one
+     look       how far ahead a station looks along the line (m), 6 if not given
+     route      the promenade in order: [x, y, z] a turn, [x, y, z, 'name'] a station. y is the floor there: the line
+                lies on the highest top it finds from 0.4 m over that height to 0.7 m under it (a beam or a parapet higher up
+                is passed under), so a ramp needs only its two ends. The string
+                'gap' before a point says the model has no stair or ramp on the way to it: that leg is drawn dashed
+                and straight. */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export function promenade(C) {
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.localClippingEnabled = true;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xffffff);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI * 0.495;
+
+  const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), C.top);
+  const clip = [cut];
+  const MAT = {
+    solid: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: clip,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    // pushed further back than the slabs: paving that lies at 0, level with the base, is drawn over it, not through it
+    ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }),
+    columns: new THREE.MeshBasicMaterial({ color: 0xc4c8ca, clippingPlanes: clip }),
+    edge: new THREE.LineBasicMaterial({ color: 0x7d8285, clippingPlanes: clip }),
+    groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae })
+  };
+  const ground = new THREE.Group(); scene.add(ground);
+
+  /* ================= the levels, for the exploded view =================
+     A floor, ramp or roof goes with the level its middle height falls in, so a ramp between two floors stays whole
+     with one of them; a column goes with the floor it stands on and is cut where it runs through a slab. Exploded,
+     each level rises whole, GAP metres over the one below; nothing bends, only the promenade stretches. */
+  const BREAKS = C.breaks, GAP = C.gap, NL = BREAKS.length + 1;
+  const levelOf = y => BREAKS.filter(b => y > b).length;
+  const levels = Array.from({ length: NL }, () => { const g = new THREE.Group(); scene.add(g); return g; });
+  let ex = 0, exTo = 0;
+  const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+  const off = (L, e = ex) => L * GAP * smooth(e);
+  const pickable = [];                                               // the pieces, unmerged, to find the floor under the route
+  const pickMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  /* cut a geometry by level planes at the heights in `cuts`; returns its triangles in bins by the band they fall in */
+  function sliceBands(geo, cuts) {
+    const P = geo.attributes.position.array, bins = cuts.map(() => []).concat([[]]);
+    const lerp = (a, b, c) => { const t = (c - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, c, a[2] + (b[2] - a[2]) * t]; };
+    for (let i = 0; i < P.length; i += 9) {
+      let polys = [[[P[i], P[i + 1], P[i + 2]], [P[i + 3], P[i + 4], P[i + 5]], [P[i + 6], P[i + 7], P[i + 8]]]];
+      for (const c of cuts) {
+        const next = [];
+        for (const poly of polys) {
+          const ys = poly.map(q => q[1]);
+          if (Math.min(...ys) >= c || Math.max(...ys) <= c) { next.push(poly); continue; }
+          const lo = [], hi = [];
+          for (let j = 0; j < poly.length; j++) {
+            const a = poly[j], b = poly[(j + 1) % poly.length];
+            if (a[1] <= c) lo.push(a);
+            if (a[1] >= c) hi.push(a);
+            if ((a[1] < c && b[1] > c) || (a[1] > c && b[1] < c)) { const m = lerp(a, b, c); lo.push(m); hi.push(m); }
+          }
+          if (lo.length >= 3) next.push(lo);
+          if (hi.length >= 3) next.push(hi);
+        }
+        polys = next;
+      }
+      for (const poly of polys) {
+        const yc = poly.reduce((t, q) => t + q[1], 0) / poly.length, band = cuts.filter(c => yc > c).length;
+        for (let j = 1; j < poly.length - 1; j++) bins[band].push(...poly[0], ...poly[j], ...poly[j + 1]);
+      }
+    }
+    return bins.map(a => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(a, 3)));
+  }
+
+  const api = { scene, camera, controls, levels, pickable, off, getEx: () => ex, ready: false };
+  window.lc = api;
+
+  new GLTFLoader().load(C.glb, gltf => {
+    gltf.scene.updateMatrixWorld(true);
+    const bins = {}, lineBins = {};                                  // level|kind -> geometries, merged below
+    const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
+    const cols = [], edges = [], levelOfCode = {};
+    gltf.scene.traverse(o => {
+      const [k, code] = o.name.split('|');
+      if (o.isLineSegments) { if (k === 'edges') edges.push({ o, code }); return; }
+      if (!o.isMesh) return;
+      const geo = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
+      if (o.geometry.index) geo.setIndex(o.geometry.index.clone());
+      geo.applyMatrix4(o.matrixWorld);
+      if (k === 'ground') {
+        ground.add(new THREE.Mesh(geo, MAT.ground));
+        ground.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.groundEdge));
+        const m = new THREE.Mesh(geo, pickMat); m.userData.level = 0; m.name = 'ground'; pickable.push(m);
+        return;
+      }
+      geo.computeBoundingBox();
+      if (k === 'columns') { cols.push(geo.index ? geo.toNonIndexed() : geo); cols[cols.length - 1].computeBoundingBox(); return; }
+      const { min, max } = geo.boundingBox, L = levelOf((min.y + max.y) / 2);
+      levelOfCode[code] = L;
+      put(L, 'solid', geo);
+      const m = new THREE.Mesh(geo, pickMat); m.userData.level = L; m.name = o.name; pickable.push(m);
+    });
+    // each piece's own edge lines (worked out when the model was built), with its level
+    for (const { o, code } of edges) {
+      const L = levelOfCode[code];
+      if (L === undefined) continue;
+      const g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
+      if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+      g.applyMatrix4(o.matrixWorld);
+      (lineBins[L] = lineBins[L] || []).push(g.index ? g.toNonIndexed() : g);
+    }
+    /* a column goes with the floor it stands on; where it runs on through a slab it is cut at that slab's underside
+       and top, and the part above goes with that slab */
+    const slabsOnly = pickable.filter(m => m.name !== 'ground'), rc = new THREE.Raycaster();
+    cols.forEach(geo => {
+      const { min, max } = geo.boundingBox, P = geo.attributes.position;
+      const end = lo => { const c = new THREE.Vector3(); let n = 0;
+        for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (lo ? y < min.y + 0.06 : y > max.y - 0.06) { c.x += P.getX(i); c.y += y; c.z += P.getZ(i); n++; } }
+        return c.divideScalar(n); };
+      const a = end(true), b = end(false), dir = b.clone().sub(a), len = dir.length(); dir.normalize();
+      rc.set(a.clone().addScaledVector(dir, 0.02), dir); rc.far = len - 0.04;
+      const hits = {};
+      rc.intersectObjects(slabsOnly, false).forEach(h => { (hits[h.object.uuid] = hits[h.object.uuid] || { L: h.object.userData.level, y: [] }).y.push(h.point.y); });
+      const through = Object.values(hits).filter(h => h.y.length >= 2).map(h => ({ L: h.L, y0: Math.min(...h.y), y1: Math.max(...h.y) }))
+        .sort((p, q) => p.y0 - q.y0);
+      const base = levelOf(min.y + 0.05);
+      if (!through.length) { put(base, 'columns', geo); return; }
+      const cuts = [], bandL = [base];
+      through.forEach(t => { cuts.push(t.y0); bandL.push(t.L); cuts.push(t.y1); bandL.push(t.L); });
+      sliceBands(geo, cuts).forEach((g, i) => { if (g.attributes.position.count) put(bandL[i], 'columns', g); });
+    });
+    for (const [key, geos] of Object.entries(bins)) {
+      const [L, k] = key.split('|'), geo = mergeGeometries(geos);
+      levels[+L].add(new THREE.Mesh(geo, k === 'columns' ? MAT.columns : MAT.solid));
+      if (k === 'columns') levels[+L].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.edge));
+    }
+    for (const [L, geos] of Object.entries(lineBins)) levels[+L].add(new THREE.LineSegments(mergeGeometries(geos), MAT.edge));
+    buildRoute();
+    api.ready = true;
+  }, undefined, err => { console.error(C.glb + ' did not load', err); });
+
+  function setLook(l) { exTo = l === 'explode' ? 1 : 0; }
+  document.querySelectorAll('#looks button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#looks button').forEach(x => x.classList.toggle('active', x === b));
+    const was = exTo;
+    setLook(b.dataset.l);
+    if (exTo !== was) { if (current >= 0) flyTo(eyeView(stations[current], facing)); else flyTo(overview()); }   // follow the floors
+  }));
+
+  /* ================= the promenade ================= */
+  const LIFT = 0.3;                                                  // the line floats this far over the floor
+  class Polyline extends THREE.Curve {
+    constructor(pts) { super(); this.pts = pts; this.len = [0];
+      for (let i = 1; i < pts.length; i++) this.len.push(this.len[i - 1] + pts[i].distanceTo(pts[i - 1])); }
+    getPoint(t, out = new THREE.Vector3()) {
+      const L = t * this.len[this.len.length - 1]; let i = 1;
+      while (i < this.len.length - 1 && this.len[i] < L) i++;
+      const a = this.len[i - 1], b = this.len[i];
+      return out.lerpVectors(this.pts[i - 1], this.pts[i], b > a ? (L - a) / (b - a) : 0);
+    }
+    getPointAt(u, out) { return this.getPoint(u, out); }             // getPoint already goes by length
+  }
+  const RED = 0xe02a1f;
+  const routeG = new THREE.Group(); scene.add(routeG);
+  const tubeMat = new THREE.MeshBasicMaterial({ color: RED });
+  // the same line, faint, through whatever hides it, so the whole route reads in the solid model too
+  const ghostMat = new THREE.MeshBasicMaterial({ color: RED, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
+  const stations = [];
+  let line = null, caps = [], dots = [];
+  const STEP = 0.25;                                                 // the line is laid on the floor every 25 cm
+
+  function buildRoute() {
+    // the points as given; a leg the model has no stair or ramp for is marked on the point it leads to
+    const pts = [], names = [], gapTo = [];
+    let gapNext = false;
+    for (const e of C.route) {
+      if (e === 'gap') { gapNext = true; continue; }
+      pts.push(new THREE.Vector3(e[0], e[1], e[2])); names.push(e[3] || null); gapTo.push(gapNext); gapNext = false;
+    }
+    /* every turn rounded (a quadratic curve starting and ending up to 1.5 m from the corner, never more than 45% of
+       either leg; a station on a corner moves to its middle) */
+    const rounded = [pts[0]], at = [0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+      const u = a.clone().sub(b), w = c.clone().sub(b), d1 = u.length(), d2 = w.length();
+      const r = Math.min(1.5, 0.45 * d1, 0.45 * d2);
+      if (r < 1e-3 || u.clone().normalize().dot(w.clone().normalize()) < -0.9995 || gapTo[i] || gapTo[i + 1]) { at.push(rounded.length); rounded.push(b); continue; }
+      const p1 = b.clone().addScaledVector(u.normalize(), r), p2 = b.clone().addScaledVector(w.normalize(), r);
+      for (let k = 0; k <= 8; k++) {
+        const t = k / 8, q = p1.clone().multiplyScalar((1 - t) ** 2).addScaledVector(b, 2 * t * (1 - t)).addScaledVector(p2, t * t);
+        if (k === 4) at.push(rounded.length);
+        rounded.push(q);
+      }
+    }
+    at.push(rounded.length); rounded.push(pts[pts.length - 1]);
+    const plan = new Polyline(rounded), total = plan.len[plan.len.length - 1];
+    // samples every STEP along it, laid on the floor found near the given height; a missing leg is straight
+    const n = Math.ceil(total / STEP), sam = [], inGap = new Uint8Array(n + 1);
+    const gapRanges = [];
+    for (let i = 1; i < pts.length; i++) if (gapTo[i]) gapRanges.push([plan.len[at[i - 1]], plan.len[at[i]]]);
+    const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
+    rc.far = 1.1;
+    for (let j = 0; j <= n; j++) {
+      const s = j / n * total, q = plan.getPoint(j / n);
+      if (gapRanges.some(([a, b]) => s > a + 1e-6 && s < b - 1e-6)) inGap[j] = 1;
+      else { rc.set(o.set(q.x, q.y + 0.4, q.z), down); const h = rc.intersectObjects(pickable, false)[0]; if (h) q.y = h.point.y; }
+      sam.push(q);
+    }
+    // across a missing leg, straight from the floor at one end to the floor at the other
+    for (let j = 0; j <= n; j++) {
+      if (!inGap[j] || inGap[j - 1]) continue;
+      let k = j; while (k <= n && inGap[k]) k++;
+      const a = sam[j - 1], b = sam[Math.min(k, n)];
+      for (let m = j; m < k; m++) sam[m].y = a.y + (b.y - a.y) * (m - j + 1) / (k - j + 1);
+    }
+    // eased over half a metre each way, so a stair reads as a slope and a threshold as nothing
+    const ys = sam.map(q => q.y);
+    for (let j = 0; j <= n; j++) {
+      if (inGap[j]) continue;
+      let t = 0, c = 0;
+      for (let m = Math.max(0, j - 2); m <= Math.min(n, j + 2); m++) if (!inGap[m]) { t += ys[m]; c++; }
+      sam[j].y = t / c;
+    }
+    const lifted = sam.map(q => q.clone().setY(q.y + LIFT));
+    const curve = new Polyline(lifted), len = curve.len[curve.len.length - 1];
+    const geo = new THREE.TubeGeometry(curve, Math.ceil(len / 0.15), 0.07, 8, false);
+    // a missing leg dashed: 30 cm drawn, 30 cm left out
+    const segs = geo.parameters.tubularSegments, rad = geo.parameters.radialSegments;
+    if (inGap.some(v => v)) {
+      const I = geo.index.array, keep = [];
+      for (let t = 0; t < I.length; t += 6) {
+        const seg = Math.floor(t / 6 / rad), j = Math.round((seg + 0.5) / segs * n);
+        if (inGap[j] && seg % 4 >= 2) continue;
+        for (let k = 0; k < 6; k++) keep.push(I[t + k]);
+      }
+      geo.setIndex(keep);
+    }
+    for (const mat of [tubeMat, ghostMat]) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; if (mat === ghostMat) m.renderOrder = 5; routeG.add(m); }
+    const attr = geo.attributes.position;
+    line = { curve, total: len, attr, y0: Float32Array.from({ length: attr.count }, (_, i) => attr.getY(i)), segs, ring: rad + 1,
+      ringL: new Uint8Array(segs + 1), sam, inGap };
+    names.forEach((name, i) => {
+      if (!name) return;
+      const j = Math.round(plan.len[at[i]] / total * n), here = curve.len[j];
+      stations.push({ name, j, here, p: sam[j].clone(), L: 0 });
+    });
+    caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
+    makeDots();
+    routeLevels();
+    api.line = line; api.stations = stations; api.SEQ = SEQ;
+  }
+  const capGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.04, 24);
+  const capMat = new THREE.MeshBasicMaterial({ color: RED });
+  const ringAt = t => line.ringL[Math.round(Math.min(1, Math.max(0, t)) * line.segs)];
+  /* the route rises with the floor under it: each ring of the tube (every 0.15 m) takes the level of the piece it lies
+     on, found by a ray straight down; across a gap it keeps the level it had, and stretches where the level changes */
+  function routeLevels() {
+    const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), q = new THREE.Vector3();
+    rc.far = 1.2;
+    const under = p => { rc.set(q.copy(p).setY(p.y + 0.05), down); const h = rc.intersectObjects(pickable, false)[0]; return h ? h.object.userData.level : -1; };
+    let last = 0;
+    for (let i = 0; i <= line.segs; i++) { const L = under(line.curve.getPoint(i / line.segs)); if (L >= 0) last = L; line.ringL[i] = last; }
+    stations.forEach(s => { s.L = ringAt(s.here / line.total); });
+    applyExplode();
+  }
+  function applyExplode() {
+    if (line) {
+      for (let i = 0; i <= line.segs; i++) {
+        const d = off(line.ringL[i]);
+        for (let v = i * line.ring; v < (i + 1) * line.ring; v++) line.attr.setY(v, line.y0[v] + d);
+      }
+      line.attr.needsUpdate = true;
+      stations.forEach((s, n) => { caps[n].position.y = s.p.y + 0.03 + off(s.L); });
+    }
+    levels.forEach((g, L) => { g.position.y = off(L); });
+    cut.constant = C.top + off(NL - 1);
+  }
+
+  /* ================= cameras ================= */
+  const V = a => new THREE.Vector3(...a);
+  const OVERVIEW = { pos: V(C.overview.pos), tgt: V(C.overview.tgt), fov: C.overview.fov || 30 };
+  const OVERVIEW_EX = { pos: V(C.overviewEx.pos), tgt: V(C.overviewEx.tgt), fov: C.overviewEx.fov || 30 };
+  // on a narrow screen (a phone held upright) the overview backs off along its own line until the model fits across
+  const fitted = o => { const k = Math.min(2.2, Math.max(1, 1.3 / camera.aspect));
+    return { pos: o.tgt.clone().add(o.pos.clone().sub(o.tgt).multiplyScalar(k)), tgt: o.tgt.clone(), fov: o.fov }; };
+  const overview = () => fitted(exTo ? OVERVIEW_EX : OVERVIEW);
+  const EYE = 1.6, LOOK = C.look || 6;
+  let camAnim = null, current = -1, facing = 1;
+  function flyTo(to) {
+    camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov }, to, t0: performance.now() };
+  }
+  // standing at a station: eyes 1.6 m over the floor, looking along the line, onwards (d = 1) or back (d = -1)
+  // (lifted with its level, so it also stands on the floors of the exploded view)
+  function eyeView(s, d = 1) {
+    const pos = s.p.clone().setY(s.p.y + off(s.L, exTo) + EYE);
+    const look = dd => { const t = Math.min(1, Math.max(0, (s.here + dd * LOOK) / line.total)), q = line.curve.getPoint(t);
+      q.y += off(ringAt(t), exTo) - LIFT + EYE; return { q, gone: Math.abs(t * line.total - s.here) < 1 }; };
+    let { q, gone } = look(d), dir;
+    if (!gone) dir = q.sub(pos);
+    else { const back = look(-d).q; dir = pos.clone().sub(back); }  // at the end of the line: keep facing the way it came
+    dir.y *= 0.5;                                                    // on a ramp, look up or down it, but not steeply
+    dir.normalize();
+    return { pos, tgt: pos.clone().addScaledVector(dir, 2.5), fov: 62 };
+  }
+  const box = document.getElementById('stations'), overBtn = document.getElementById('overview'), nameEl = document.getElementById('stnName');
+  /* ‹ ›: out along the route 1 → N, then back N-1 → 1 facing the other way, and round again; before 1, the overview */
+  const SEQ = [];
+  function makeDots() {
+    dots = stations.map((s, n) => {
+      const b = document.createElement('div');                       // not a <button>: the site's button rules would square it off
+      b.className = 'stn'; b.tabIndex = 0; b.setAttribute('role', 'button'); b.textContent = n + 1; b.title = `${n + 1}. ${s.name}`;
+      b.addEventListener('click', () => (current === n ? goOverview() : goStation(n, 1)));
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } });
+      box.appendChild(b);
+      return b;
+    });
+    for (let n = 0; n < stations.length; n++) SEQ.push([n, 1]);
+    for (let n = stations.length - 2; n >= 0; n--) SEQ.push([n, -1]);
+    updateSteps();
+  }
+  let step = -1;                                                     // place in SEQ; -1 the overview
+  function goStation(n, d = 1, k) {
+    current = n; facing = d;
+    step = k !== undefined ? k : (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d));
+    flyTo(eyeView(stations[n], d)); updateSteps();
+    dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
+    overBtn.hidden = false; nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+  }
+  function goOverview() {
+    current = -1; facing = 1; step = -1; flyTo(overview()); updateSteps();
+    dots.forEach(d => d.classList.remove('on'));
+    overBtn.hidden = true; nameEl.hidden = true;
+  }
+  const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
+  overBtn.addEventListener('click', goOverview);
+  const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
+  function updateSteps() {
+    const on = routeG.visible && stations.length > 0;
+    prevBtn.disabled = !on || current < 0; nextBtn.disabled = !on;
+  }
+  prevBtn.addEventListener('click', () => (step <= 0 ? goOverview() : goStep(step - 1)));
+  nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : goStep((step + 1) % SEQ.length)));
+  routeBtn.addEventListener('click', () => {
+    routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
+    box.hidden = !routeG.visible; updateSteps();
+  });
+  updateSteps();
+  controls.addEventListener('start', () => { camAnim = null; });
+
+  function resize() {
+    const r = canvas.parentElement.getBoundingClientRect();
+    const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(canvas.parentElement);
+  resize();
+  { const o = overview(); camera.position.copy(o.pos); controls.target.copy(o.tgt); camera.fov = o.fov; camera.updateProjectionMatrix(); controls.update(); }
+
+  const v = new THREE.Vector3();
+  function placeDots() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    stations.forEach((s, n) => {
+      v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
+      const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current;
+      dots[n].hidden = away;
+      if (!away) dots[n].style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
+    });
+  }
+
+  renderer.setAnimationLoop(now => {
+    if (camAnim) {
+      const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
+      controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
+      camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e; camera.updateProjectionMatrix();
+      if (k >= 1) camAnim = null;
+    }
+    if (ex !== exTo) {                                               // ease the floors apart or together over about a second
+      ex = exTo > ex ? Math.min(exTo, ex + 0.035) : Math.max(exTo, ex - 0.035);
+      applyExplode();
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    placeDots();
+  });
+  Object.assign(api, { LIFT, goStation, goOverview, setLook, getStep: () => step, routeG });
+}

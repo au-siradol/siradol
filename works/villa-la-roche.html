@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Villa La Roche: the Promenade</title>
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261205">
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-corbusier">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">15</span>
+    <span class="titleline"><b>The Promenade</b><span class="sep">&mdash;</span><span class="sub">Le Corbusier and Pierre Jeanneret, Villa La Roche, Paris 1923&ndash;1925 &middot; the hall, the bridge, the gallery</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the Villa La Roche floors with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <button type="button" id="overview" hidden>&larr; Overview</button>
+  <div id="stnName" hidden></div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="explode">Exploded</button>
+    </div>
+  </div>
+  <p class="note">Geometry from a SketchUp model by another author, used as found and not checked against the drawings; only its floors, ramps, stairs and columns are drawn. The route is a reading of the house. <span class="gapnote"><i class="dash-key"></i>dashed: the model has no stair or ramp there.</span></p>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import { promenade } from './corbusier/viewer.js?v=20261205';
+
+/* Villa La Roche, in the model's own metres: the house block runs along x (-5 to 12) between z -1 and 7; the
+   gallery wing, on pilotis, stands out from it towards -z (x 6 to 12, z -10 to -1) with its curved wall on the
+   forecourt side (x 6 to 7.5). The hall is the void at x 3 to 7.5, z 0 to 6.5, three storeys high, crossed at the
+   first floor (2.95) by the bridge at z 1.6 to 2.8. The model has the floors but no stair and no ramp: the stair
+   up from the hall and the ramp up the curved wall to the library (here the floor at 5.3 over the hall's east side)
+   are drawn dashed, where a reading of the house puts them. */
+promenade({
+  glb: 'corbusier/villa-la-roche.glb',
+  breaks: [1.5, 4.3, 7.0, 10.5], gap: 4, top: 12.5,
+  overview: { pos: [-21, 24, -29], tgt: [4.6, 3, -0.5], fov: 30 },
+  overviewEx: { pos: [-25, 32, -33], tgt: [3.3, 8, -1.2], fov: 30 },
+  route: [
+    [1.5, 0, -7.5, 'The forecourt, the curved wall of the gallery'],
+    [4.8, 0, -2.6],
+    [4.8, 0, 1.0],
+    [5.2, 0, 4.4, 'The hall, three storeys high'],
+    [3.8, 0, 5.8],
+    'gap',
+    [1.4, 2.95, 3.4],
+    [1.4, 2.95, 2.2],
+    [5.0, 2.95, 2.2, 'The bridge across the hall'],
+    [9.2, 2.95, 2.2],
+    [9.2, 2.95, -2.0],
+    [9.6, 2.95, -6.0, 'The gallery'],
+    [9.4, 2.95, -9.0],
+    [8.3, 2.95, -9.0],
+    'gap', [7.3, 3.7, -7.0],
+    'gap', [7.0, 4.3, -5.3],
+    'gap', [7.3, 4.9, -3.4],
+    'gap', [8.2, 5.33, -0.5],
+    [9.6, 5.33, 1.2, 'The library, over the hall']
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carpenter Center: the Promenade</title>
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261205">
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-corbusier">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">18</span>
+    <span class="titleline"><b>The Promenade</b><span class="sep">&mdash;</span><span class="sub">Le Corbusier, Carpenter Center for the Visual Arts, Cambridge, Massachusetts 1961&ndash;1963 &middot; the ramp through the building</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the Carpenter Center floors and ramp with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <button type="button" id="overview" hidden>&larr; Overview</button>
+  <div id="stnName" hidden></div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="explode">Exploded</button>
+    </div>
+  </div>
+  <p class="note">Geometry from a SketchUp model by another author, used as found and not checked against the drawings; only its floors, ramps, stairs and columns are drawn. The route is a reading of the building.</p>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import { promenade } from './corbusier/viewer.js?v=20261205';
+
+/* Carpenter Center, in the model's own metres: the ramp (build-model.html: RA-01, one piece) is an S, 89 m end to
+   end. It leaves the street at z -41, curls up to run along x 0 (z -30 to 30), crosses the building at about 5.8
+   between its floors at 4.0 and 7.6, and curls down again to the other street at z 44. The model's basement is left
+   out; the ground plate stands for the streets on both sides. */
+promenade({
+  glb: 'corbusier/carpenter-center.glb',
+  breaks: [3.2, 6.5, 10.5, 14.5, 18.5], gap: 4, top: 21,
+  overview: { pos: [-114, 88, -14], tgt: [2, 1, -1], fov: 30 },
+  overviewEx: { pos: [-120, 104, -15], tgt: [2, 9, -1], fov: 30 },
+  look: 8,
+  route: [
+    [-18.5, 0, -42.0, 'The street, at the foot of the ramp'],
+    [-15.5, 0, -40.8],
+    [-13.0, 0.4, -38.6],
+    [-9.5, 1.2, -36.8],
+    [-6.0, 2.0, -35.2, 'Up the ramp, round its curve'],
+    [-2.5, 3.0, -33.4],
+    [0.0, 3.7, -31.4],
+    [0.9, 4.1, -29.0],
+    [0.8, 4.6, -24.0],
+    [0.4, 5.0, -20.0, 'Into the building'],
+    [-0.2, 5.9, -12.0],
+    [-0.2, 5.75, 0, 'Through the building, between its floors'],
+    [-0.2, 5.2, 12.0],
+    [-0.1, 4.6, 24.0],
+    [0.5, 4.2, 30.0, 'Out, and down the other way'],
+    [2.0, 3.7, 33.5],
+    [5.0, 3.0, 36.5],
+    [9.0, 2.1, 38.8],
+    [13.0, 1.2, 40.8],
+    [16.5, 0.4, 43.0],
+    [19.5, 0, 44.6],
+    [22.5, 0, 45.4, 'The other street']
+  ]
+});
+</script>
+</body>
+</html>

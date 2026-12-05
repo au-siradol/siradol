@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Villa Shodhan: the Promenade</title>
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261205">
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-corbusier">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">17</span>
+    <span class="titleline"><b>The Promenade</b><span class="sep">&mdash;</span><span class="sub">Le Corbusier, Villa Shodhan, Ahmedabad 1951&ndash;1956 &middot; a ramp under the parasol</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the Villa Shodhan floors and ramp with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <button type="button" id="overview" hidden>&larr; Overview</button>
+  <div id="stnName" hidden></div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="explode">Exploded</button>
+    </div>
+  </div>
+  <p class="note">Geometry from a SketchUp model by another author, used as found and not checked against the drawings; only its floors, ramps, stairs and columns are drawn. The route is a reading of the house. <span class="gapnote"><i class="dash-key"></i>dashed: the model has no stair or ramp there.</span></p>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import { promenade } from './corbusier/viewer.js?v=20261205';
+
+/* Villa Shodhan, in the model's own metres: the house is the box under the parasol roof (x -9.3 to 9.2, z -10
+   to 10); the forecourt and its porch lie to -x. The ramp (build-model.html: RA-02, RA-04, RA-08, RA-09) climbs in
+   four flights of 11.5 m along x, two side by side: up towards +x on the lane at z -3.3, round a landing at x 12.4
+   that stands out of the box, back on the lane at z -2.05; the first floor at 3.0, the second at 5.7. Above that the
+   model has only bits of the stair (x -9 to -4): the way up to the roof terrace under the parasol (11.2, under a grid of beams at 11.7) is drawn dashed. */
+promenade({
+  glb: 'corbusier/villa-shodhan.glb',
+  breaks: [1.8, 4.7, 7.2, 10.5, 13.5], gap: 4, top: 15.5,
+  overview: { pos: [33, 32, -30], tgt: [-1.5, 4, -1], fov: 30 },
+  overviewEx: { pos: [40, 46, -36], tgt: [-1.5, 12, -1], fov: 30 },
+  route: [
+    [-13.0, 0, -12.5, 'The forecourt'],
+    [-11.0, 0, -4.8],
+    [-6.0, 0, -4.8, 'Ground floor, in the shade of the house'],
+    [-1.2, 0, -4.8],
+    [-0.4, 0, -3.3],
+    [0.3, 0.02, -3.3],
+    [6.0, 0.75, -3.3, 'The ramp, first flight'],
+    [11.2, 1.46, -3.3],
+    [12.4, 1.51, -3.3],
+    [12.4, 1.51, -2.05],
+    [11.2, 1.54, -2.05],
+    [0.3, 2.99, -2.05],
+    [-0.9, 3.0, -2.05, 'First floor, the turn of the ramp'],
+    [-0.9, 3.0, -3.3],
+    [0.3, 2.86, -3.3],
+    [11.4, 4.25, -3.3],
+    [12.4, 4.41, -3.3, 'Landing, out of the box'],
+    [12.4, 4.41, -2.05],
+    [11.4, 4.25, -2.05],
+    [0.3, 5.74, -2.05],
+    [-1.0, 5.7, -2.05],
+    [-3.0, 5.7, 1.5, 'Second floor'],
+    [-6.0, 5.7, -0.8],
+    'gap',
+    [-6.0, 11.2, -3.2],
+    [-5.5, 11.2, -6.5, 'The roof, under the parasol']
+  ]
+});
+</script>
+</body>
+</html>

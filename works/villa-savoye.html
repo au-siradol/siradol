@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Villa Savoye: the Promenade</title>
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261205">
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-corbusier">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">16</span>
+    <span class="titleline"><b>The Promenade</b><span class="sep">&mdash;</span><span class="sub">Le Corbusier and Pierre Jeanneret, Villa Savoye, Poissy 1928&ndash;1931 &middot; from the car to the roof garden</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the Villa Savoye floors and ramps with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <button type="button" id="overview" hidden>&larr; Overview</button>
+  <div id="stnName" hidden></div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="explode">Exploded</button>
+    </div>
+  </div>
+  <p class="note">Geometry from a SketchUp model by another author, used as found and not checked against the drawings; only its floors, ramps, stairs and columns are drawn. The route is a reading of the house.</p>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import { promenade } from './corbusier/viewer.js?v=20261205';
+
+/* Villa Savoye, in the model's own metres: x across the house, z along the ramp, the curved glass of the entrance
+   hall on the +z side; the ground at 0, the first floor at 3.10, the roof garden at 6.60.
+   The ramp (build-model.html: RA-02, RA-08, RA-11, RA-17) climbs in four flights of about 8.6 m, two side by side
+   each storey: up towards -z on the east lane (x 0.4 to 1.6), round a landing at z -7, back on the west lane
+   (x -0.9 to 0.3). The lower two are inside, the upper two out on the terrace garden. */
+const R = 7.3, cz = -0.3;                                  // the drive round the curved glass: a circle about the hall
+const arc = deg => [R * Math.cos(deg * Math.PI / 180), 0, cz + R * Math.sin(deg * Math.PI / 180)];
+
+promenade({
+  glb: 'corbusier/villa-savoye.glb',
+  breaks: [2.5, 5.7, 8.2], gap: 5, top: 10.5,
+  overview: { pos: [23, 25, 29], tgt: [0.3, 1.5, -0.4], fov: 30 },
+  overviewEx: { pos: [30, 39, 37], tgt: [0.3, 8, -0.4], fov: 30 },
+  route: [
+    [R, 0, -15, 'The drive, under the pilotis'],
+    [R, 0, cz],
+    arc(30),
+    [...arc(60), 'Round the curved glass'],
+    [1.0, 0, 6.9],
+    [1.0, 0, 4.4, 'Entrance hall'],
+    [1.0, 0, 2.6],
+    [1.0, 0.78, -2.2, 'The ramp, inside'],
+    [1.0, 1.55, -6.7],
+    [1.0, 1.55, -7.3],
+    [-0.3, 1.55, -7.3],
+    [-0.3, 1.56, -6.6],
+    [-0.3, 3.1, 1.95],
+    [-0.3, 3.1, 3.2],
+    [2.6, 3.1, 6.4, 'Salon'],
+    [6.2, 3.1, 4.6],
+    [6.2, 3.1, 2.4],
+    [6.2, 3.1, -4.0, 'Terrace garden'],
+    [2.6, 3.1, 2.8],
+    [1.0, 3.1, 2.8],
+    [1.0, 3.05, 1.95],
+    [1.0, 3.9, -2.2, 'The ramp, outside'],
+    [1.0, 4.7, -6.4],
+    [1.0, 4.72, -7.3],
+    [-0.3, 4.72, -7.3],
+    [-0.3, 4.75, -6.6],
+    [-0.3, 6.5, 1.95],
+    [-0.3, 6.6, 3.2],
+    [-0.3, 6.6, 6.0],
+    [3.2, 6.6, 7.0, 'Roof garden, the solarium']
+  ]
+});
+</script>
+</body>
+</html>
