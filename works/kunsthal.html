@@ -65,12 +65,12 @@ canvas#view:focus { outline: none; }
 
 <div class="canvas-container">
   <canvas id="view" tabindex="0" aria-label="3D model of the Kunsthal floors with the promenade in red; drag to orbit, scroll to zoom"></canvas>
-  <div id="stations"></div>
+  <div id="stations" hidden></div>
   <button type="button" id="overview" hidden>&larr; Overview</button>
   <div id="stnName" hidden></div>
 </div>
 
-<div class="panels">
+<div class="panels" style="visibility: hidden">
   <div class="bar">
     <div class="pro">
       <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
@@ -86,9 +86,18 @@ canvas#view:focus { outline: none; }
   </div>
 </div>
 
-<script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+<script>
+// start the model download at once, alongside three.js, instead of after it
+window.khGlb = fetch('kunsthal/kunsthal.glb').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))));
+window.khGlb.catch(() => {});
 </script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js" crossorigin>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -101,7 +110,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.localClippingEnabled = true;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xffffff);
@@ -110,21 +118,17 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
 
-/* everything of the building above +15 m is cut away: nothing stands that high, the plane only keeps the model honest */
-const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 15);
-
 const groups = { ground: new THREE.Group(), floors: true, roof: true, columns: true };   // only the ground is drawn as a group
 scene.add(groups.ground);
 
 /* materials */
-const clip = [cut];
 const MAT = {
-  solid: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: clip,
+  solid: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
   ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-  columns: new THREE.MeshBasicMaterial({ color: 0xc4c8ca, clippingPlanes: clip }),
-  edge: new THREE.LineBasicMaterial({ color: 0x7d8285, clippingPlanes: clip }),
+  columns: new THREE.MeshBasicMaterial({ color: 0xc4c8ca }),
+  edge: new THREE.LineBasicMaterial({ color: 0x7d8285 }),
   groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae })
 };
 
@@ -172,7 +176,8 @@ function sliceBands(geo, cuts) {
   }
   return bins.map(a => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(a, 3)));
 }
-new GLTFLoader().load('kunsthal/kunsthal.glb', gltf => {
+function modelFailed(err) { console.error('kunsthal.glb did not load', err); }
+window.khGlb.then(buf => new GLTFLoader().parse(buf, '', gltf => {
   gltf.scene.updateMatrixWorld(true);
   const bins = {};                                                   // level|group -> geometries, merged below
   const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
@@ -224,7 +229,10 @@ new GLTFLoader().load('kunsthal/kunsthal.glb', gltf => {
     levels[+L].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.edge));
   }
   routeLevels();
-}, undefined, err => { console.error('kunsthal.glb did not load', err); });
+  pickable.length = 0;                                               // only needed to place the route; let them go
+  routeG.visible = true; box.hidden = false;                         // the promenade and its stations come in with the floors
+  document.querySelector('.panels').style.visibility = ''; updateSteps();
+}, modelFailed)).catch(modelFailed);
 
 function setLook(l) { exTo = l === 'explode' ? 1 : 0; }
 document.querySelectorAll('#looks button').forEach(b => b.addEventListener('click', () => {
@@ -317,7 +325,7 @@ class Polyline extends THREE.Curve {
   }
 }
 const RED = 0xe02a1f;
-const routeG = new THREE.Group(); scene.add(routeG);
+const routeG = new THREE.Group(); routeG.visible = false; scene.add(routeG);   // shown once the floors are in
 const tubeMat = new THREE.MeshBasicMaterial({ color: RED });
 // the same line, faint, through whatever hides it, so the whole circuit reads in the solid model too
 const ghostMat = new THREE.MeshBasicMaterial({ color: RED, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
@@ -354,14 +362,27 @@ const capGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.04, 24);
 const capMat = new THREE.MeshBasicMaterial({ color: RED });
 const caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
 /* the route rises with the floor under it: each ring of a tube (every 0.15 m) takes the level of the piece it lies on,
-   found by a ray straight down; where the level changes the line stretches up across the gap */
+   found by a ray straight down; where the level changes the line stretches up across the gap.
+   Rays go about every metre; only where two neighbours differ is the stretch between them halved until the change is
+   found ring by ring */
 function routeLevels() {
   const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), q = new THREE.Vector3();
   rc.far = 1.2;
   const under = p => { rc.set(q.copy(p).setY(p.y + 0.05), down); const h = rc.intersectObjects(pickable, false)[0]; return h ? h.object.userData.level : -1; };
   lines.forEach(ln => {
+    const raw = new Int8Array(ln.segs + 1).fill(-2);                // -2 not looked at yet, -1 nothing under it
+    const get = i => (raw[i] !== -2 ? raw[i] : (raw[i] = under(ln.curve.getPointAt(i / ln.segs))));
+    const fill = (a, b) => {
+      if (b - a <= 1) return;
+      if (get(a) === get(b) && raw[a] >= 0) { raw.fill(raw[a], a + 1, b); return; }
+      if (raw[a] < 0 && raw[b] < 0) { for (let i = a + 1; i < b; i++) get(i); return; }   // over a gap (a step's edge): every ring
+      const m = (a + b) >> 1; get(m); fill(a, m); fill(m, b);
+    };
+    const STEP = 7;
+    for (let a = 0; a < ln.segs; a += STEP) fill(a, Math.min(a + STEP, ln.segs));
+    get(ln.segs);
     let last = 0;
-    for (let i = 0; i <= ln.segs; i++) { const L = under(ln.curve.getPointAt(i / ln.segs)); if (L >= 0) last = L; ln.ringL[i] = last; }
+    for (let i = 0; i <= ln.segs; i++) { if (raw[i] >= 0) last = raw[i]; ln.ringL[i] = last; }
   });
   stations.forEach(s => { const ln = lines[s.line]; s.L = ringAt(ln, s.here / ln.total); });
   applyExplode();
@@ -376,7 +397,6 @@ function applyExplode() {
   });
   levels.forEach((g, L) => { g.position.y = off(L); });
   stations.forEach((s, n) => { caps[n].position.y = s.p.y + 0.03 + off(s.L); });
-  cut.constant = 15 + off(4);
 }
 
 /* ================= cameras ================= */
