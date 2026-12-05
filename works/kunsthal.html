@@ -6,7 +6,7 @@
 <title>Kunsthal: the Floors</title>
 <style>
 body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; color: #111; margin: 0; padding: 0 24px 8px; height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
-body > :is(.study-bar, .canvas-container, .panels, .reference-notes) { width: 100%; flex-shrink: 0; }
+body > :is(.study-bar, .canvas-container, .panels) { width: 100%; flex-shrink: 0; }
 .study-bar { max-width: 960px; margin: 0 auto; padding: 14px 0 8px; border-bottom: 1px solid #111; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; box-sizing: border-box; }
 .study-bar a { color: #111; text-decoration: none; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
 .study-bar a:hover { color: #1976d2; }
@@ -23,34 +23,32 @@ canvas#view:active { cursor: grabbing; }
 canvas#view:focus { outline: none; }
 
 .panels { max-width: 960px; margin: 8px auto 0; font-size: 11px; }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: end; padding-top: 8px; }
-.ctl { display: flex; flex-direction: column; gap: 6px; }
-.ctl span { font-size: 11px; color: #666; }
-.ctl b { color: #111; }
-.col-r { display: flex; justify-content: flex-end; }
-.btn-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 8px; }
+.pro { display: flex; align-items: center; gap: 6px; }
+.dot-key { width: 14px; height: 2px; background: #e02a1f; display: inline-block; vertical-align: middle; margin-right: 7px; }
+.tog { height: 28px; border: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
+.tog:not(.active) { color: #999; }
+.tog:not(.active) .dot-key { background: #ccc; }
+.tog:hover { background: #f0f0f0; }
+#steps button { font-size: 14px; padding: 0 10px; }
+#steps button:disabled { color: #ccc; cursor: default; background: #fff; }
 .seg { display: inline-flex; border: 1px solid #b5b5b5; }
 .seg button { height: 28px; border: none; border-right: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
 .seg button:last-child { border-right: none; }
 .seg button.active { background: #111; color: #fff; }
 .seg button:hover:not(.active) { background: #f0f0f0; }
-.tog { height: 28px; border: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
-.tog.active { background: #111; color: #fff; border-color: #111; }
-.tog:hover:not(.active) { background: #f0f0f0; }
-input[type=range] { -webkit-appearance: none; appearance: none; height: 1px; background: #999; outline: none; cursor: pointer; width: 100%; }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #111; cursor: pointer; }
-input[type=range]::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: #111; border: none; cursor: pointer; }
-input[type=range]::-moz-range-track { height: 1px; background: #999; }
-
-.reference-notes { max-width: 960px; margin: 18px auto 0; font-size: 12px; line-height: 1.45; color: #666; }
-.reference-notes[open] { max-height: 30dvh; overflow: auto; }
-.reference-notes summary { cursor: pointer; font-size: 11px; font-weight: 600; color: #111; padding: 8px 0; }
-.reference-notes a { color: inherit; text-underline-offset: 2px; }
-.reference-notes p, .reference-notes ul { max-width: 85em; margin: 0 0 8px; }
+.stn { position: absolute; left: 0; top: 0; width: 20px; height: 20px; margin: -10px 0 0 -10px; box-sizing: border-box; user-select: none; border-radius: 50%; border: 1.5px solid #fff;
+  background: #e02a1f; color: #fff; font: 600 10px/17px 'Helvetica Neue', Helvetica, Arial, sans-serif; text-align: center; padding: 0; cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.stn:hover, .stn.on { background: #111; }
+.stn[hidden] { display: none; }
+#overview { position: absolute; left: 10px; top: 10px; height: 28px; border: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px;
+  font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; }
+#overview:hover { background: #f0f0f0; }
+#stnName { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: rgba(255,255,255,.9); padding: 4px 10px; font-size: 11px; white-space: nowrap; }
 @media (max-width: 700px) {
   body { padding: 0 16px 8px; }
-  .cols { grid-template-columns: 1fr; }
-  .col-r, .btn-row { justify-content: flex-start; }
+  .bar { flex-wrap: wrap; }
 }
 </style>
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
@@ -66,41 +64,27 @@ input[type=range]::-moz-range-track { height: 1px; background: #999; }
 </div>
 
 <div class="canvas-container">
-  <canvas id="view" tabindex="0" aria-label="3D model of the Kunsthal floors; drag to orbit, scroll to zoom"></canvas>
+  <canvas id="view" tabindex="0" aria-label="3D model of the Kunsthal floors with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <button type="button" id="overview" hidden>&larr; Overview</button>
+  <div id="stnName" hidden></div>
 </div>
 
 <div class="panels">
-  <div class="cols">
-    <label class="ctl"><span>Cut at <b id="cutVal">+14.0 m</b></span>
-      <input type="range" autocomplete="off" id="cut" min="0.5" max="14" step="0.1" value="14"></label>
-    <div class="col-r">
-      <div class="btn-row">
-        <div class="seg" id="views">
-          <button type="button" data-v="park" class="active">Park</button>
-          <button type="button" data-v="dike">Dike</button>
-          <button type="button" data-v="top">Plan</button>
-        </div>
-        <button type="button" class="tog active" id="tRoof">Roof</button>
-        <button type="button" class="tog active" id="tCol">Columns</button>
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
       </div>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="explode">Exploded</button>
     </div>
   </div>
 </div>
-
-<details class="reference-notes">
-  <summary>Reading and sources</summary>
-  <p>Only the floors, in the manner of OMA's foam study models: every surface a person can stand on, the roofs as plates, and the columns as wires. The square is crossed by a road at park level and by a public ramp from the Museum Park (north) up to the dike (south); the floors turn around that crossing as one continuous route.</p>
-  <ul>
-    <li><b>Drawings read:</b> site plan, cross-road level plan, dike level plan, upper level plan, roof plan, the north&ndash;south sections through the ramp and the auditorium, the east&ndash;west section and the two axonometrics of the circuit (El Croquis monograph, pp. 74&ndash;105).</li>
-    <li><b>Scale is estimated.</b> The scan is too coarse to read the dimension strings. Proportions are measured off the grid lines (A&ndash;N, 1&ndash;21) and set to size by one published figure: the ramp climbs about 6 m from park to dike (<a href="https://kunsthal.nl/en/about-kunsthal/building" rel="noopener">kunsthal.nl</a>). That gives a square of about 55 &times; 56 m and a ramp of about 1:10.</li>
-    <li><b>Columns, read from the plans:</b> the five round columns of Hall 1; the five black columns on a diagonal through the ramp; the west wing's grid of three lines by seven rows, of which only the east line rises through Hall 3 (the others stop under its floor, and the middle line stops under the auditorium south of row 9); the offices' grid of three by two; one column on the terrace. <b>From the photographs:</b> the columns along the west glass of the restaurant and auditorium lean, alternately; the direction and angle (about 1.6 m over their height) are my estimate. Hall 2 has no columns in plan, so its floor rests on Hall 1's and its roof floats here, where walls and trusses would carry it.</li>
-    <li><b>Floors as foam:</b> slabs are drawn 0.8 m thick and roofs 0.5 m, thicker than built, as the sheets of a foam model are. Their top surfaces stay at the levels read from the sections.</li>
-    <li><b>My readings, not drawn as such:</b> the auditorium seats sloping from about +4.6 m in the north to +0.6 m in the south, with a sloping aisle beside them; Hall 3 floor at +7.5 m; the third ramp and the bridge to Hall 3, placed from the axonometric and the text; office floors at 3, 6, 8.8 and 11.5 m.</li>
-    <li><b>The base:</b> a kraft-coloured board about 100 &times; 100 m. The park is flat at 0; the road through the building is a shallow groove; the dike rises from 0 to +6 m between about 48 and 60.5 m from the north wall, with the Maasboulevard as a groove on top. The slope is drawn straight; on site it is grassed and not exactly even.</li>
-    <li><b>Left out:</b> walls, glass, the tower, the skylights, the roof trusses, stairs and lifts other than the two stairs on the route, trees and paving.</li>
-  </ul>
-  <p>Sources: <a href="https://www.oma.com/projects/kunsthal" rel="noopener">OMA, Kunsthal</a>; <a href="https://kunsthal.nl/en/about-kunsthal/building" rel="noopener">Kunsthal, the building</a>.</p>
-</details>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -108,289 +92,397 @@ input[type=range]::-moz-range-track { height: 1px; background: #999; }
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/* ---------- units: metres. x = east, y = up, z = south; origin = north-west corner of the square at park level ---------- */
-const W = 55.1;             // grid A..N
-const RAMP_Z0 = -8, RAMP_Z1 = 54, DIKE = 6;
-const T = 0.8, RT = 0.5;    // slab and roof thickness, as foam sheets
-const rampY = z => Math.max(0, Math.min(DIKE, (z - RAMP_Z0) / (RAMP_Z1 - RAMP_Z0) * DIKE));
-const gardenY = z => 8.5 + (z - 3) / 47 * 5;      // roof garden, rising to the south
-const AUD = { z0: 3.5, z1: 36, ya: 4.6, yb: 0.6 };  // auditorium, falling to the south
-const audY = z => AUD.ya + (AUD.yb - AUD.ya) * (z - AUD.z0) / (AUD.z1 - AUD.z0);
-const H3 = { z0: 0.3, z1: 36.5, floor: 7.5, roof: 11 };
-
+/* No light and no shadow: flat white slabs with thin grey edge lines on a light grey base, the promenade drawn over
+   them in red; whole, or exploded into its levels.
+   Geometry source: kunsthal/build-model.html -> Export -> kunsthal/kunsthal.glb */
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.localClippingEnabled = true;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.VSMShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xffffff);
-const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 2000);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 2000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
 
-/* soft studio light, as in a photograph of a foam model: the room does most of the work */
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.6;
-scene.add(new THREE.HemisphereLight(0xffffff, 0xe7e2da, 0.45));
-const sun = new THREE.DirectionalLight(0xffffff, 0.75);
-sun.position.set(-25, 120, -10);
-sun.target.position.set(27, 0, 30);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 300 });
-sun.shadow.radius = 14;
-sun.shadow.blurSamples = 20;
-sun.shadow.bias = -0.0006;
-scene.add(sun, sun.target);
+/* everything of the building above +15 m is cut away: nothing stands that high, the plane only keeps the model honest */
+const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 15);
 
-/* the cut: everything of the building above this height is taken away */
-const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 14);
+const groups = { ground: new THREE.Group(), floors: true, roof: true, columns: true };   // only the ground is drawn as a group
+scene.add(groups.ground);
 
-const groups = {};
-for (const k of ['ground', 'floors', 'roof', 'columns']) { groups[k] = new THREE.Group(); scene.add(groups[k]); }
+/* materials */
+const clip = [cut];
+const MAT = {
+  solid: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: clip,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+  ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+  columns: new THREE.MeshBasicMaterial({ color: 0xc4c8ca, clippingPlanes: clip }),
+  edge: new THREE.LineBasicMaterial({ color: 0x7d8285, clippingPlanes: clip }),
+  groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae })
+};
 
-/* a very fine grain, drawn once on a canvas: foam is almost smooth, kraft board a little less */
-function grain(base, spread, seed, fibres = 0) {
-  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
-  const g = c.getContext('2d'), img = g.createImageData(N, N);
-  let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < N * N; i++) {
-    const v = base + (rnd() - 0.5) * spread;
-    img.data.set([v, v, v, 255], i * 4);
-  }
-  g.putImageData(img, 0, 0);
-  g.globalAlpha = 0.08;
-  for (let i = 0; i < fibres; i++) {                    // short fibres in the board
-    const x = rnd() * N, y = rnd() * N, a = rnd() * Math.PI, l = 6 + rnd() * 18;
-    g.strokeStyle = rnd() < 0.5 ? '#000' : '#fff';
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-  return t;
-}
-const foamTone = grain(248, 7, 7);           foamTone.colorSpace = THREE.SRGBColorSpace;
-const foamBump = grain(128, 40, 11);
-const kraftTone = grain(240, 16, 23, 2500); kraftTone.colorSpace = THREE.SRGBColorSpace;
-
-const foam = new THREE.MeshStandardMaterial({ color: 0x9ccbc9, map: foamTone, bumpMap: foamBump, bumpScale: 0.12, roughness: 1, metalness: 0, side: THREE.DoubleSide, clippingPlanes: [cut] });
-const kraft = new THREE.MeshStandardMaterial({ color: 0xcab697, map: kraftTone, bumpMap: foamBump, bumpScale: 0.15, roughness: 1, metalness: 0, side: THREE.DoubleSide });
-const wire = new THREE.MeshStandardMaterial({ color: 0x2b2f30, roughness: 0.45, metalness: 0.4, clippingPlanes: [cut] });
-
-/* a six-faced solid from 8 corners: bottom 4 then top 4, both in the same turning order;
-   each face takes its texture by projection along its main direction (2.5 m per tile) */
-function solid(P, group, { material = foam } = {}) {
-  const Q = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
-  const pos = [], uv = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
-  for (const [i0, i1, i2, i3] of Q) {
-    a.fromArray(P[i0]); b.fromArray(P[i1]); c.fromArray(P[i2]);
-    n.subVectors(b, a).cross(c.clone().sub(a));
-    if (n.lengthSq() < 1e-9) { c.fromArray(P[i3]); n.subVectors(b, a).cross(c.clone().sub(a)); }
-    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
-    for (const i of [i0, i1, i2, i0, i2, i3]) {
-      const [x, y, z] = P[i];
-      pos.push(x, y, z);
-      if (ay >= ax && ay >= az) uv.push(x / 2.5, z / 2.5);
-      else if (ax >= az) uv.push(z / 2.5, y / 2.5);
-      else uv.push(x / 2.5, y / 2.5);
+/* ================= the levels, for the exploded view =================
+   The model comes one mesh per piece ("floors|F-HS-3"). Each piece belongs to one of five levels, cut at 2.4, 5.0,
+   8.0 and 11.5 m, heights where no flat floor lies: park and Hall 1 / the entrance / Hall 2 / Hall 3 / the roofs.
+   A floor or roof goes by its middle height, so a ramp built of several pieces (Hellingstraat, the auditorium, the
+   flight's treads) is shared out among the levels it climbs through; a column goes with the floor it stands on.
+   Exploded, each level rises whole, GAP metres above the one below; nothing bends. Only the promenade stretches. */
+const BREAKS = [2.4, 5.0, 8.0, 11.5], GAP = 5;
+const levelOf = y => BREAKS.filter(b => y > b).length;
+const levels = [0, 1, 2, 3, 4].map(() => { const g = new THREE.Group(); scene.add(g); return g; });
+let ex = 0, exTo = 0;
+const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+const off = (L, e = ex) => L * GAP * smooth(e);                     // how far level L is lifted
+const pickable = [];                                                 // the pieces, unmerged, to find the floor under the route
+const pickMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });   // rays must see a slab's top from inside it too
+/* cut a geometry by level planes at the heights in `cuts`; returns its triangles in bins by the band they fall in */
+function sliceBands(geo, cuts) {
+  const P = geo.attributes.position.array, bins = cuts.map(() => []).concat([[]]);
+  const lerp = (a, b, c) => { const t = (c - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, c, a[2] + (b[2] - a[2]) * t]; };
+  for (let i = 0; i < P.length; i += 9) {
+    let polys = [[[P[i], P[i + 1], P[i + 2]], [P[i + 3], P[i + 4], P[i + 5]], [P[i + 6], P[i + 7], P[i + 8]]]];
+    for (const c of cuts) {
+      const next = [];
+      for (const poly of polys) {
+        const ys = poly.map(q => q[1]);
+        if (Math.min(...ys) >= c || Math.max(...ys) <= c) { next.push(poly); continue; }
+        const lo = [], hi = [];
+        for (let j = 0; j < poly.length; j++) {
+          const a = poly[j], b = poly[(j + 1) % poly.length];
+          if (a[1] <= c) lo.push(a);
+          if (a[1] >= c) hi.push(a);                             // a corner on the plane goes to both sides
+          if ((a[1] < c && b[1] > c) || (a[1] > c && b[1] < c)) { const m = lerp(a, b, c); lo.push(m); hi.push(m); }
+        }
+        if (lo.length >= 3) next.push(lo);
+        if (hi.length >= 3) next.push(hi);
+      }
+      polys = next;
+    }
+    for (const poly of polys) {
+      const yc = poly.reduce((t, q) => t + q[1], 0) / poly.length, band = cuts.filter(c => yc > c).length;
+      for (let j = 1; j < poly.length - 1; j++) bins[band].push(...poly[0], ...poly[j], ...poly[j + 1]);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = mesh.receiveShadow = true;
-  group.add(mesh);
-  return mesh;
+  return bins.map(a => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(a, 3)));
 }
-const box = (x0, x1, y0, y1, z0, z1, g, o) => solid([
-  [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
-  [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], g, o);
-/* a slab whose top runs from ya at z0 to yb at z1 */
-const slope = (x0, x1, z0, z1, ya, yb, t, g, o) => solid([
-  [x0, ya - t, z0], [x1, ya - t, z0], [x1, yb - t, z1], [x0, yb - t, z1],
-  [x0, ya, z0], [x1, ya, z0], [x1, yb, z1], [x0, yb, z1]], g, o);
-/* a slab over any quadrilateral in plan [[x,z] x4], top height from yfn(z) */
-const quad = (C4, yfn, t, g, o) => solid([
-  ...C4.map(([x, z]) => [x, yfn(z) - t, z]), ...C4.map(([x, z]) => [x, yfn(z), z])], g, o);
-/* a wire from (x, y0, z - lean/2) to (x, y1, z + lean/2) */
-const UP = new THREE.Vector3(0, 1, 0);
-function column(x, z, y0, y1, lean = 0) {
-  const p0 = new THREE.Vector3(x, y0, z - lean / 2), p1 = new THREE.Vector3(x, y1, z + lean / 2);
-  const d = p1.clone().sub(p0);
-  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, d.length(), 8), wire);
-  c.position.copy(p0).addScaledVector(d, 0.5);
-  c.quaternion.setFromUnitVectors(UP, d.normalize());
-  c.castShadow = true;
-  groups.columns.add(c);
-}
-
-/* ================= the base: park, road, dike slope, boulevard ================= */
-{
-  const Gd = groups.ground, o = { material: kraft };
-  const X0 = -22, X1 = 78, Z0 = -22, Z1 = 82, BOT = -1.4, PARK = -0.05, ROAD = -0.35;
-  // a wedge rising from the park at z 48 to the dike at z 60.5, between x0 and x1
-  const bank = (x0, x1) => solid([
-    [x0, BOT, 48], [x1, BOT, 48], [x1, BOT, 60.5], [x0, BOT, 60.5],
-    [x0, PARK, 48], [x1, PARK, 48], [x1, DIKE, 60.5], [x0, DIKE, 60.5]], Gd, o);
-  box(X0, X1, BOT, PARK, Z0, 39, Gd, o);                 // Museum Park level
-  box(X0, X1, BOT, ROAD, 39, 48, Gd, o);                 // the road through the building
-  bank(X0, 0.9); bank(W, X1);                            // the dike slope either side
-  box(0.9, 23.6, BOT, PARK, 48, 60.5, Gd, o);            // left open for the offices and under the ramp
-  box(23.6, W, BOT, DIKE - T, 48, 60.5, Gd, o);          // fill under the terrace of Hall 2
-  box(X0, X1, BOT, DIKE, 60.5, 66, Gd, o);               // dike top
-  box(X0, X1, BOT, DIKE - 0.25, 66, 78, Gd, o);          // Maasboulevard
-  box(X0, X1, BOT, DIKE, 78, Z1, Gd, o);
-}
-
-/* ================= floors ================= */
-const F = groups.floors;
-// park level: restaurant / auditorium wing and Hall 1
-box(0.9, 15.8, -T, 0, 0, 39, F);
-box(23.6, W, -T, 0, 0, 39, F);
-// the public ramp: from the park, through the square, up to the dike
-slope(15.8, 21.1, RAMP_Z0, RAMP_Z1, 0, DIKE, T, F);
-box(15.8, 21.1, DIKE - T, DIKE, RAMP_Z1, 60.5, F);
-// the inner ramp, same slope, on the other side of the glass wall (left out)
-slope(21.1, 23.6, 0, RAMP_Z1, rampY(0), DIKE, T, F);
-box(21.1, 23.6, DIKE - T, DIKE, RAMP_Z1, 60.5, F);
-// stair from the entrance down into Hall 1
-for (let i = 0; i < 8; i++) {
-  const y = rampY(21) * (1 - i / 8), x = 23.6 + i * 0.35;
-  box(x, x + 0.35, y - 0.3, y, 19.8, 22.6, F);
-}
-// auditorium: terraced seats, falling the other way from the ramp, and a sloping aisle beside them
-{
-  const n = 16;
-  for (let i = 0; i < n; i++) {
-    const za = AUD.z0 + (AUD.z1 - AUD.z0) * i / n, zb = AUD.z0 + (AUD.z1 - AUD.z0) * (i + 1) / n;
-    const y = AUD.ya + (AUD.yb - AUD.ya) * i / (n - 1);
-    box(1.4, 8, y - 0.4, y, za, zb, F);
-  }
-  slope(8, 13, AUD.z0, AUD.z1, AUD.ya, AUD.yb, 0.4, F);
-}
-// Hall 2 at dike level, over Hall 1 and the road; open terrace to the boulevard
-box(23.6, W, DIKE - T, DIKE, 0, 47, F);
-box(23.6, W, DIKE - T, DIKE, 47, 60.5, F);
-// Hall 3, single height over the auditorium, and the bridge that reaches it
-box(0.9, 15.5, H3.floor - T, H3.floor, H3.z0, H3.z1, F);
-box(15.5, 23.6, H3.floor - T, H3.floor, 28.4, 31, F);
-// third ramp along the roof garden, from Hall 2 up to the bridge
-slope(23.6, 25.6, 6, 29.7, DIKE, H3.floor, T, F);
-// roof garden: a sloping strip laid across the square
-quad([[15.5, 3], [24, 3], [29, 50], [22, 50]], gardenY, T, F);
-// steps from Hall 3 up onto the roof garden
-for (let i = 0; i < 6; i++) {
-  const x = 15.5 + i * 0.45, y = H3.floor + (gardenY(22) - H3.floor) * (i + 1) / 6;
-  box(x, x + 0.45, y - 0.3, y, 20.5, 23, F);
-}
-// east gallery: a sloping strip along the east wall
-slope(50.7, W - 0.4, 32, 2.7, DIKE, 9, T, F);
-// offices south of the road
-[0, 3, 6, 8.8].forEach(y => box(0.9, 15.8, y - T, y, 48, 60.5, F));
-
-/* ================= roofs, as plates ================= */
-const R = groups.roof;
-quad([[23.7, 0], [W, 0], [W, 47], [28.7, 47]], () => 13.2, RT, R);   // Hall 2
-box(23.6, W, 12.8 - RT, 12.8, 47, 60.5, R);                          // canopy over the terrace
-box(0.9, 15.5, H3.roof - RT, H3.roof, H3.z0, H3.z1, R);              // Hall 3
-box(0.9, 15.8, 11.5 - RT, 11.5, 48, 60.5, R);                        // offices
-
-/* ================= columns, as wires, read from the plans ================= */
-// Hall 1: five round columns, carrying the floor of Hall 2
-[[33.3, 2.8], [45.7, 9.2], [33.3, 15.4], [45.7, 21.6], [33.3, 28.0]].forEach(([x, z]) => column(x, z, 0, DIKE - T));
-// the black columns on a diagonal through the ramp, up to the roof garden
-[[16.4, 7.0], [17.8, 17.4], [19.5, 27.9], [21.2, 38.4], [22.8, 49.0]].forEach(([x, z]) => column(x, z, 0, gardenY(z) - T));
-// west wing: three lines by seven rows
-{
-  const rows = [2.8, 8.4, 14.0, 19.6, 25.2, 30.8, 36.3];
-  rows.forEach((z, i) => {
-    // west line, along the glass: leaning, alternately, under the restaurant and the auditorium (photographs)
-    column(1.1, z, 0, H3.floor - T, i === 0 ? 0 : (i % 2 ? 1.6 : -1.6));
-    // middle line: through the seats to Hall 3 in the north, under the seats in the south
-    column(6.6, z, 0, z <= 19.6 ? H3.floor - T : audY(z) - 0.4);
-    // east line: only rows 1, 4-7 rise through Hall 3 to its roof
-    column(12.1, z, 0, (z === 8.4 || z === 14.0) ? H3.floor - T : H3.roof - RT);
+new GLTFLoader().load('kunsthal/kunsthal.glb', gltf => {
+  gltf.scene.updateMatrixWorld(true);
+  const bins = {};                                                   // level|group -> geometries, merged below
+  const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
+  const cols = [];
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const k = o.name.split('|')[0];
+    if (!groups[k]) return;
+    const geo = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
+    if (o.geometry.index) geo.setIndex(o.geometry.index.clone());
+    geo.applyMatrix4(o.matrixWorld);
+    if (k === 'ground') {
+      groups.ground.add(new THREE.Mesh(geo, MAT.ground));
+      groups.ground.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.groundEdge));
+      const m = new THREE.Mesh(geo, pickMat); m.userData.level = 0; m.name = 'ground'; pickable.push(m);
+      return;
+    }
+    geo.computeBoundingBox();
+    if (k === 'columns') { cols.push({ geo: geo.index ? geo.toNonIndexed() : geo, name: o.name }); return; }
+    const { min, max } = geo.boundingBox, L = levelOf((min.y + max.y) / 2);
+    put(L, k, geo);
+    const m = new THREE.Mesh(geo, pickMat); m.userData.level = L; m.name = o.name; pickable.push(m);
   });
-}
-// offices: three by two
-[1.0, 6.4, 11.9].forEach(x => [47.5, 53.1].forEach(z => column(x, z, 0, 11.5 - RT)));
-// terrace
-column(24.6, 53.1, DIKE, 12.8 - RT);
+  /* a column goes with the floor it stands on; where it runs on through a slab it is cut at that slab's underside
+     and top, and the part above goes with that slab (the part inside it too) */
+  const slabsOnly = pickable.filter(m => m.name !== 'ground'), rc = new THREE.Raycaster();
+  cols.forEach(({ geo, name }) => {
+    const { min, max } = geo.boundingBox, P = geo.attributes.position;
+    const end = lo => { const c = new THREE.Vector3(); let n = 0;
+      for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (lo ? y < min.y + 0.06 : y > max.y - 0.06) { c.x += P.getX(i); c.y += y; c.z += P.getZ(i); n++; } }
+      return c.divideScalar(n); };
+    const a = end(true), b = end(false), dir = b.clone().sub(a), len = dir.length(); dir.normalize();
+    rc.set(a.clone().addScaledVector(dir, 0.02), dir); rc.far = len - 0.04;
+    const hits = {};
+    rc.intersectObjects(slabsOnly, false).forEach(h => { (hits[h.object.uuid] = hits[h.object.uuid] || { L: h.object.userData.level, y: [] }).y.push(h.point.y); });
+    const through = Object.values(hits).filter(h => h.y.length >= 2).map(h => ({ L: h.L, y0: Math.min(...h.y), y1: Math.max(...h.y) }))
+      .sort((p, q) => p.y0 - q.y0);
+    const base = levelOf(min.y + 0.05);
+    if (!through.length) { put(base, 'columns', geo); return; }
+    const cuts = [], bandL = [base];
+    through.forEach(t => { cuts.push(t.y0); bandL.push(t.L); cuts.push(t.y1); bandL.push(t.L); });
+    sliceBands(geo, cuts).forEach((g, i) => { if (g.attributes.position.count) put(bandL[i], 'columns', g); });
+    window.kh && (kh.cutCols = (kh.cutCols || 0) + 1);
+  });
+  for (const [key, geos] of Object.entries(bins)) {
+    const [L, k] = key.split('|'), geo = mergeGeometries(geos);
+    levels[+L].add(new THREE.Mesh(geo, k === 'columns' ? MAT.columns : MAT.solid));
+    // edges where faces fold by more than 20 degrees: slab outlines, not the facets of a column
+    levels[+L].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.edge));
+  }
+  routeLevels();
+}, undefined, err => { console.error('kunsthal.glb did not load', err); });
 
-/* ================= render: the scene, then soft shading in the corners ================= */
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const gtao = new GTAOPass(scene, camera, 1, 1);
-gtao.blendIntensity = 1;
-gtao.updateGtaoMaterial({ radius: 4, distanceExponent: 1.4, thickness: 2, scale: 1.1, samples: 16 });
-gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-if (gtao.normalMaterial) gtao.normalMaterial.clippingPlanes = [cut];   // the shading follows the cut
-composer.addPass(gtao);
-composer.addPass(new OutputPass());
-
-/* ================= UI ================= */
-const cutEl = document.getElementById('cut'), cutVal = document.getElementById('cutVal');
-cutEl.addEventListener('input', () => { cut.constant = +cutEl.value; cutVal.textContent = `+${(+cutEl.value).toFixed(1)} m`; });
-
-function bindToggle(id, key) {
-  const b = document.getElementById(id);
-  b.addEventListener('click', () => { const on = !b.classList.contains('active'); b.classList.toggle('active', on); groups[key].visible = on; });
-}
-bindToggle('tRoof', 'roof'); bindToggle('tCol', 'columns');
-
-const VIEWS = {
-  park: { pos: [-40, 44, -50], tgt: [27, 4, 28] },
-  dike: { pos: [92, 44, 108], tgt: [27, 4, 30] },
-  top:  { pos: [27.5, 135, 30.5], tgt: [27.5, 0, 30] }
-};
-let camAnim = null;
-function setView(k, instant) {
-  const v = VIEWS[k];
-  const to = { pos: new THREE.Vector3(...v.pos), tgt: new THREE.Vector3(...v.tgt) };
-  if (instant) { camera.position.copy(to.pos); controls.target.copy(to.tgt); controls.update(); return; }
-  camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone() }, to, t0: performance.now() };
-}
-document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('#views button').forEach(x => x.classList.toggle('active', x === b));
-  setView(b.dataset.v);
+function setLook(l) { exTo = l === 'explode' ? 1 : 0; }
+document.querySelectorAll('#looks button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#looks button').forEach(x => x.classList.toggle('active', x === b));
+  const was = exTo;
+  setLook(b.dataset.l);
+  if (exTo !== was) { if (current >= 0) flyTo(eyeView(stations[current], facing)); else flyTo(overview()); }   // follow the floors
 }));
+
+/* ================= the promenade =================
+   The circuit as the book tells it (p. 211): in from the Museumpark up Hellingstraat, through the main entrance onto
+   the slope of the auditorium, left and down, a corridor and a few steps to Hall 1, up the inner half of Hellingstraat
+   to Hall 2, the corridor at its far (north) end, the Skew Ramp's stepped flight past Hall 3 to the roof terrace,
+   and out, back down the flight and through Hall 2 and the portico, down the outer ramp to the Maasboulevard.
+   Every point is a floor top taken from the model's own numbers (build-model.html); the line runs 0.3 m above it. */
+const LV = { h2: 6.2, h3: 9.05, roof: 13.1, strip: 1.5, land: 3.43, main: 3.59, stage: 1.5, blvd: 5.6 };
+const hsY = z => z <= 50.9 ? Math.max(0, 0.1035 * (z + 9)) : LV.h2 + (LV.blvd - LV.h2) * Math.min(1, (z - 50.9) / 14.1);  // Hellingstraat
+const audY = z => z <= 23.32 ? LV.land : LV.land + (LV.stage - LV.land) * (Math.min(z, 36.46) - 23.32) / (36.46 - 23.32);  // entrance hall, south of its landing
+const diagX = z => 11.1 + (z - 4.6) * 0.263;                       // Hall 3's diagonal, the west side of the flight
+const stripW = z => 13.5 + 12.5 * (z - 4.71) / (52.8 - 4.71);      // the garden strip's west edge, the east side of the flight
+const midX = z => (diagX(z) + stripW(z)) / 2;
+const ZS = [4.5];                                                  // the flight's risers (as SKST in the model)
+for (let k = 0; k < 23; k++) ZS.push(5.48 + k * (27.62 - 5.48) / 22);
+for (let k = 0; k < 24; k++) ZS.push(28.6 + k * (51.75 - 28.6) / 23);
+ZS.push(52.8);
+const RISE = (LV.roof - LV.h2) / 47;
+const flight = (z0, z1, dx) => {                                   // tread fronts between z0 and z1, up or down
+  const up = z1 > z0, pts = [];
+  for (let k = 0; k < ZS.length - 1; k++) {
+    const z = ZS[k];
+    if ((up && z > z0 && z < z1) || (!up && z < z0 && z > z1)) pts.push([midX(z) + dx, LV.h2 + k * RISE, z]);
+  }
+  return up ? pts : pts.reverse();
+};
+const treadY = z => { let k = 0; while (k < ZS.length - 2 && z >= ZS[k + 1]) k++; return LV.h2 + k * RISE; };
+
+/* two lines: the circuit, 1 to 12, and the way in from the Maasboulevard (13), down Hellingstraat's outer half to
+   the main entrance, where it meets the circuit */
+const main = [], branch = [], stations = [];
+let path = main;
+const P = (x, y, z) => path.push(new THREE.Vector3(x, y, z));
+const S = (name, x, y, z) => { P(x, y, z); stations.push({ name, line: path === main ? 0 : 1, i: path.length - 1 }); };
+const UP = -0.5;                                                   // the flight: climbed on its west lane
+
+// the public lane at x 18.6 passes between the pilotis G-1 (x 17.76) and G-2 (x 19.64, 0.8 m round)
+S('Museumpark', 18.6, 0, -16);
+P(18.6, 0, -9);
+S('Hellingstraat, the public ramp', 18.6, hsY(6), 6);
+P(18.6, hsY(19.25), 19.25); P(18.6, LV.main, 19.3);              // up onto the entrance landing at its edge
+P(18.1, LV.main, 21.5);
+S('Main entrance', 15.5, LV.main, 21.5);
+P(11.5, LV.land, 21.4); P(11.5, LV.land, 23.32);
+S('Auditorium, down its slope', 11.5, audY(30), 30);
+P(11.5, LV.stage, 36.2); P(13.7, LV.stage, 36.2); P(13.7, LV.strip, 39.5);
+S('Corridor and steps', 28, LV.strip, 39.7);
+P(35, LV.strip, 39.7); P(35, LV.strip, 38.5); P(35, 0.25, 37.0); P(35, 0, 36.6);
+S('Hall 1, level with the park', 43, 0, 20);
+P(28, 0, 2.5); P(26.15, 0, 2.5); P(26.15, hsY(2.5), 2.5); P(24.5, hsY(2.5), 2.5);   // a few steps up onto the ramp (not modelled)
+S('Inner ramp, the inner half of Hellingstraat', 24.5, hsY(26), 26);
+P(24.5, hsY(49.3), 49.3); P(27.5, LV.h2, 49.3);              // into Hall 2 south of column HJ-11 (z 48)
+S('Hall 2', 43, LV.h2, 28);
+P(30, LV.h2, 2.6);
+S('Corridor at the far end of Hall 2', 20, LV.h2, 2.4);
+P(midX(4.5) + UP, LV.h2, 2.6); P(midX(4.5) + UP, LV.h2, 4.6);
+path.push(...flight(4.6, 14, UP).map(p => new THREE.Vector3(...p)));
+S('Skew Ramp, the stepped flight', midX(14) + UP, treadY(14), 14);
+path.push(...flight(14, 23.8, UP).map(p => new THREE.Vector3(...p)));
+P(midX(23.8) + UP, treadY(23.8), 23.8); P(9, LV.h3, 23.8);
+S('Hall 3', 7, LV.h3, 30);
+P(9, LV.h3, 24.4); P(midX(24.4) + UP, treadY(24.4), 24.4);
+path.push(...flight(24.4, 52.8, UP).map(p => new THREE.Vector3(...p)));
+P(midX(52.8) + UP, LV.roof, 53.4);
+S('Roof terrace', 40, LV.roof, 56.5);
+
+path = branch;
+S('Maasboulevard, the way in from the dike', 19.8, LV.blvd, 65.4);
+P(19.8, LV.h2, 50.9);                                              // over the top of Hellingstraat
+P(19.8, hsY(23.85), 23.85); P(19.3, LV.main, 23.6);               // and down to the entrance landing's south edge
+P(17.6, LV.main, 21.9);
+
+const LIFT = 0.3;                                                  // the line floats this far over the floor
+class Polyline extends THREE.Curve {
+  constructor(pts) { super(); this.pts = pts; this.len = [0];
+    for (let i = 1; i < pts.length; i++) this.len.push(this.len[i - 1] + pts[i].distanceTo(pts[i - 1])); }
+  getPoint(t, out = new THREE.Vector3()) {
+    const L = t * this.len[this.len.length - 1]; let i = 1;
+    while (i < this.len.length - 1 && this.len[i] < L) i++;
+    const a = this.len[i - 1], b = this.len[i];
+    return out.lerpVectors(this.pts[i - 1], this.pts[i], b > a ? (L - a) / (b - a) : 0);
+  }
+}
+const RED = 0xe02a1f;
+const routeG = new THREE.Group(); scene.add(routeG);
+const tubeMat = new THREE.MeshBasicMaterial({ color: RED });
+// the same line, faint, through whatever hides it, so the whole circuit reads in the solid model too
+const ghostMat = new THREE.MeshBasicMaterial({ color: RED, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
+/* a line: every turn rounded (a quadratic curve starting and ending up to 1.5 m from the corner, never more than
+   45% of either leg; a station on a corner moves to its middle), drawn as a 14 cm tube with its faint double */
+function makeLine(pts) {
+  const lifted = pts.map(p => p.clone().setY(p.y + LIFT));
+  const rounded = [lifted[0]], at = [0];                           // at[i]: where point i ended up in the rounded line
+  for (let i = 1; i < lifted.length - 1; i++) {
+    const a = lifted[i - 1], b = lifted[i], c = lifted[i + 1];
+    const u = a.clone().sub(b), w = c.clone().sub(b), d1 = u.length(), d2 = w.length();
+    const r = Math.min(1.5, 0.45 * d1, 0.45 * d2);
+    if (r < 1e-3 || u.clone().normalize().dot(w.clone().normalize()) < -0.9995) { at.push(rounded.length); rounded.push(b); continue; }
+    const p1 = b.clone().addScaledVector(u.normalize(), r), p2 = b.clone().addScaledVector(w.normalize(), r);
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8, q = p1.clone().multiplyScalar((1 - t) ** 2).addScaledVector(b, 2 * t * (1 - t)).addScaledVector(p2, t * t);
+      if (k === 4) at.push(rounded.length);
+      rounded.push(q);
+    }
+  }
+  at.push(rounded.length); rounded.push(lifted[lifted.length - 1]);
+  const curve = new Polyline(rounded), total = curve.len[curve.len.length - 1];
+  const geo = new THREE.TubeGeometry(curve, Math.ceil(total / 0.15), 0.07, 8, false);
+  for (const mat of [tubeMat, ghostMat]) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; if (mat === ghostMat) m.renderOrder = 5; routeG.add(m); }
+  const attr = geo.attributes.position, segs = geo.parameters.tubularSegments;
+  return { rounded, at, curve, total, attr, y0: Float32Array.from({ length: attr.count }, (_, i) => attr.getY(i)),
+    segs, ring: geo.parameters.radialSegments + 1, ringL: new Uint8Array(segs + 1) };
+}
+const lines = [makeLine(main), makeLine(branch)];
+const ringAt = (ln, t) => ln.ringL[Math.round(Math.min(1, Math.max(0, t)) * ln.segs)];
+stations.forEach(s => { const ln = lines[s.line]; s.j = ln.at[s.i]; s.here = ln.curve.len[s.j];
+  s.p = ln.rounded[s.j].clone().setY(ln.rounded[s.j].y - LIFT); s.L = 0; });   // s.p: the floor under the station
+const capGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.04, 24);
+const capMat = new THREE.MeshBasicMaterial({ color: RED });
+const caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
+/* the route rises with the floor under it: each ring of a tube (every 0.15 m) takes the level of the piece it lies on,
+   found by a ray straight down; where the level changes the line stretches up across the gap */
+function routeLevels() {
+  const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), q = new THREE.Vector3();
+  rc.far = 1.2;
+  const under = p => { rc.set(q.copy(p).setY(p.y + 0.05), down); const h = rc.intersectObjects(pickable, false)[0]; return h ? h.object.userData.level : -1; };
+  lines.forEach(ln => {
+    let last = 0;
+    for (let i = 0; i <= ln.segs; i++) { const L = under(ln.curve.getPointAt(i / ln.segs)); if (L >= 0) last = L; ln.ringL[i] = last; }
+  });
+  stations.forEach(s => { const ln = lines[s.line]; s.L = ringAt(ln, s.here / ln.total); });
+  applyExplode();
+}
+function applyExplode() {
+  lines.forEach(ln => {
+    for (let i = 0; i <= ln.segs; i++) {
+      const d = off(ln.ringL[i]);
+      for (let v = i * ln.ring; v < (i + 1) * ln.ring; v++) ln.attr.setY(v, ln.y0[v] + d);
+    }
+    ln.attr.needsUpdate = true;
+  });
+  levels.forEach((g, L) => { g.position.y = off(L); });
+  stations.forEach((s, n) => { caps[n].position.y = s.p.y + 0.03 + off(s.L); });
+  cut.constant = 15 + off(4);
+}
+
+/* ================= cameras ================= */
+const OVERVIEW = { pos: new THREE.Vector3(-46, 88, -52), tgt: new THREE.Vector3(26, 3, 26), fov: 30 };
+const OVERVIEW_EX = { pos: new THREE.Vector3(-62, 92, -66), tgt: new THREE.Vector3(26, 12, 26), fov: 30 };   // the exploded model is 20 m taller
+const overview = () => (exTo ? OVERVIEW_EX : OVERVIEW);
+const EYE = 1.6;
+let camAnim = null, current = -1, facing = 1;
+function flyTo(to) {
+  camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov }, to, t0: performance.now() };
+}
+// standing at a station: eyes 1.6 m over the floor, looking 8 m along the line, onwards (d = 1) or back (d = -1)
+// (lifted with its level, so it also stands on the floors of the exploded view)
+function eyeView(s, d = 1) {
+  const ln = lines[s.line];
+  const pos = s.p.clone().setY(s.p.y + off(s.L, exTo) + EYE);      // where the floor will be once it has moved
+  const look = dd => { const t = Math.min(1, Math.max(0, (s.here + dd * 8) / ln.total)), q = ln.curve.getPointAt(t);
+    q.y += off(ringAt(ln, t), exTo) - LIFT + EYE; return { q, gone: Math.abs(t * ln.total - s.here) < 1 }; };
+  let { q, gone } = look(d), dir;
+  if (!gone) dir = q.sub(pos);
+  else { const back = look(-d).q; dir = pos.clone().sub(back); }  // at the end of a line: keep facing the way it came
+  dir.normalize();
+  return { pos, tgt: pos.clone().addScaledVector(dir, 2.5), fov: 62 };
+}
+const box = document.getElementById('stations'), overBtn = document.getElementById('overview'), nameEl = document.getElementById('stnName');
+const dots = stations.map((s, n) => {
+  const b = document.createElement('div');               // not a <button>: the site's button rules would square it off
+  b.className = 'stn'; b.tabIndex = 0; b.setAttribute('role', 'button'); b.textContent = n + 1; b.title = `${n + 1}. ${s.name}`;
+  b.addEventListener('click', () => (current === n ? goOverview() : goStation(n, 1)));
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } });
+  box.appendChild(b);
+  return b;
+});
+/* ‹ ›: out along the circuit 1 → 12, then back 11 → 1 facing the other way, and round again; before the first 1
+   is the overview. 13 (the way in from the dike) is reached by its dot; › from there goes on from the main entrance. */
+const LOOP = stations.filter(s => s.line === 0).length;            // 12
+const SEQ = [];
+for (let n = 0; n < LOOP; n++) SEQ.push([n, 1]);
+for (let n = LOOP - 2; n >= 0; n--) SEQ.push([n, -1]);
+let step = -1;                                                     // place in SEQ; -1 overview, -2 at station 13
+function goStation(n, d = 1, k) {
+  current = n; facing = d;
+  step = k !== undefined ? k : n < LOOP ? (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d)) : -2;
+  flyTo(eyeView(stations[n], d)); updateSteps();
+  dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
+  overBtn.hidden = false; nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+}
+function goOverview() {
+  current = -1; facing = 1; step = -1; flyTo(overview()); updateSteps();
+  dots.forEach(d => d.classList.remove('on'));
+  overBtn.hidden = true; nameEl.hidden = true;
+}
+const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
+overBtn.addEventListener('click', goOverview);
+const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
+function updateSteps() {
+  const on = routeG.visible;
+  prevBtn.disabled = !on || current < 0; nextBtn.disabled = !on;
+}
+prevBtn.addEventListener('click', () => (step <= 0 ? goOverview() : goStep(step - 1)));
+nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : step === -2 ? goStep(2) : goStep((step + 1) % SEQ.length)));
+routeBtn.addEventListener('click', () => {
+  routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
+  box.hidden = !routeG.visible; updateSteps();
+});
+updateSteps();
 controls.addEventListener('start', () => { camAnim = null; });
 
 function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
   const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
   renderer.setSize(w, h, false);
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
-setView('park', true);
+camera.position.copy(OVERVIEW.pos); controls.target.copy(OVERVIEW.tgt); controls.update();
+
+const v = new THREE.Vector3();
+function placeDots() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  stations.forEach((s, n) => {
+    v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
+    const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current;
+    dots[n].hidden = away;
+    if (!away) dots[n].style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
+  });
+}
 
 renderer.setAnimationLoop(now => {
   if (camAnim) {
-    const k = Math.min(1, (now - camAnim.t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
     controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
+    camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e; camera.updateProjectionMatrix();
     if (k >= 1) camAnim = null;
   }
+  if (ex !== exTo) {                                       // ease the floors apart or together over about a second
+    ex = exTo > ex ? Math.min(exTo, ex + 0.035) : Math.max(exTo, ex - 0.035);
+    applyExplode();
+  }
   controls.update();
-  composer.render();
+  renderer.render(scene, camera);
+  placeDots();
 });
+window.kh = { scene, groups, lines, stations, SEQ, getStep: () => step, LIFT, levels, pickable, off, getEx: () => ex, goStation, goOverview, setLook, camera, controls };
 </script>
 </body>
 </html>
