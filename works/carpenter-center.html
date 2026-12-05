@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carpenter Center: the Floors</title>
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261205">
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-corbusier">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">15</span>
+    <span class="titleline"><b>The Floors</b><span class="sep">&mdash;</span><span class="sub">Le Corbusier, Carpenter Center for the Visual Arts, Cambridge, Massachusetts 1959&ndash;1963 &middot; the ramp through the building</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the Carpenter Center floors and ramp with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <button type="button" id="overview" hidden>&larr; Overview</button>
+  <div id="stnName" hidden></div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog active" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="explode">Exploded</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import { promenade } from './corbusier/viewer.js?v=20261205e';
+
+/* Carpenter Center, in the model's own metres: the ramp (build-model.html: RA-01, one piece) is an S, 89 m end to
+   end. It leaves the street at z -41, curls up to run along x 0 (z -30 to 30), crosses the building at about 5.8
+   between its floors at 4.0 and 7.6, and curls down again to the other street at z 44 (x 17). The route follows it
+   end to end and looks back at the building from the far street. Its top is the landing in the
+   core (5.9 at z -12, falling to 5.7 at z 4), where the Sert Gallery is entered. The model's basement is left out, and
+   so are the thin posts on the fronts, the small plates on the curved studio's edge and the plan lines under the ground
+   floor. Overlapping plates, beams and slab upstands are removed; the main slabs are one mesh per level, preserving
+   openings and the gap between the two halves at 8 m. The roof is the main roof alone: the stair tower's roof at 19.6
+   has no column under it in the model and is left out. The S ramp retains its parapets, and the stairs and their
+   landings remain, the top one at 13.85 (R-01) included. The ground plate stands for the streets on both sides; the
+   model has no ground-floor slab, so the pilotis stand straight on it and are drawn a shade darker to read against it.
+   Which end is Quincy Street and which Prescott is not
+   named: the sources disagree on which side shows the brise-soleil.
+   The geometry is from a SketchUp model by another author (its name and link are not known yet). Checked against
+   published descriptions: the grid of 7 x 4 pilotis 4.2 m apart, the five floors, and the S ramp with its top landing
+   in the core agree; one source puts the rows 7.8 m apart, where the model has 7.6 m. Not checked: the storey heights
+   and the ramp's height against the floors, as no dimensioned section was found. The route is a reading of the
+   building. (This was the note under the model; it was taken off the page at the user's request.) */
+promenade({
+  glb: 'corbusier/carpenter-center.glb?v=20261205e',
+  breaks: [3.2, 6.5, 10.5, 14.5, 18.5], gap: 4, top: 21,
+  overview: { pos: [-114, 88, -14], tgt: [2, 1, -1], fov: 30 },
+  overviewEx: { pos: [-120, 104, -15], tgt: [2, 9, -1], fov: 30 },
+  look: 8,
+  columnColor: 0x9aa0a4,
+  turnAtEnd: true,
+  route: [
+    [-18.5, 0, -42.0, 'The street, at the foot of the ramp'],
+    [-13.0, 0.4, -38.6],
+    [-6.0, 2.0, -35.2, 'Up the ramp, round its curve'],
+    [-2.5, 3.0, -33.4],
+    [0.0, 3.7, -31.4],
+    [0.9, 4.1, -29.0],
+    [0.4, 5.0, -20.0, 'Into the building'],
+    [-0.2, 5.9, -12.0],
+    [-0.2, 5.75, 0, 'The top of the ramp, in the core: the entrance to the Sert Gallery'],
+    [-0.2, 5.2, 12.0],
+    [0.5, 4.2, 30.0, 'Outside the building, down the ramp'],
+    [0.8, 4.0, 31.9],                                       // the ramp's far curve, on its middle line (measured
+    [2.5, 3.6, 34.3],                                       // across between the parapets, 3.3-3.7 m apart)
+    [4.9, 3.1, 36.2],
+    [8.2, 2.3, 38.4],
+    [11.6, 1.5, 40.5],
+    [15.0, 0.65, 42.7],
+    [17.4, 0.1, 44.2],                                      // the foot of the ramp
+    [19.6, 0, 45.6, 'The other street, at the foot of the ramp']   // the last station turns back (turnAtEnd); the viewer adds "· back"
+  ]
+});
+</script>
+</body>
+</html>
