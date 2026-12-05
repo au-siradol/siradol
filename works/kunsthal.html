@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kunsthal: the Floors</title>
+<script>
+// start the model download at once, before the stylesheet and alongside three.js (a script here waits for no CSS)
+window.khGlb = fetch('kunsthal/kunsthal.glb').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))));
+window.khGlb.catch(() => {});
+</script>
 <style>
 body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; color: #111; margin: 0; padding: 0 24px 8px; height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
 body > :is(.study-bar, .canvas-container, .panels) { width: 100%; flex-shrink: 0; }
@@ -86,11 +91,6 @@ canvas#view:focus { outline: none; }
   </div>
 </div>
 
-<script>
-// start the model download at once, alongside three.js, instead of after it
-window.khGlb = fetch('kunsthal/kunsthal.glb').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))));
-window.khGlb.catch(() => {});
-</script>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
