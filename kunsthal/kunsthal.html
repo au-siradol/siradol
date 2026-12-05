@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kunsthal · Floors & Columns</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeede7;color:#253731;font:14px system-ui,sans-serif}main{display:grid;grid-template-columns:300px 1fr;height:100dvh}aside{padding:30px 24px;background:#faf9f5;overflow:auto;border-right:1px solid #d4d8cf}h1{font-size:35px;letter-spacing:-1.5px;margin:4px 0}h2{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;margin:26px 0 12px;color:#68776c}.eyebrow{font-size:10px;letter-spacing:3px;color:#758176}.sub{margin:6px 0 20px;color:#607267;line-height:1.7}.level{display:flex;align-items:center;gap:9px;padding:9px 0;cursor:pointer}.level small{margin-left:auto;color:#788578}input{accent-color:#527b64}input[type=range]{width:100%}button,select{font:inherit;color:inherit;background:#fff;border:1px solid #ccd3c7;border-radius:6px;padding:9px;cursor:pointer}button:hover{background:#e4ebdf}.row{display:flex;gap:7px;margin:8px 0}.row>*{flex:1}.note{font-size:11px;line-height:1.75;color:#6a776c}details{border-top:1px solid #d8ded3;padding-top:14px;margin-top:24px}summary{cursor:pointer}a{color:#3b7156}.stage{position:relative;min-width:0;overflow:hidden}canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}.top{position:absolute;top:28px;left:30px;pointer-events:none}.top strong{font-size:13px;font-weight:500;letter-spacing:2px}.top p{font-size:12px;color:#718070}.bottom{position:absolute;bottom:24px;left:30px;right:30px;display:flex;justify-content:space-between;gap:16px;font-size:11px;color:#617160;pointer-events:none}.badge{background:#faf9f5e8;padding:9px 12px;border:1px solid #d2d9cc;border-radius:30px}.scale{border-bottom:2px solid #667d66;width:90px;text-align:center;padding-bottom:4px}.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}.warning{position:absolute;top:40%;left:20%;right:20%;padding:25px;background:white;display:none}output{float:right;font-size:12px;color:#52765a}@media(max-width:700px){main{grid-template-columns:1fr;grid-template-rows:60dvh auto;height:auto}.stage{grid-row:1;height:60dvh}aside{padding:20px;border:0}h1{font-size:28px}.top{top:16px;left:18px}.bottom{bottom:12px;left:18px;right:18px}.bottom .hint{display:none}}
+dialog{width:min(1200px,96vw);max-height:94dvh;border:1px solid #b7c4b4;border-radius:12px;background:#faf9f5;padding:18px;color:#253731}dialog::backdrop{background:#14251dc0}.refbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.refbar select{flex:1}.refimg{display:block;width:100%;max-height:75dvh;object-fit:contain;background:#fff;margin-top:12px}.reflabel{font-size:12px;line-height:1.6}#cutAxis{width:100%;margin:6px 0 12px}button:focus-visible,canvas:focus-visible{outline:2px solid #406e50;outline-offset:2px}
+</style></head><body><main><aside><div class="eyebrow">ROTTERDAM / OMA / REVISION 02</div><h1>Kunsthal</h1><p class="sub">โมเดลพื้นและเสา<br>แก้รูปทรงตาม P 9.1–P 9.10 และภาพ OMA</p>
+<h2>องค์ประกอบ</h2><label class="level"><input id="floors" type="checkbox" checked><span class="key" style="background:#c1c9b5"></span>พื้น</label><label class="level"><input id="columns" type="checkbox" checked><span class="key" style="background:#547263"></span>เสา</label><label class="level"><input id="ramps" type="checkbox" checked><span class="key" style="background:#c89765"></span>พื้นทางลาด</label>
+<h2>ระดับพื้น · เมตร</h2><div id="levels"></div>
+<h2>สำรวจโมเดล</h2><label>แยกชั้น <output id="explodeValue">0 ม.</output><input aria-label="ระยะแยกชั้น" id="explode" type="range" min="0" max="12" step="0.1" value="0"></label><label>แนวตัด <select id="cutAxis" aria-label="แนวตัด"><option value="1">จากเหนือ / ใต้</option><option value="0">จากตะวันออก / ตะวันตก</option></select></label><label>ตำแหน่งตัด <output id="cutValue">เต็มอาคาร</output><input aria-label="ตำแหน่งตัดอาคาร" id="cut" type="range" min="0" max="60" step="0.5" value="60"></label>
+<div class="row"><button data-view="iso">สามมิติ</button><button data-view="top">ผังพื้น</button></div><div class="row"><button data-view="front">รูปตัดขวาง</button><button data-view="side">รูปตัดยาว</button></div><div class="row"><button id="reference">เทียบแบบอ้างอิง</button></div><div class="row"><button id="reset">รีเซ็ต</button><button id="download">ดาวน์โหลด OBJ</button></div>
+<details><summary>ที่มาและขอบเขตความแม่นยำ</summary><p class="note">ใช้แบบ P 9.1–P 9.10 หน้าไฟล์ 204–209 ใน PDF ที่ให้มาเป็นหลัก แล้วตรวจความสัมพันธ์ของทางลาดกับแผนภาพ OMA และภาพอาคารจริง โมเดลอ้างอิงแบบเดิมก่อนการปรับทางเข้าในปี 2014</p><p class="note">ฉบับ 02 แก้ทางลาด Hellingstraat ให้ต่อจากนอกอาคาร แยกทางภายในกับภายนอก แก้ทางลาดเฉียงให้เริ่มจาก Hall 2 ผ่าน Hall 3 ถึงดาดฟ้า เพิ่มพื้นขั้นหอประชุม แก้ขอบเว้าของ Hall 3 และย้ายทิศเอียงเสาเป็นแนวเหนือ–ใต้ เสา Hall 3 เหลือห้าต้นตามเอกสาร</p><p class="note">ระยะราบถอดจากสเกลในผัง ระดับ 0 / 6.2 / 9.2 / 13.2 ม. วัดจากสเกลรูปตัด ไม่ใช่ตัวเลขระดับที่กำกับในแบบ เสาคอนกรีต 0.40 × 0.40 ม. และพื้น Hall 2 บางกว่าแผ่นคอนกรีตตามคำอธิบายโครงสร้างในหนังสือ ขนาดเสาเหล็ก เสากลม รายละเอียดขั้น และชั้นสำนักงานยังเป็นค่าประมาณ ไม่อ้างว่าเป็นแบบ as-built</p><p class="note">แสดงเฉพาะพื้นและเสา จึงไม่มีผนังรับน้ำหนัก คาน โครงหลังคา และฐานราก พื้นดาดฟ้าฝั่งตะวันตกเปิดดูได้ ส่วนหลังคาโลหะ Hall 2 ไม่ใช่พื้นใช้งานจึงไม่สร้าง ปุ่ม OBJ ส่งออกตำแหน่งประกอบจริงของชิ้นที่เปิดอยู่</p><p class="note"><a href="https://www.oma.com/projects/kunsthal" target="_blank" rel="noopener">โครงการและภาพจาก OMA</a><br><a href="https://www.balmondstudio.com/work/kunsthal-rotterdam.php" target="_blank" rel="noopener">โครงสร้าง — Balmond Studio</a><br><a href="https://kunsthal.nl/en/about-the-kunsthal/building/" target="_blank" rel="noopener">ข้อมูลอาคาร — Kunsthal</a></p></details></aside>
+<section class="stage"><div class="top"><strong>FLOORS & COLUMNS</strong><p id="status">ฉบับแก้ไข 02 · พื้น เสา และทางลาด</p></div><canvas id="canvas" aria-label="โมเดลสามมิติ Kunsthal หมุนโดยลาก ซูมด้วยล้อเมาส์ เลื่อนภาพด้วย Shift และลาก" tabindex="0"></canvas><div class="warning" id="warning">เบราว์เซอร์นี้ไม่รองรับ WebGL กรุณาเปิดไฟล์ใน Chrome, Safari หรือ Firefox ที่เปิดการเร่งกราฟิก</div><div class="bottom"><span class="badge hint">ลากเพื่อหมุน · ล้อเมาส์เพื่อซูม · Shift + ลากเพื่อเลื่อน</span><span class="badge" id="count"></span><span class="scale" id="scale">10 m</span></div></section></main>
+<dialog id="refs"><div class="refbar"><strong>เทียบแบบต้นฉบับ</strong><select id="refselect" aria-label="เลือกแบบอ้างอิง"></select><button id="closeRef">ปิด</button></div><img class="refimg" id="refimg" alt="แบบอ้างอิงจาก PDF ของผู้ใช้"><p class="reflabel" id="refcaption"></p></dialog><script>
+'use strict';
+const model=[], levels=[['ใต้ดิน','−3.50',true],['ระดับสวน','±0.00',true],['ระดับดินกั้นน้ำ','+6.20',true],['Hall 3','+9.20',true],['ทางขึ้น Hall 3 / ดาดฟ้า','6.20–13.20',true],['พื้นดาดฟ้าตะวันตก','+13.20',false]];
+const $=id=>document.getElementById(id);const palette={floors:[.73,.77,.67],columns:[.24,.38,.31],ramps:[.72,.47,.27]};
+function mesh(name,vertices,faces,level,kind='floors'){model.push({name,vertices,faces,level,kind});}
+function triangulate(p){
+ let area=p.reduce((s,v,i)=>{let w=p[(i+1)%p.length];return s+v[0]*w[1]-w[0]*v[1]},0);
+ let ids=Array.from({length:p.length},(_,i)=>i);if(area<0)ids.reverse();let out=[],guard=0;
+ const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ while(ids.length>3&&guard++<1000){let clipped=false;for(let k=0;k<ids.length;k++){let a=ids[(k+ids.length-1)%ids.length],b=ids[k],c=ids[(k+1)%ids.length];if(cross(p[a],p[b],p[c])<=1e-8)continue;
+ let inside=ids.some(j=>j!==a&&j!==b&&j!==c&&cross(p[a],p[b],p[j])>=-1e-8&&cross(p[b],p[c],p[j])>=-1e-8&&cross(p[c],p[a],p[j])>=-1e-8);if(inside)continue;out.push([a,b,c]);ids.splice(k,1);clipped=true;break;}
+ if(!clipped){let k=ids.findIndex((b,i)=>Math.abs(cross(p[ids[(i+ids.length-1)%ids.length]],p[b],p[ids[(i+1)%ids.length]]))<1e-8);if(k>=0)ids.splice(k,1);else throw Error('Polygon cannot triangulate');}}
+ if(ids.length===3)out.push(ids);return out;
+}
+function slab(name,p,z,level,kind='floors',thick=.32){let top=p.map(v=>[v[0],v[1],typeof z==='function'?z(v[0],v[1]):z]);let n=top.length,verts=top.concat(top.map(v=>[v[0],v[1],v[2]-thick])),faces=[];for(let [a,b,c]of triangulate(p))faces.push([a,b,c],[n+c,n+b,n+a]);for(let i=0;i<n;i++){let j=(i+1)%n;faces.push([i,n+i,n+j],[i,n+j,j]);}mesh(name,verts,faces,level,kind);}
+function rect(name,x0,y0,x1,y1,z,l,kind='floors',t=.32){slab(name,[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],z,l,kind,t);}
+function col(name,x,y,z0,z1,r,l,round=false,dx=0,dy=0){const n=round?16:4,a=round?0:Math.PI/4,rr=round?r:r*Math.SQRT2,v=[];for(let k=0;k<2;k++)for(let i=0;i<n;i++){let t=a+i*2*Math.PI/n;v.push([x+rr*Math.cos(t)+dx*k,y+rr*Math.sin(t)+dy*k,k?z1:z0]);}const f=[];for(let i=0;i<n;i++){let j=(i+1)%n;f.push([i,j,n+j],[i,n+j,n+i]);}for(let i=1;i<n-1;i++)f.push([0,i+1,i],[n,n+i,n+i+1]);mesh(name,v,f,l,'columns');}
+// P9.2-P9.6 share this frame. North is +Y; coordinates digitised in the 1800px spread.
+const P=pts=>pts.map(([u,v])=>[(u-137)/10.1333333333,(796-v)/10.1]);
+function poly(name,pts,z,l,kind='floors',t=.3){slab(name,P(pts),typeof z==='function'?(x,y)=>z(796-y*10.1):z,l,kind,t);model.at(-1).source='P9.2–P9.6';}
+function boxP(name,u0,v0,u1,v1,z,l,kind='floors',t=.3){poly(name,[[u0,v0],[u1,v0],[u1,v1],[u0,v1]],z,l,kind,t);}
+const park=0, dike=6.2, hall3=9.2, roof=13.2;
+const publicZ=v=>6.2*(v-97)/(707-97);
+const audZ=v=>v<234?6.2:v>558?1.5:6.2-(v-234)*4.7/324;
+const skewZ=v=>6.2+(v-234)*7/(723-234);
+const skewWest=v=>250+(v-234)*128/489;
+const gardenWest=v=>271+(v-234)*128/489;
+const skewEast=v=>334+(v-234)*131/489;
+// B1 outline mapped independently from P9.1; do not reuse page-205 image origin.
+poly('B1 | mechanical floor · P9.1',[[137,539],[282,539],[282,474],[310,474],[310,491],[745,491],[745,653],[137,613]],-3.5,0,'floors',.8);
+// Ground plate: service road cut is genuinely absent, not a rectangular hole approximation.
+poly('Park | west wing',[[137,190],[310,190],[310,205],[284,205],[284,470],[270,470],[270,556],[137,556]],0,1);
+boxP('Park | service corridor',270,402,284,556,0,1);
+boxP('Park | central services north',310,308,398,400,0,1);
+boxP('Park | central services south',310,402,398,556,0,1);
+poly('Park | loading and rear west',[[137,556],[745,556],[745,651],[637,638],[493,627],[350,619],[137,614]],0,1);
+boxP('Park | Hall 1',415,190,698,556,0,1,'floors',.28);
+boxP('Park | east gallery',698,190,745,556,0,1,'floors',.28);
+// Small service floor beside the west lift: leave the lift openings visible.
+boxP('Park | service strip',284,190,310,470,0,1);
+boxP('Park | southwest print room',137,704,284,796,0,1);
+poly('Park | southwest staff entrance',[[284,704],[310,704],[310,726],[336,726],[336,708],[398,708],[398,796],[284,796]],0,1);
+// Two distinct strips of Hellingstraat; original 1992 circuit, before 2014 entrance alterations.
+boxP('Hellingstraat | outside public ramp',310,97,373,707,publicZ,2,'ramps',.3);
+boxP('Hellingstraat | internal gallery ramp',373,148,398,707,publicZ,2,'ramps',.3);
+boxP('Hellingstraat | dike landing',310,707,398,857,6.2,2,'ramps',.3);
+// Auditorium slopes in the opposite direction. The terrace seating is floor geometry.
+boxP('Auditorium | sloping structural plate',137,234,284,558,audZ,2,'ramps',.34);
+boxP('Auditorium | lower entrance landing',137,558,284,610,1.5,2,'ramps',.34);
+for(let i=0;i<27;i++){let a=256+i*(302/27),b=256+(i+1)*(302/27),z=audZ(a)+.15;boxP('Auditorium | seating terrace '+(i+1),149,a,222,b,z,2,'ramps',Math.max(.14,z-audZ(b)));}
+// North cross-corridor links Hall 2 to the high end of the auditorium.
+poly('Dike | north cross-corridor',[[137,190],[745,190],[745,234],[415,234],[415,215],[398,215],[398,234],[137,234]],6.2,2,'floors',.18);
+// Main Hall 2 plate and adjacent gallery: curved south edge sampled from P9.4.
+poly('Dike | Hall 2',[[415,234],[698,234],[698,735],[640,729],[580,723],[520,718],[460,713],[398,707],[398,234]],6.2,2,'floors',.18);
+poly('Dike | east upper gallery',[[698,234],[745,234],[745,741],[698,735]],6.2,2,'floors',.18);
+poly('Dike | portico terrace',[[398,707],[460,713],[520,718],[580,723],[640,729],[698,735],[745,741],[745,848],[398,848]],6.2,2,'floors',.16);
+// Office block has intermediate floors, unlike the tall exhibition spaces.
+boxP('Office | mezzanine west',137,704,284,796,3.2,1);
+boxP('Office | mezzanine east',310,710,398,796,3.2,1);
+boxP('Office | press room',137,704,284,796,6.2,2);
+boxP('Office | press room landing',284,746,310,796,6.2,2);
+// Hall 3 exact indented outline. No two extra rows of interior columns.
+poly('Hall 3 | gallery slab',[[137,190],[415,190],[415,234],[245,234],[310,470],[271,470],[271,610],[137,610]],9.2,3,'floors',.38);
+boxP('Hall 3 | bridge above service road',137,610,284,704,9.2,3,'floors',.38);
+boxP('Hall 3 | southwest offices',137,704,284,796,9.2,3,'floors',.38);
+boxP('Hall 3 | office corridor',284,610,310,710,9.2,3,'floors',.38);
+boxP('Hall 3 | south office landing',284,746,310,796,9.2,3,'floors',.38);
+boxP('Hall 3 | balcony into Hall 2',415,190,488,219,9.2,3,'floors',.28);
+// Skew ramp runs from +6.2 to +13.2, passing Hall 3 at +9.2, not from Hall 3 upwards only.
+poly('Skew ramp | structural plate',[[250,234],[334,234],[465,723],[378,723]],skewZ,4,'ramps',.4);
+// Walking strip: actual shallow stepped ramp, not the entire garden width.
+for(let i=0;i<42;i++){let a=234+i*489/42,b=234+(i+1)*489/42,z=skewZ(b);poly('Skew ramp | shallow tread '+(i+1),[[skewWest(a),a],[gardenWest(a)-2,a],[gardenWest(b)-2,b],[skewWest(b),b]],z,4,'ramps',z-skewZ(a)+.04);}
+// Separate northern return flight beside the garden connects the north end of Hall 3.
+for(let i=0;i<18;i++){let a=234+i*190/18,b=234+(i+1)*190/18;poly('Hall 3 | return-flight tread '+(i+1),[[skewEast(a),a],[398,a],[398,b],[skewEast(b),b]],9.2-i*3/18,4,'ramps',.2);}
+// Roof terrace excludes Hall 2's metal roof; this is a floor-only model.
+poly('Roof | west deck',[[137,190],[271,190],[271,234],[333,470],[271,470],[271,766],[137,766]],13.2,5,'floors',.25);
+boxP('Roof | north bridge',271,190,398,234,13.2,5,'floors',.25);
+poly('Roof | south terrace',[[271,766],[271,796],[745,796],[745,766],[697,766],[697,723],[378,723],[373,709],[310,706],[310,615],[271,615]],13.2,5,'floors',.25);
+// Column positions: 400mm concrete sections; lean is along N–S, not east–west.
+let serial=0;
+function concrete(u,v,z0,z1,l,lean=true,name='West concrete'){let [x,y]=P([[u,v]])[0],k=lean?.135:0;col(name+' '+(++serial),x,y-k*z0,z0,z1,.2,l,false,0,-k*(z1-z0));}
+for(let u of [149.7,210.5,271.3])for(let v of [210,270.6,331.2,391.8,452.4,513,573.6]){
+ // Match each column intersection to the inclined floor; no gap at the slab.
+ let y0=P([[u,v]])[0][1],z=audZ(v);for(let q=0;q<5;q++)z=audZ(v+.135*z*10.1);
+ concrete(u,v,0,z-.34,1,true,'Restaurant');
+ if(u===210.5&&v>=452){concrete(u,v,8.05,8.82,2,true,'Auditorium truncated stump');}
+ else concrete(u,v,z,8.82,2,true,'Auditorium');
+}
+for(let v of [210,391.8,452.4,513,573.6])concrete(271.3,v,9.2,12.95,3,true,'Hall 3 five leaning columns');
+for(let u of [149.7,210.5,271.3])for(let [a,b,l]of [[0,2.9,1],[3.2,5.9,2],[6.2,8.82,3],[9.2,12.95,5]])concrete(u,766,a,b,l,false,'Office');
+// Five steel columns clad as trunks inside Hall 1; sixth lies in the loading zone.
+for(let [u,v]of [[504,217],[641,286],[504,354],[641,423],[504,492],[641,560]]){let [x,y]=P([[u,v]])[0];col('Hall 1 trunk-clad '+(++serial),x,y,0,6.02,.29,1,true);}
+// H-section steel columns, including members normally concealed in gallery walls.
+function steel(u,v,z0,z1,l,w=.32){let [x,y]=P([[u,v]])[0],h=w/2,t=.035;
+ let pts=[[-h,-h],[h,-h],[h,-h+t],[t/2,-h+t],[t/2,h-t],[h,h-t],[h,h],[-h,h],[-h,h-t],[-t/2,h-t],[-t/2,-h+t],[-h,-h+t]].map(([a,b])=>[x+a,y+b]);slab('Steel H column '+(++serial),pts,z1,l,'columns',z1-z0);}
+for(let v of [217,262.5,308,353.5,399,444.5,490,535.5,581,626.5,672,717.5]){
+ steel(698,v,6.2,13.0,2);if(v<=581)steel(698,v,0,6.02,1);
+ if(v<=626.5)steel(415,v,6.2,13.0,2);if(v<=581)steel(415,v,0,6.02,1);
+}
+// Five vertical pilotis lie on a different diagonal to the edges of the skew ramp.
+for(let [u,v]of [[316,263],[335,377],[354,492],[373,607],[392,721]]){let [x,y]=P([[u,v]])[0];col('Skew ramp pilotis '+(++serial),x,y,0,skewZ(v)-.4,.4,4,true);}
+// Three individual south portico supports; the western one is concrete.
+let [cx,cy]=P([[415,766]])[0];col('Portico square concrete',cx,cy,6.2,13,.25,2);steel(504,766,6.2,13,2,.42);steel(698,766,6.2,13,2);
+let [xx,yy]=P([[465,721]])[0];col('Hall 2 diagonal junction cruciform core',xx,yy,6.2,13,.16,2);
+
+levels.forEach(([name,z,on],i)=>{$('levels').insertAdjacentHTML('beforeend',`<label class="level"><input type="checkbox" data-level="${i}" ${on?'checked':''}>${name}<small>${z}</small></label>`)});
+const references=[["ผังระดับสวน · P9.2", "reference/perf-bef1914eda7a.png", "หน้าไฟล์ 205 ซ้าย — ตำแหน่งเสา Hall 1 และเสาปีกตะวันตก"], ["ผังระดับดินกั้นน้ำ · P9.4", "reference/perf-34f4a2cd2ebd.png", "หน้าไฟล์ 206 ซ้าย — Hall 2, ช่องถนนลอด, ทางลาดกลาง และหอประชุม"], ["ผัง Hall 3 · P9.5", "reference/perf-c12b32575d5e.png", "หน้าไฟล์ 206 ขวา — ขอบพื้น Hall 3 เว้าตามทางลาดเฉียง เสาทึบห้าต้นเรียงด้านตะวันออก สี่เหลี่ยมโปร่งเล็กในห้องไม่ใช้เป็นเสา"], ["ผังดาดฟ้า · P9.6", "reference/perf-62334d333eaa.png", "หน้าไฟล์ 207 ซ้าย — แยกพื้นระเบียงกับพื้นที่หลังคา Hall 2"], ["รูปตัดปีกตะวันตก · P9.8", "reference/perf-0851fce6992c.png", "หน้าไฟล์ 208 ซ้าย — พื้นหอประชุมลาดลง ทางขึ้น Hall 3 ลาดสวน และเสาเอียงแนวเหนือ–ใต้"], ["รูปตัดแนวทางลาด · P9.9", "reference/perf-76f9482364cc.png", "หน้าไฟล์ 208 ขวา — ตำแหน่งที่เส้นตัดผ่านทางลาดเฉียงไม่ใช่จุดต้นของทางลาด"], ["รูปตัด Hall 1 / Hall 2 · P9.10", "reference/perf-73fd455e3c10.png", "หน้าไฟล์ 209 ซ้าย — ความสูงชั้นและตำแหน่งใต้ดิน"]];
+references.forEach((r,i)=>$('refselect').add(new Option(r[0],i)));function showRef(){let r=references[+$('refselect').value];$('refimg').src=r[1];$('refcaption').textContent=r[2];}$('reference').onclick=()=>{showRef();$('refs').showModal();};$('refselect').onchange=showRef;$('closeRef').onclick=()=>$('refs').close();
+const canvas=$('canvas'),gl=canvas.getContext('webgl',{antialias:true,preserveDrawingBuffer:false});
+if(!gl){$('warning').style.display='block';throw Error('WebGL unavailable');}
+function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+const prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 p; attribute vec3 c; attribute float y; varying vec3 color; varying float wy; void main(){gl_Position=vec4(p,1.); color=c; wy=y;}'));gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,'precision mediump float; varying vec3 color; varying float wy; uniform float cut; void main(){if(wy>cut) discard;gl_FragColor=vec4(color,1.);}'));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);
+let buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);for(let [key,n,offset]of[['p',3,0],['c',3,12],['y',1,24]]){let loc=gl.getAttribLocation(prog,key);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,gl.FLOAT,false,28,offset);}gl.enable(gl.DEPTH_TEST);
+let az=.72,el=.52,zoom=1,pan=[0,0],expl=0,cut=60;
+function visible(o){return $(o.kind).checked&&document.querySelector(`[data-level="${o.level}"]`).checked;}
+function projected(v,lev){let x=v[0]-30,y=v[1]-30,z=v[2]-6+lev*expl-expl*2;let u=x*Math.cos(az)-y*Math.sin(az),d=x*Math.sin(az)+y*Math.cos(az),vv=z*Math.cos(el)+d*Math.sin(el),depth=-d*Math.cos(el)+z*Math.sin(el);let scale=Math.min(canvas.width,canvas.height)*.0092*zoom;return [(u*scale+pan[0]*Math.min(devicePixelRatio,2))/(canvas.width/2),(vv*scale-pan[1]*Math.min(devicePixelRatio,2))/(canvas.height/2),-depth/300];}
+// Geometry is fixed: compute face shading and crease edges once, not on every drag.
+for(const o of model){o.faceColors=o.faces.map(f=>{let [a,b,c]=f.map(i=>o.vertices[i]),ab=b.map((v,i)=>v-a[i]),ac=c.map((v,i)=>v-a[i]),n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],norm=Math.hypot(...n)||1;let shade=.64+.36*Math.abs((n[0]*.3+n[1]*-.4+n[2]*.86)/norm),color=palette[o.kind].map(v=>v*shade);return color;});const edgeMap=new Map();for(let f of o.faces){let a=o.vertices[f[0]],b=o.vertices[f[1]],c=o.vertices[f[2]],u=b.map((v,i)=>v-a[i]),v=c.map((t,i)=>t-a[i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],len=Math.hypot(...n);n=n.map(t=>t/len);for(let j=0;j<3;j++){let e=[f[j],f[(j+1)%3]].sort((a,b)=>a-b),k=e.join(',');if(!edgeMap.has(k))edgeMap.set(k,{e,n,draw:true});else{let old=edgeMap.get(k);old.draw=Math.abs(old.n.reduce((s,t,i)=>s+t*n[i],0))<.99;}}}o.creaseEdges=[...edgeMap.values()].filter(e=>e.draw);}
+function render(){let dpr=Math.min(devicePixelRatio||1,2),r=canvas.getBoundingClientRect();const width=Math.round(r.width*dpr),height=Math.round(r.height*dpr);if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.932,.934,.900,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform1f(gl.getUniformLocation(prog,'cut'),cut>=60?1000:cut);const cutAxis=+$('cutAxis').value;let tri=[],edges=[],shown=0;for(let o of model){if(!visible(o))continue;shown++;let vs=o.vertices.map(v=>projected(v,o.level));for(let fi=0;fi<o.faces.length;fi++){const f=o.faces[fi],color=o.faceColors[fi];for(let i of f)tri.push(...vs[i],...color,o.vertices[i][cutAxis]);}
+// Crease edges only; discard coplanar triangle diagonals.
+for(let {e,draw}of o.creaseEdges)if(draw)for(let i of e){let p=[...vs[i]];p[2]-=.00006;edges.push(...p,.23,.32,.26,o.vertices[i][cutAxis]);}}
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(tri),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,tri.length/7);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(edges),gl.DYNAMIC_DRAW);gl.drawArrays(gl.LINES,0,edges.length/7);$('count').textContent=`${shown} องค์ประกอบ`;$('scale').style.width=(Math.min(r.width,r.height)*.0092*zoom*10)+'px';window.modelStats={objects:model.length,visible:shown,triangles:tri.length/21};}
+function reset(){az=.72;el=.52;zoom=1;pan=[0,0];expl=0;cut=60;$('cutAxis').value='1';$('status').textContent='ฉบับแก้ไข 02 · พื้น เสา และทางลาด';$('explode').value=0;$('cut').value=60;$('explodeValue').textContent='0 ม.';$('cutValue').textContent='เต็มอาคาร';document.querySelectorAll('[data-level]').forEach((e,i)=>e.checked=levels[i][2]);for(let k of ['floors','columns','ramps'])$(k).checked=true;render();}
+document.querySelectorAll('input[type=checkbox]').forEach(e=>e.onchange=render);$('explode').oninput=e=>{expl=+e.target.value;$('explodeValue').textContent=expl.toFixed(1)+' ม.';render();};$('cut').oninput=e=>{cut=+e.target.value;$('cutValue').textContent=cut===60?'เต็มอาคาร':cut.toFixed(1)+' ม.';render();};$('reset').onclick=reset;$('cutAxis').onchange=render;
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{let mode=b.dataset.view;[az,el]=mode==='top'?[0,Math.PI/2]:mode==='front'?[0,0]:mode==='side'?[Math.PI/2,0]:[.72,.52];pan=[0,0];$('status').textContent=b.textContent+' · 60 × 60 m';render();});
+let pointers=new Map(),prev=null,pinch=0;canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);prev=[e.clientX,e.clientY];};canvas.onpointermove=e=>{if(!pointers.has(e.pointerId))return;let dx=e.clientX-prev[0],dy=e.clientY-prev[1];pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===2){let a=[...pointers.values()],dist=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);if(pinch)zoom=Math.max(.25,Math.min(6,zoom*dist/pinch));pinch=dist;}else if(e.shiftKey||e.buttons===2){pan[0]+=dx;pan[1]+=dy;}else{az+=dx*.007;el=Math.max(-1.5,Math.min(1.57,el+dy*.007));}prev=[e.clientX,e.clientY];render();};for(let evt of ['pointerup','pointercancel'])canvas.addEventListener(evt,e=>{pointers.delete(e.pointerId);pinch=0;});canvas.oncontextmenu=e=>e.preventDefault();canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.25,Math.min(6,zoom*Math.exp(-e.deltaY*.001)));render();},{passive:false});canvas.onkeydown=e=>{if(e.key.startsWith('Arrow')){e.preventDefault();az+=(e.key==='ArrowLeft'?-.1:e.key==='ArrowRight'?.1:0);el=Math.max(-1.5,Math.min(1.57,el+(e.key==='ArrowUp'?.1:e.key==='ArrowDown'?-.1:0)));render();}};
+$('download').onclick=()=>{let out=['# Kunsthal floor and column study; metres; Z up; approximate dimensions'],offset=1;for(let o of model.filter(visible)){out.push('o '+o.name.replaceAll(' ','_'));for(let v of o.vertices)out.push('v '+v.map(n=>n.toFixed(4)).join(' '));for(let f of o.faces)out.push('f '+f.map(i=>i+offset).join(' '));offset+=o.vertices.length;}let url=URL.createObjectURL(new Blob([out.join('\n')],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download='kunsthal-floors-columns.obj';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};new ResizeObserver(render).observe(canvas.parentElement);render();
+</script></body></html>
