@@ -90,13 +90,13 @@ const ground = [
   [5.08, 3.39], [5.08, -2.92], [5.08, -6.46],                                     // 12 inside the glass, 21, 24
   [-4.42, -6.99], [-4.42, -9.94], [0.33, -9.94], [5.08, -9.94],                   // 27, 32, 31, 30
   [-4.42, 2.06], [-2.51, -1.29],
-  [-1.02, 2.06, SQ, 'square'], [-1.02, -2.24, SQ, 'square'], [-1.02, -6.54, SQ, 'square'],   // 13, 18, 25
+  [-1.075, 2.06, SQ, 'square'], [-1.075, -2.24, SQ, 'square'], [-1.075, -6.54, SQ, 'square'],   // 13, 18, 25, their faces on the ramp's west edge
   [1.73, 2.06, SQ, 'square'], [1.73, -2.24, C], [1.73, -6.54, 0.11, 'square'],               // 14, 19, 26
   [0.33, -7.81, 0.11, 'square']                                                               // 28
 ].map(([x, z, ...rest]) => [x, z, G, onTerrace(x, z) ? FX : GT, ...(rest.length ? rest : [P])]);
 export const columns = [
   ...ground,
-  ...col(F, FT, [-4.42, -6.99], [-4.42, -2.54], [-4.42, 2.06], [-2.51, -1.29], [-1.02, -2.27], [-1.02, 2.06], [0.35, 2.06],
+  ...col(F, FT, [-4.42, -6.99], [-4.42, -2.54], [-4.42, 2.06], [-2.51, -1.29], [-1.135, -2.27], [-1.135, 2.06], [0.35, 2.06],   // the two by the ramp with their faces on its hole's edge
     [0.33, -9.94], [-4.42, 4.31], [0.33, 4.31], [5.08, 4.31], [0.33, 9.06]).map(c => [...c, C]),
   [-4.42, 9.06, F, FT, P2], [5.08, 9.06, F, FT, P2],                             // 4 and 2 go on up with their pipes
   /* the pilotis of the two long sides go on up inside the facade to the roof: the plans do not show them (they are in
@@ -119,7 +119,7 @@ export const beams = [
   [-4.42, 9.06, -4.42, 4.31], [0.33, 9.06, 0.33, 4.31], [5.08, 9.06, 5.08, 4.31],
   [-0.87, 4.31, 1.73, 4.31],                     // behind the entrance door, under the first floor's column at (0.33, 4.31)
   [5.08, 3.39, 5.08, -5.25], [5.08, -5.25, 5.08, -6.46],
-  [-1.02, 2.06, 1.73, 2.06],                     // at the ramp's foot, under (0.35, 2.06)
+  [-1.075, 2.06, 1.73, 2.06],                    // at the ramp's foot, under (0.35, 2.06)
   [1.73, 2.06, 1.73, -6.54]
 ].map(([x0, z0, x1, z1]) => [x0, z0, x1, z1, BW, BD, onTerrace((x0 + x1) / 2, (z0 + z1) / 2) ? FX : GT]);
 

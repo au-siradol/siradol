@@ -298,7 +298,17 @@ function junctions(bands, ys) {
   }));
   return seg;
 }
-{ const w = wallSolid(WS), j = junctions(w.bands, w.ys), old = w.lines.attributes.position.array;
+/* the same where a wall or parapet meets a ramp's sloping top: junctions() knows only the level slabs, and a ramp's own
+   edge is dropped where a wall face runs on flush with its side. So a line up each flight at both edges of its lane, and
+   at each face of a parapet standing on it; the line test keeps them only where two surfaces meet at an angle. */
+function rampJunctions() {
+  const seg = [], line = (f, x, za, zb) => seg.push(x, yAt(f, za), za, x, yAt(f, zb), zb);
+  RP.flights.forEach(f => { const [a, b] = lane(f[0]); line(f, a, RP.s, RP.n); line(f, b, RP.s, RP.n); });
+  RP.parapets.forEach(([fi, x0, x1, za, zb]) => { const f = RP.flights[fi], [a, b] = lane(f[0]);
+    [x0, x1].forEach(x => { if (x >= a - 1e-3 && x <= b + 1e-3) line(f, x, za, zb); }); });
+  return seg;
+}
+{ const w = wallSolid(WS), j = [...junctions(w.bands, w.ys), ...rampJunctions()], old = w.lines.attributes.position.array;
   w.lines.setAttribute('position', new THREE.Float32BufferAttribute([...old, ...j], 3));
   pieces.push({ group: 'walls', code: 'W-00', geo: w.geo, lines: w.lines });
   console.log('walls joined:', WS.length, 'shapes,', w.bands.length, 'bands,', j.length / 6, 'junction lines'); }

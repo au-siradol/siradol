@@ -64,6 +64,7 @@ export function promenade(C) {
   // of a perpendicular partition. Use a small constant offset on Savoye walls.
   const wallMaterial = C.exposedWallHeights ? MAT.solid.clone() : MAT.solid;
   if (C.exposedWallHeights) wallMaterial.polygonOffsetFactor = 0;
+  if (C.builtStructureEdges) MAT.columns.side = THREE.DoubleSide;
   const ground = new THREE.Group(); scene.add(ground);
   // a line object from a geometry of segments (or a flat array of their ends)
   const lines = (src, mat) => {
@@ -220,6 +221,13 @@ export function promenade(C) {
         return;
       }
       geo.computeBoundingBox();
+      if (k === 'columns' && C.builtStructureEdges) {
+        // These storey-sized pieces already carry the exposed beam/post joint lines.
+        const L = levelOf(geo.boundingBox.min.y + 0.05);
+        levelOfCode[code] = L;
+        put(L, 'columns', geo);
+        return;
+      }
       if (k === 'columns') { cols.push(geo.index ? geo.toNonIndexed() : geo); cols[cols.length - 1].computeBoundingBox(); return; }
       const { min, max } = geo.boundingBox, L = levelOf((min.y + max.y) / 2);
       levelOfCode[code] = L;
@@ -264,7 +272,7 @@ export function promenade(C) {
     for (const [key, geos] of Object.entries(bins)) {
       const [L, k] = key.split('|'), geo = mergeGeometries(geos);
       levels[+L].add(new THREE.Mesh(geo, k === 'columns' ? MAT.columns : MAT.solid));
-      if (k === 'columns') levels[+L].add(lines(new THREE.EdgesGeometry(geo, 20), MAT.edge));
+      if (k === 'columns' && !C.builtStructureEdges) levels[+L].add(lines(new THREE.EdgesGeometry(geo, 20), MAT.edge));
     }
     for (const [L, geos] of Object.entries(lineBins)) levels[+L].add(lines(mergeGeometries(geos), MAT.edge));
     // the edges a wall stands flush on: a group in each level, shown while the walls are not
