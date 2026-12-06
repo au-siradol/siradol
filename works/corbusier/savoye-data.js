@@ -37,27 +37,27 @@ const stairHole = [[-4.33, -0.05], [-2.80, -0.05], ...arc(-2.80, 1.0, 1.05, -90,
 /* the ramp: two lanes 1.15 m wide either side of a centre wall at x 0.33, each flight 8.70 m long from z 2.00 to
    -6.70, a landing from there to the north wall; up the east lane, round the landing, up the west lane. */
 export const ramp = {
-  east: [0.40, 1.55], west: [-0.95, 0.26], wall: [0.27, 0.39], s: 2.00, n: -6.70,
+  east: [0.40, 1.575], west: [-0.95, 0.26], wall: [0.27, 0.39], s: 2.00, n: -6.70,
   flights: [ // lane, y at z 2.00, y at z -6.70
     ['east', G, 1.55], ['west', 3.10, 1.55], ['east', F, 4.85], ['west', R, 4.85]
   ],
-  landings: [[1.55, -7.75], [4.85, -8.02]],   // height, north edge (the wall behind it)
+  landings: [[1.55, -7.75], [4.85, -8.025]],   // height, north edge (the wall behind it)
   thick: 0.25, parapet: 1.0,
   // parapets where a lane is open at the side: [flight, x0, x1, z from, z to, top no higher than]
   parapets: [[1, -1.07, -0.95, -3.40, 2.00, F], [2, 1.45, 1.55, -5.25, 2.00, FT]]
 };
 
 export const slabs = [
-  { code: 'F-01', y0: G - 0.28, y1: G + 0.02,  // the ground floor, inside the glass
-    outline: [[-6.20, -11.15], [6.95, -11.15], [6.95, hallC[1]], ...arc(hallC[0], hallC[1], hallR + 0.05, 0, 180).slice(1, -1), [-6.20, hallC[1]]] },
+  { code: 'F-01', y0: G, y1: G + 0.005,  // the ground floor, inside the glass: a skin on the ground, so its edge line is where it meets the ground
+    outline: [[-6.23, -11.15], [7.00, -11.15], [7.00, hallC[1]], ...arc(hallC[0], hallC[1], hallR + 0.05, 0, 180).slice(1, -1), [-6.23, hallC[1]]] },   // out to the faces of the chauffeur's and maids' walls
   { code: 'F-03', y0: GT, y1: F, outline: [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]],
-    holes: [[[-1.02, -8.02], [1.55, -8.02], [1.55, 1.95], [-1.02, 1.95]], stairHole] },
+    holes: [[[-1.025, -8.025], [1.575, -8.025], [1.575, 1.95], [-1.025, 1.95]], stairHole] },   // the ramp's hole, its edges on the faces of the walls round it
   { code: 'R-01', kind: 'roof', y0: FT, y1: R,  // the roof garden: open over the hanging garden and the ramp
-    outline: [[box[0], box[1]], [box[2], box[1]], [box[2], -5.25], [1.62, -5.25], [1.62, -8.02], [-1.02, -8.02], [-1.02, 1.95],
+    outline: [[box[0], box[1]], [box[2], box[1]], [box[2], -5.25], [1.545, -5.25], [1.545, -8.025], [-1.025, -8.025], [-1.025, 1.95],
       [0.33, 1.95], [0.33, 4.30], [box[2], 4.30], [box[2], box[3]], [box[0], box[3]]],
     holes: [stairHole] },
   { code: 'R-02', kind: 'roof', y0: TOP - 0.15, y1: TOP,  // the roof of the stair head
-    outline: [[-6.50, -0.20], [-2.80, -0.20], ...arc(-2.80, 0.95, 1.15, -90, 90).slice(1, -1), [-2.80, 2.10], [-4.26, 2.10], [-4.26, 4.40], [-6.50, 4.40]] }
+    outline: [[-6.50, -0.20], [-2.80, -0.20], ...arc(-2.80, 1.0, 1.20, -90, 90).slice(1, -1), [-2.80, 2.20], [-4.26, 2.20], [-4.26, 4.40], [-6.50, 4.40]] }
 ];
 
 /* columns, 0.28 m round, where the plans have them: from the floor they stand on to the slab over it */
@@ -92,7 +92,7 @@ export const walls = [
   g([[-6.13, -2.45], [-4.40, -2.45], [-4.40, -1.62]], 0.12),
   g([[-6.13, -5.60], [-2.10, -5.60]], 0.20),
   // first floor (the front all round is the facade below)
-  f([[-4.45, -11.00], [-4.45, -10.00], [-5.27, -10.00], [-5.27, -7.00], [-4.83, -7.00], [-4.83, 0.00]], 0.15),
+  f([[-4.45, -11.00], [-4.45, -10.00], [-5.27, -10.00], [-5.27, -7.00], [-4.83, -7.00], [-4.83, -0.11]], 0.15),
   f([[-4.83, -6.67], [-1.10, -6.67]], 0.12),
   f([[-1.10, 2.00], [-1.10, -8.10], [1.62, -8.10], [1.62, -5.25]], 0.15),        // round the ramp
   f([[1.62, -11.00], [1.62, -8.10]], 0.15, [[1.30, 2.00]]),
@@ -103,19 +103,19 @@ export const walls = [
   f([[-9.15, 1.30], [-6.25, 1.30]], 0.12),
   f([[-9.15, 4.30], [0.33, 4.30]], 0.15, [[0.15, 0.75], [3.55, 4.25], [7.15, 7.90]]), // the hall's south wall
   f([[-4.83, -1.25], [-2.93, -1.25]], 0.12),
-  f([[-3.85, -1.25], [-3.85, 0.00]], 0.10),
-  f([[-2.93, 0.00], [-2.93, -2.58], [-1.10, -2.58]], 0.12, [[3.56, 4.21]]),
-  f([[-4.83, 0.00], [-2.93, 0.00]], 0.12),
+  f([[-3.85, -1.25], [-3.85, -0.11]], 0.10),
+  f([[-2.93, -0.11], [-2.93, -2.58], [-1.10, -2.58]], 0.12, [[3.45, 4.10]]),
+  f([[-4.83, -0.11], [-2.93, -0.11]], 0.12),                                    // on the stair's hole, not over it
   f([[-6.47, 4.30], [-6.47, 10.10]], 0.15),                                       // the kitchen
   f([[-4.33, 4.30], [-4.33, 10.10]], 0.15, [[0.80, 1.65]]),
   // roof: the stair head, the solarium's screens, the bathroom's skylight curb
-  { p: [[-6.43, -0.13], [-2.80, -0.13], ...arc(-2.80, 0.95, 1.08, -90, 90).slice(1), [-4.33, 2.03], [-4.33, 4.33], [-6.43, 4.33], [-6.43, -0.13]],
+  { p: [[-6.43, -0.125], [-2.80, -0.125], ...arc(-2.80, 1.0, 1.125, -90, 90).slice(1), [-4.33, 2.125], [-4.33, 4.33], [-6.43, 4.33], [-6.43, -0.125]],   // its inside on the edge of the stair's hole
     t: 0.15, y0: R, y1: TOP, open: [[11.62, 12.37, R + D]] },
   { p: [[-9.15, 1.38], [-6.47, 1.38], [-6.47, 4.22], [-9.15, 4.22], [-9.15, 1.38]], t: 0.20, y0: R, y1: R + 0.40 },
   { spline: [[-7.38, 4.33], [-7.52, 6.25], [-6.62, 7.95], [-5.55, 8.50], [-4.13, 8.62], [-2.80, 8.40], [-1.63, 7.83]], t: 0.15, y0: R, y1: TOP },
   { p: [[-1.63, 7.83], [4.53, 7.83], [4.53, 9.22], [5.95, 9.22]], t: 0.15, y0: R, y1: TOP, open: [[0.13, 1.53, 9.00, 7.75]] }, // the window at the ramp's end
   { spline: [[5.95, 9.22], [7.00, 8.55], [7.52, 7.45], [7.60, 6.75], [7.30, 5.95], [6.70, 5.42], [5.70, 5.25]], t: 0.15, y0: R, y1: TOP },
-  { p: [[-1.10, 1.95], [-1.10, -8.10], [1.62, -8.10], [1.62, 1.95], [0.39, 1.95]], t: 0.15, y0: R, y1: R + 1.0 }, // round the ramp's hole
+  { p: [[-1.10, 1.95], [-1.10, -8.10], [1.62, -8.10], [1.62, -5.25]], t: 0.15, y0: R, y1: R + 1.0 }, // round the ramp's hole, where the roof is under it
   // the fireplace in the salon and its flue through the roof
   { box: [3.45, 8.20, 4.45, 9.95], y0: F, y1: F + 0.95 },
   { box: [3.80, 8.85, 4.20, 9.25], y0: F, y1: TOP + 0.20 }
@@ -131,7 +131,7 @@ export const facade = { t: 0.22, y0: GT + 0.07, y1: R,   // from just over the c
 /* window frames, no glass: { p path, y0, y1, n posts or every metres, rails [heights], skip [[s0, s1]] } */
 const hall = [[-6.13, -1.62], [-6.13, hallC[1]], ...arc(hallC[0], hallC[1], hallR, 180, 0).slice(1, -1), [6.90, hallC[1]], [6.90, -4.75]];
 export const frames = [
-  { p: hall, y0: G, y1: GT, every: 1.10, rails: [2.10], door: [-1.10, 1.83] },   // the curved glass round the hall, the entrance in its middle
+  { p: hall, y0: G + 0.005, y1: GT, every: 1.10, rails: [2.10], door: [-1.10, 1.83] },   // the curved glass round the hall, the entrance in its middle
   { p: [[0.40, 4.20], [9.75, 4.20]], y0: F, y1: FT, every: 1.17, rails: [F + 2.10] }, // the salon's sliding wall on the terrace
   { p: [[0.33, 2.00], [0.33, 4.20]], y0: F, y1: FT, every: 1.10, rails: [F + 2.10] }, // the hall's glass on the terrace
   { p: [[1.62, -5.25], [1.62, 1.95]], y0: F, y1: FT, every: 1.20, rails: [] },       // the ramp's glass on the terrace

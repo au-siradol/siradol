@@ -90,17 +90,18 @@ const add = (group, pre, geo) => { codes[pre] = (codes[pre] || 0) + 1; pieces.pu
 S.slabs.forEach(s => add(s.kind === 'roof' ? 'roof' : 'floors', s.kind === 'roof' ? 'R' : 'F', prism(s.outline, s.holes, s.y0, s.y1)));
 
 // the ramp: four flights, two landings, the centre wall, the side parapets
+const G0 = S.slabs.find(s => s.code === 'F-01').y1;            // the ground floor's top, where the ramp and its centre wall stand
 const RP = S.ramp, lane = n => RP[n], yAt = (f, z) => f[1] + (f[2] - f[1]) * (RP.s - z) / (RP.s - RP.n);
 RP.flights.forEach(f => {
-  const [x0, x1] = lane(f[0]), a = f[1], b = f[2], bot = y => Math.max(y - RP.thick, 0.02);
+  const [x0, x1] = lane(f[0]), a = f[1], b = f[2], bot = y => Math.max(y - RP.thick, G0);
   const poly = [[RP.s, a], [RP.n, b], [RP.n, bot(b)]];
-  if (bot(a) === 0.02 && b - RP.thick > 0.02) { const zc = RP.s - (RP.s - RP.n) * (0.02 + RP.thick - a) / (b - a); poly.push([zc, 0.02]); }
+  if (bot(a) === G0 && b - RP.thick > G0) { const zc = RP.s - (RP.s - RP.n) * (G0 + RP.thick - a) / (b - a); poly.push([zc, G0]); }
   poly.push([RP.s, bot(a)]);
   add('floors', 'RA', side(poly, x0, x1));
 });
 RP.landings.forEach(([y, zn]) => add('floors', 'F', boxXZ([RP.west[0], zn, RP.east[1], RP.n], y - RP.thick, y)));
 { const top = RP.flights[3], up = z => yAt(top, z) + RP.parapet;                 // the centre wall, up to the top lane's parapet
-  add('walls', 'W', side([[RP.s, 0.02], [RP.n, 0.02], [RP.n, up(RP.n)], [RP.s, up(RP.s)]], ...RP.wall)); }
+  add('walls', 'W', side([[RP.s, G0], [RP.n, G0], [RP.n, up(RP.n)], [RP.s, up(RP.s)]], ...RP.wall)); }
 RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
   const f = RP.flights[fi], lo = z => yAt(f, z) - RP.thick, hi = z => Math.min(yAt(f, z) + RP.parapet, cap);
   const zs = [za, zb]; const zc = RP.s - (RP.s - RP.n) * (cap - RP.parapet - f[1]) / (f[2] - f[1]); if (zc > za && zc < zb) zs.splice(1, 0, zc);
@@ -150,22 +151,23 @@ S.walls.forEach(w => {
   if (s < L - 0.01) bandS(s === 0 ? P : cut(P, s, L), w.t, w.y0, w.y1);
 });
 
-// window frames, no glass: posts, a rail at the sill and the head, and any transoms
+/* window frames, no glass, drawn as single lines, with no thickness: a line up each post, along the sill, the head
+   and any transom. They go with the walls' lines (the Walls layer). */
+const FL = [];
 function frameS(P, y0, y1, every, rails, door) {
-  const L = plen(P), n = Math.max(1, Math.round(L / every)), m = 0.06, d = 0.08;
+  const L = plen(P), n = Math.max(1, Math.round(L / every));
   const inDoor = s => door && (() => { const q = at(P, s).p; return q[0] > door[0] + 0.01 && q[0] < door[1] - 0.01 && q[1] > 0; })();
-  const post = (s, u, v) => { const { p, d: dir } = at(P, s), nx = -dir[1], nz = dir[0];
-    prismS([[p[0] - dir[0] * u - nx * v, p[1] - dir[1] * u - nz * v], [p[0] + dir[0] * u - nx * v, p[1] + dir[1] * u - nz * v],
-      [p[0] + dir[0] * u + nx * v, p[1] + dir[1] * u + nz * v], [p[0] - dir[0] * u + nx * v, p[1] - dir[1] * u + nz * v]], [], y0, y1); };
-  for (let i = 0; i <= n; i++) { const s = L * i / n; if (!inDoor(s)) post(s, m / 2, d / 2); }
+  const post = s => { const { p } = at(P, s); FL.push(p[0], y0, p[1], p[0], y1, p[1]); };
+  const rail = (Q, y) => Q.slice(1).forEach((q, i) => FL.push(Q[i][0], y, Q[i][1], q[0], y, q[1]));
+  for (let i = 0; i <= n; i++) { const s = L * i / n; if (!inDoor(s)) post(s); }
   let spans = [[0, L]];
-  if (door) {                                       // the door: no rail under it, a post either side
+  if (door) {                                       // the door: no sill under it, a post either side
     const sd = []; for (let i = 0; i <= 400; i++) { const s = L * i / 400; if (inDoor(s)) sd.push(s); }
-    if (sd.length) { const a = sd[0], b = sd[sd.length - 1]; spans = [[0, a], [b, L]]; [a, b].forEach(s => post(s, 0.05, 0.05)); }
+    if (sd.length) { const a = sd[0], b = sd[sd.length - 1]; spans = [[0, a], [b, L]]; [a, b].forEach(post); }
   }
-  spans.forEach(([a, b]) => bandS(cut(P, a, b), d, y0, y0 + m));
-  bandS(P, d, y1 - m, y1);
-  rails.forEach(h => bandS(P, d, h - m / 2, h + m / 2));
+  spans.forEach(([a, b]) => rail(cut(P, a, b), y0));
+  rail(P, y1);
+  rails.forEach(h => rail(P, h));
 }
 
 // the first floor's facade: two bands round the house and the piers between them, the strip window in four lengths a side
@@ -262,6 +264,93 @@ function wallSolid(list) {
 
 // the base: a grey plate, its top at 0, 6 m past the house
 const base = plain(new THREE.BoxGeometry(bx1 - bx0 + 12, 0.4, bz1 - bz0 + 12).translate((bx0 + bx1) / 2, -0.2, (bz0 + bz1) / 2));
+
+/* only the lines where the model's surface turns. A piece's edge can lie on another piece's face: a slab's edge on the
+   facade standing flush with it, the facade's foot inside the slab, a line buried in the ground. Each line is looked
+   at every 10 cm: round it, 6 mm out, 12 points are tested inside or outside the solids. Where the inside is one half
+   of the circle the surface runs straight on across the line (or the line is inside or outside everything), and
+   that stretch of the line is dropped. The frames' lines are kept as they are: they have no solid of their own. */
+function solidTester(geos) {
+  const G = 0.5, list = geos.map(g => {
+    const P = g.attributes.position.array, cells = new Map(); g.computeBoundingBox(); const bb = g.boundingBox;
+    for (let i = 0; i < P.length; i += 9) {
+      const ax = P[i], ay = P[i + 1], az = P[i + 2], bx = P[i + 3], by = P[i + 4], bz = P[i + 5], cx = P[i + 6], cy = P[i + 7], cz = P[i + 8];
+      const det = (bz - az) * (cx - ax) - (bx - ax) * (cz - az); if (Math.abs(det) < 1e-12) continue;   // a wall face: a vertical ray does not cross it
+      const t = [ax, ay, az, bx, by, bz, cx, cy, cz, det];
+      for (let x = Math.floor(Math.min(ax, bx, cx) / G); x <= Math.floor(Math.max(ax, bx, cx) / G); x++)
+        for (let z = Math.floor(Math.min(az, bz, cz) / G); z <= Math.floor(Math.max(az, bz, cz) / G); z++) {
+          const k = x * 100003 + z; (cells.get(k) || cells.set(k, []).get(k)).push(t); }
+    }
+    return { bb, cells };
+  });
+  // inside a piece: an odd number of its faces over the point (a ray straight up)
+  return (x, y, z) => {
+    x += 1.37e-5; z += 2.11e-5;
+    for (const { bb, cells } of list) {
+      if (x < bb.min.x || x > bb.max.x || y < bb.min.y || y > bb.max.y || z < bb.min.z || z > bb.max.z) continue;
+      const ts = cells.get(Math.floor(x / G) * 100003 + Math.floor(z / G)); if (!ts) continue;
+      let n = 0;
+      for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of ts) {
+        // in plan, p = a + s (b - a) + r (c - a)
+        const D = (bx - ax) * (cz - az) - (cx - ax) * (bz - az), s = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / D, r = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / D;
+        if (s < 0 || r < 0 || s + r > 1) continue;
+        if (ay + s * (by - ay) + r * (cy - ay) > y) n++;
+      }
+      if (n % 2) return true;
+    }
+    return false;
+  };
+}
+function creaseLines(arr, inside, taken = () => false) {
+  const out = [], E = 0.006, N = 12, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
+  const crease = p => {
+    const occ = []; for (let k = 0; k < N; k++) { const t = (k + 0.5) / N * 2 * Math.PI, c = Math.cos(t) * E, s = Math.sin(t) * E;
+      occ.push(inside(p.x + u.x * c + v.x * s, p.y + u.y * c + v.y * s, p.z + u.z * c + v.z * s)); }
+    const n = occ.filter(Boolean).length; if (n === 0 || n === N) return false;
+    let changes = 0; for (let k = 0; k < N; k++) if (occ[k] !== occ[(k + 1) % N]) changes++;
+    return !(changes === 2 && n === N / 2);          // one half in, one half out: a flat surface runs on across the line
+  };
+  for (let i = 0; i < arr.length; i += 6) {
+    a.fromArray(arr, i); b.fromArray(arr, i + 3); d.subVectors(b, a); const L = d.length(); if (L < 1e-6) continue; d.divideScalar(L);
+    u.set(Math.abs(d.y) < 0.9 ? 0 : 1, Math.abs(d.y) < 0.9 ? 1 : 0, 0).cross(d).normalize(); v.crossVectors(d, u);
+    const m = Math.max(2, Math.ceil(L / 0.1)), keep = [];
+    for (let k = 0; k <= m; k++) { const p = a.clone().addScaledVector(d, L * Math.min(Math.max(k / m, 0.002), 0.998)); keep.push(!taken(p, d) && crease(p)); }
+    // each run of kept points becomes a line, half a step past its end points (or to the line's own ends)
+    for (let k = 0; k <= m; k++) {
+      if (!keep[k] || (k > 0 && keep[k - 1])) continue;
+      let k1 = k; while (k1 < m && keep[k1 + 1]) k1++;
+      const t0 = k === 0 ? 0 : (k - 0.5) / m, t1 = k1 === m ? 1 : (k1 + 0.5) / m;
+      out.push(...a.clone().addScaledVector(d, L * t0).toArray(), ...a.clone().addScaledVector(d, L * t1).toArray());
+    }
+  }
+  return out;
+}
+// a line already drawn by another piece (the roof's edge and the facade's top, at the same place) is drawn once
+function lineGrid() {
+  const G = 0.25, cells = new Map(), key = (x, y, z) => `${Math.floor(x / G)},${Math.floor(y / G)},${Math.floor(z / G)}`;
+  const add = arr => { for (let i = 0; i < arr.length; i += 6) {
+    const s = arr.slice(i, i + 6), L = Math.hypot(s[3] - s[0], s[4] - s[1], s[5] - s[2]), n = Math.max(1, Math.ceil(L / (G / 2)));
+    const seen = new Set();
+    for (let k = 0; k <= n; k++) { const t = k / n, kk = key(s[0] + (s[3] - s[0]) * t, s[1] + (s[4] - s[1]) * t, s[2] + (s[5] - s[2]) * t);
+      if (seen.has(kk)) continue; seen.add(kk); (cells.get(kk) || cells.set(kk, []).get(kk)).push(s); } } };
+  const taken = (p, d) => (cells.get(key(p.x, p.y, p.z)) || []).some(s => {
+    const bx = s[3] - s[0], by = s[4] - s[1], bz = s[5] - s[2], l2 = bx * bx + by * by + bz * bz; if (!l2) return false;
+    if (Math.abs(bx * d.x + by * d.y + bz * d.z) < 0.999 * Math.sqrt(l2)) return false;          // not along the same line
+    let t = ((p.x - s[0]) * bx + (p.y - s[1]) * by + (p.z - s[2]) * bz) / l2; if (t < 0 || t > 1) return false;
+    return Math.hypot(s[0] + bx * t - p.x, s[1] + by * t - p.y, s[2] + bz * t - p.z) < 0.003; });
+  return { add, taken };
+}
+{ const t0 = performance.now(), inside = solidTester([...pieces.map(p => p.geo), base]), drawn = lineGrid(); let before = 0, after = 0;
+  pieces.forEach(p => {
+    const src = p.lines || new THREE.EdgesGeometry(p.geo, 20), arr = (src.index ? src.toNonIndexed() : src).attributes.position.array;
+    const kept = creaseLines(arr, inside, drawn.taken); drawn.add(kept);
+    if (p.code === 'W-00') kept.push(...FL);
+    before += arr.length / 6; after += kept.length / 6;
+    p.lines = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
+  });
+  console.log('lines:', before, '->', after, 'segments (frames', FL.length / 6, '),', Math.round(performance.now() - t0), 'ms');
+  window.linesNote = { before, after, frames: FL.length / 6 };
+}
 
 /* ---- view ---- */
 const canvas = document.getElementById('c'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
