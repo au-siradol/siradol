@@ -60,6 +60,10 @@ export function promenade(C) {
     glass: new THREE.MeshBasicMaterial({ color: 0xc9dde4, transparent: true, opacity: 0.4, depthWrite: false,
       side: THREE.DoubleSide, clippingPlanes: clip })
   };
+  // At a grazing angle a slope-scaled depth offset can expose the far edge
+  // of a perpendicular partition. Use a small constant offset on Savoye walls.
+  const wallMaterial = C.exposedWallHeights ? MAT.solid.clone() : MAT.solid;
+  if (C.exposedWallHeights) wallMaterial.polygonOffsetFactor = 0;
   const ground = new THREE.Group(); scene.add(ground);
   // a line object from a geometry of segments (or a flat array of their ends)
   const lines = (src, mat) => {
@@ -185,6 +189,7 @@ export function promenade(C) {
     const bins = {}, lineBins = {};                                  // level|kind -> geometries, merged below
     const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
     const cols = [], edges = [], bares = [], levelOfCode = {}, wallBins = {};      // wallBins: level|kind -> geometries
+    const rampOutlines = new Set();
     const WB = C.wallBreaks || BREAKS;
     const putWall = (k, geo) => sliceBands(geo.index ? geo.toNonIndexed() : geo, WB).forEach((g, L) => {
       if (g.attributes.position.count) (wallBins[`${Math.min(L, NL - 1)}|${k}`] = wallBins[`${Math.min(L, NL - 1)}|${k}`] || []).push(g); });
@@ -218,11 +223,17 @@ export function promenade(C) {
       if (k === 'columns') { cols.push(geo.index ? geo.toNonIndexed() : geo); cols[cols.length - 1].computeBoundingBox(); return; }
       const { min, max } = geo.boundingBox, L = levelOf((min.y + max.y) / 2);
       levelOfCode[code] = L;
+      if (C.exposedWallHeights && code.startsWith('RA-')) {
+        // Each inclined slab owns its perimeter as it lifts away from adjacent walls.
+        (lineBins[L] ||= []).push(new THREE.EdgesGeometry(geo, 20));
+        rampOutlines.add(code);
+      }
       put(L, 'solid', geo);
       const m = new THREE.Mesh(geo, pickMat); m.userData.level = L; m.name = o.name; pickable.push(m);
     });
     // each piece's own edge lines (worked out when the model was built), with its level
     for (const { o, code } of edges) {
+      if (rampOutlines.has(code)) continue;
       const L = levelOfCode[code];
       if (L === undefined) continue;
       const g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
@@ -259,6 +270,7 @@ export function promenade(C) {
     // the edges a wall stands flush on: a group in each level, shown while the walls are not
     const bareBins = {};
     for (const { o, code } of bares) {
+      if (rampOutlines.has(code)) continue;
       const L = levelOfCode[code]; if (L === undefined) continue;
       const g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
       if (o.geometry.index) g.setIndex(o.geometry.index.clone());
@@ -271,7 +283,7 @@ export function promenade(C) {
       if (k === 'lines') g.add(lines(new Float32Array(list.flat()), MAT.edge));
       else {
         const geo = mergeGeometries(list);
-        g.add(new THREE.Mesh(geo, k === 'glass' ? MAT.glass : MAT.solid));
+        g.add(new THREE.Mesh(geo, k === 'glass' ? MAT.glass : wallMaterial));
         if (k === 'walls' && C.exposedWallHeights) {
           // Work on the separated wall band: slicing creates new perimeter edges.
           // Keep horizontal boundaries at the slab junctions, excluding face diagonals.
@@ -294,7 +306,7 @@ export function promenade(C) {
       }
     }
     [...levels, ...wallGroups].forEach(g => g.children.slice().forEach(o => {
-      if (o.isMesh && !o.isLineSegments2 && (o.material === MAT.solid || o.material === MAT.columns)) addSil(o, g); }));
+      if (o.isMesh && !o.isLineSegments2 && (o.material === MAT.solid || o.material === wallMaterial || o.material === MAT.columns)) addSil(o, g); }));
     if (wallsBtn) wallsBtn.disabled = !Object.keys(wallBins).length;
     buildRoute();
     api.ready = true; need();
@@ -427,7 +439,7 @@ export function promenade(C) {
   }
   function applyExplode() {
     exposedEdges.forEach(o => { o.visible = ex > 0.01; });
-    if (C.exposedWallHeights) bareGroups.forEach((g, i) => { g.visible = ex > 0.01 || !wallGroups[i].visible; });
+    if (C.exposedWallHeights) bareGroups.forEach((g, i) => { g.visible = (i > 0 && ex > 0.01) || !wallGroups[i].visible; });
     if (line) {
       for (let i = 0; i <= line.segs; i++) {
         const d = off(line.ringL[i]);
@@ -592,7 +604,7 @@ export function promenade(C) {
   });
   // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
   const wallsBtn = document.getElementById('tWalls');
-  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach(g => { g.visible = !on || (C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
+  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach((g, i) => { g.visible = !on || (i > 0 && C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
   if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
   updateSteps();
   controls.addEventListener('start', () => { camAnim = null; });
