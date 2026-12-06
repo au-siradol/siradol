@@ -18,6 +18,7 @@ canvas { flex: 1; display: block; }
      Walls layer), "ground|B-1", and "edges|<code>" for each piece's lines. ?export=1 exports on load. -->
 <div id="bar"><b>Villa Savoye</b> <button id="export">Export GLB</button> <span id="say"></span></div>
 <canvas id="c"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
@@ -125,22 +126,47 @@ RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
 // columns
 S.columns.forEach(([x, z, y0, y1]) => add('columns', 'C', plain(new THREE.CylinderGeometry(S.columnR, S.columnR, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
 
-// walls, with their doors and windows
+/* walls, the facade and the window frames: every one of them a shape in plan stood up from one height to another.
+   They are gathered here as { outer, holes, y0, y1 } and joined into one solid (wallSolid below), so that where two
+   of them meet there is neither a seam line nor a gap. */
+const WS = [];
+const ccw = P => area(P) < 0 ? P.slice().reverse() : P, cw = P => area(P) > 0 ? P.slice().reverse() : P;
+const prismS = (outer, holes, y0, y1) => WS.push({ outer: ccw(outer), holes: (holes || []).map(cw), y0, y1 });
+const bandS = (P, t, y0, y1) => { const o = outline(P, t); prismS(o.outer, o.hole ? [o.hole] : [], y0, y1); };
+const boxS = ([x0, z0, x1, z1], y0, y1) => prismS([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], [], y0, y1);
+
 const spline = P => new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(p[0], 0, p[1]))).getPoints(48).map(v => [+v.x.toFixed(3), +v.z.toFixed(3)]);
 S.walls.forEach(w => {
-  if (w.box) { add('walls', 'W', boxXZ(w.box, w.y0, w.y1)); return; }
-  const P = w.spline ? spline(w.spline) : w.p, L = plen(P), open = (w.open || []).slice().sort((a, b) => a[0] - b[0]), parts = [];
+  if (w.box) { boxS(w.box, w.y0, w.y1); return; }
+  const P = w.spline ? spline(w.spline) : w.p, L = plen(P), open = (w.open || []).slice().sort((a, b) => a[0] - b[0]);
   let s = 0;
   open.forEach(([s0, s1, head, sill]) => {
-    if (s0 > s + 0.01) parts.push(band(cut(P, s, s0), w.t, w.y0, w.y1));
+    if (s0 > s + 0.01) bandS(cut(P, s, s0), w.t, w.y0, w.y1);
     const piece = cut(P, s0, s1);
-    if (head < w.y1 - 0.01) parts.push(band(piece, w.t, head, w.y1));        // the lintel
-    if (sill !== undefined) parts.push(band(piece, w.t, w.y0, sill));        // under a window
+    if (head < w.y1 - 0.01) bandS(piece, w.t, head, w.y1);              // the lintel
+    if (sill !== undefined) bandS(piece, w.t, w.y0, sill);              // under a window
     s = s1;
   });
-  if (s < L - 0.01) parts.push(band(s === 0 ? P : cut(P, s, L), w.t, w.y0, w.y1));
-  add('walls', 'W', merge(parts));
+  if (s < L - 0.01) bandS(s === 0 ? P : cut(P, s, L), w.t, w.y0, w.y1);
 });
+
+// window frames, no glass: posts, a rail at the sill and the head, and any transoms
+function frameS(P, y0, y1, every, rails, door) {
+  const L = plen(P), n = Math.max(1, Math.round(L / every)), m = 0.06, d = 0.08;
+  const inDoor = s => door && (() => { const q = at(P, s).p; return q[0] > door[0] + 0.01 && q[0] < door[1] - 0.01 && q[1] > 0; })();
+  const post = (s, u, v) => { const { p, d: dir } = at(P, s), nx = -dir[1], nz = dir[0];
+    prismS([[p[0] - dir[0] * u - nx * v, p[1] - dir[1] * u - nz * v], [p[0] + dir[0] * u - nx * v, p[1] + dir[1] * u - nz * v],
+      [p[0] + dir[0] * u + nx * v, p[1] + dir[1] * u + nz * v], [p[0] - dir[0] * u + nx * v, p[1] - dir[1] * u + nz * v]], [], y0, y1); };
+  for (let i = 0; i <= n; i++) { const s = L * i / n; if (!inDoor(s)) post(s, m / 2, d / 2); }
+  let spans = [[0, L]];
+  if (door) {                                       // the door: no rail under it, a post either side
+    const sd = []; for (let i = 0; i <= 400; i++) { const s = L * i / 400; if (inDoor(s)) sd.push(s); }
+    if (sd.length) { const a = sd[0], b = sd[sd.length - 1]; spans = [[0, a], [b, L]]; [a, b].forEach(s => post(s, 0.05, 0.05)); }
+  }
+  spans.forEach(([a, b]) => bandS(cut(P, a, b), d, y0, y0 + m));
+  bandS(P, d, y1 - m, y1);
+  rails.forEach(h => bandS(P, d, h - m / 2, h + m / 2));
+}
 
 // the first floor's facade: two bands round the house and the piers between them, the strip window in four lengths a side
 const FA = S.facade, [bx0, bz0, bx1, bz1] = S.box, t = FA.t;
@@ -151,8 +177,7 @@ const faces = {                                                       // along e
   E: { a: bz0 + t, b: bz1 - t, rect: (u0, u1) => [bx1 - t, u0, bx1, u1], line: u => [bx1 - t / 2, u] }
 };
 { const ring = [[bx0, bz0], [bx1, bz0], [bx1, bz1], [bx0, bz1]], inner = [[bx0 + t, bz0 + t], [bx0 + t, bz1 - t], [bx1 - t, bz1 - t], [bx1 - t, bz0 + t]];
-  add('walls', 'W', merge([prism(ring, [inner], FA.y0, FA.sill), prism(ring, [inner], FA.head, FA.y1)]));
-  const piers = [], frames = [];
+  prismS(ring, [inner], FA.y0, FA.sill); prismS(ring, [inner], FA.head, FA.y1);
   for (const [k, F] of Object.entries(faces)) {
     const start = (k === 'N' || k === 'S' ? bx0 : bz0) + FA.inset, end = (k === 'N' || k === 'S' ? bx1 : bz1) - FA.inset;
     const Ln = (end - start - FA.gap * (FA.lengths - 1)) / FA.lengths;
@@ -160,39 +185,80 @@ const faces = {                                                       // along e
     for (let i = 0; i < FA.lengths; i++) {
       const u0 = start + i * (Ln + FA.gap), u1 = u0 + Ln;
       if (i) cuts.push([u0 - FA.gap, u0]);
-      if (!(FA.open[k] || []).includes(i)) frames.push(frameGeo([F.line(u0), F.line(u1)], FA.sill, FA.head, Ln / FA.panes, []));
+      if (!(FA.open[k] || []).includes(i)) frameS([F.line(u0), F.line(u1)], FA.sill, FA.head, Ln / FA.panes, []);
     }
     cuts.push([end, F.b]);
-    cuts.forEach(([u0, u1]) => piers.push(boxXZ(F.rect(u0, u1), FA.sill, FA.head)));
+    cuts.forEach(([u0, u1]) => boxS(F.rect(u0, u1), FA.sill, FA.head));
   }
-  add('walls', 'W', merge(piers));
-  frames.forEach(g => add('walls', 'W', g));
 }
+S.frames.forEach(fr => frameS(fr.p, fr.y0, fr.y1, fr.every, fr.rails, fr.door));
 
-// window frames, no glass: posts, a rail at the sill and the head, and any transoms
-function frameGeo(P, y0, y1, every, rails, door) {
-  const L = plen(P), n = Math.max(1, Math.round(L / every)), parts = [], m = 0.06, d = 0.08;
-  const inDoor = s => door && (() => { const q = at(P, s).p; return q[0] > door[0] + 0.01 && q[0] < door[1] - 0.01 && q[1] > 0; })();
-  for (let i = 0; i <= n; i++) {
-    const s = L * i / n; if (inDoor(s)) continue;
-    const { p, d: dir } = at(P, s), nx = -dir[1], nz = dir[0], u = m / 2, v = d / 2;
-    parts.push(prism([[p[0] - dir[0] * u - nx * v, p[1] - dir[1] * u - nz * v], [p[0] + dir[0] * u - nx * v, p[1] + dir[1] * u - nz * v],
-      [p[0] + dir[0] * u + nx * v, p[1] + dir[1] * u + nz * v], [p[0] - dir[0] * u + nx * v, p[1] - dir[1] * u + nz * v]], [], y0, y1));
+/* the join, done in plan, height band by height band (ClipperLib, in millimetres): between each two heights where any
+   piece starts or stops, the shapes standing there are joined into one, first grown by 2 cm and shrunk back, so a gap
+   under 4 cm closes; its sides are stood up. At each height, the part of the band below not covered by the band above
+   is a top face, the part above not over the band below an underside. The lines are worked out from the same shapes:
+   round each top face and underside, and up each corner that turns by more than 20 degrees. */
+function wallSolid(list) {
+  const C = ClipperLib, K = 1000, CLOSE = 20, SLIVER = 2;
+  const toC = P => P.map(p => ({ X: Math.round(p[0] * K), Y: Math.round(p[1] * K) }));
+  const offset = (paths, dlt) => { const co = new C.ClipperOffset(2, 0.25), out = new C.Paths();
+    co.AddPaths(paths, C.JoinType.jtMiter, C.EndType.etClosedPolygon); co.Execute(out, dlt); return out; };
+  const clip = (a, b, type) => { const c = new C.Clipper(), out = new C.Paths();
+    c.AddPaths(a, C.PolyType.ptSubject, true); if (b) c.AddPaths(b, C.PolyType.ptClip, true);
+    c.Execute(type, out, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero); return out; };
+  const ys = [...new Set(list.flatMap(w => [Math.round(w.y0 * K), Math.round(w.y1 * K)]))].sort((a, b) => a - b);
+  const bands = [];
+  for (let i = 0; i < ys.length - 1; i++) {
+    const on = list.filter(w => Math.round(w.y0 * K) <= ys[i] && Math.round(w.y1 * K) >= ys[i + 1]);
+    const paths = on.flatMap(w => [toC(w.outer), ...w.holes.map(toC)]);
+    const u = paths.length ? clip(paths, null, C.ClipType.ctUnion) : [];
+    bands.push(u.length ? C.Clipper.CleanPolygons(offset(offset(u, CLOSE), -CLOSE), 1) : []);
   }
-  let spans = [[0, L]];
-  if (door) {                                       // the door: no rail under it, a post either side
-    const sd = []; for (let i = 0; i <= 400; i++) { const s = L * i / 400; if (inDoor(s)) sd.push(s); }
-    if (sd.length) { const a = sd[0], b = sd[sd.length - 1]; spans = [[0, a], [b, L]];
-      [a, b].forEach(s => { const { p, d: dir } = at(P, s), nx = -dir[1], nz = dir[0];
-        parts.push(prism([[p[0] - dir[0] * 0.05 - nx * 0.05, p[1] - dir[1] * 0.05 - nz * 0.05], [p[0] + dir[0] * 0.05 - nx * 0.05, p[1] + dir[1] * 0.05 - nz * 0.05],
-          [p[0] + dir[0] * 0.05 + nx * 0.05, p[1] + dir[1] * 0.05 + nz * 0.05], [p[0] - dir[0] * 0.05 + nx * 0.05, p[1] - dir[1] * 0.05 + nz * 0.05]], [], y0, y1)); }); }
+  const pos = [], seg = [];
+  const V = (X, y, Y) => [X / K, y / K, Y / K];
+  const tri = (a, b, c) => pos.push(...a, ...b, ...c);
+  const line = (a, b) => seg.push(...a, ...b);
+  // a set of paths (outers and holes mixed) as faces at height y: grouped into outers with their holes, then triangulated
+  function cap(paths, y) {
+    const outers = paths.filter(p => C.Clipper.Orientation(p)), holes = paths.filter(p => !C.Clipper.Orientation(p));
+    const owner = h => outers.find(o => C.Clipper.PointInPolygon(h[0], o) !== 0 && Math.abs(C.Clipper.Area(o)) > Math.abs(C.Clipper.Area(h)));
+    outers.forEach(o => {
+      const hs = holes.filter(h => owner(h) === o), v2 = p => p.map(q => new THREE.Vector2(q.X, q.Y));
+      const all = [o, ...hs].flat();
+      THREE.ShapeUtils.triangulateShape(v2(o), hs.map(v2)).forEach(([a, b, c]) => tri(V(all[a].X, y, all[a].Y), V(all[b].X, y, all[b].Y), V(all[c].X, y, all[c].Y)));
+    });
+    paths.forEach(p => p.forEach((q, i) => { const r = p[(i + 1) % p.length]; line(V(q.X, y, q.Y), V(r.X, y, r.Y)); }));
   }
-  spans.forEach(([a, b]) => parts.push(band(cut(P, a, b), d, y0, y0 + m)));
-  parts.push(band(P, d, y1 - m, y1));
-  rails.forEach(h => parts.push(band(P, d, h - m / 2, h + m / 2)));
-  return merge(parts);
+  const clean = paths => offset(offset(paths, -SLIVER), SLIVER).filter(p => Math.abs(C.Clipper.Area(p)) > 1e4);   // under 1 cm2: a sliver, not a face
+  for (let i = 0; i < ys.length; i++) {
+    const below = i > 0 ? bands[i - 1] : [], above = i < bands.length ? bands[i] : [];
+    const top = below.length ? clean(above.length ? clip(below, above, C.ClipType.ctDifference) : below) : [];
+    const under = above.length ? clean(below.length ? clip(above, below, C.ClipType.ctDifference) : above) : [];
+    cap(top, ys[i]); cap(under, ys[i]);
+  }
+  // a side face (or a corner line) runs on up through every band that has the same edge (or corner): one tall face, not one a band
+  const sides = bands.map(paths => { const e = new Set(), c = new Set();
+    paths.forEach(p => p.forEach((q, j) => { const r = p[(j + 1) % p.length], o = p[(j - 1 + p.length) % p.length];
+      e.add(`${q.X},${q.Y},${r.X},${r.Y}`);
+      const a = Math.atan2(q.Y - o.Y, q.X - o.X), b = Math.atan2(r.Y - q.Y, r.X - q.X);
+      let turn = Math.abs(b - a); if (turn > Math.PI) turn = 2 * Math.PI - turn;
+      if (turn > 20 * Math.PI / 180) c.add(`${q.X},${q.Y}`); }));
+    return { e, c }; });
+  const upTo = (i, k, set) => { let j = i; while (j + 1 < bands.length && sides[j + 1][set].has(k)) j++; return ys[j + 1]; };
+  bands.forEach((paths, i) => {
+    const y0 = ys[i];
+    paths.forEach(p => p.forEach((q, j) => {
+      const r = p[(j + 1) % p.length], ek = `${q.X},${q.Y},${r.X},${r.Y}`, ck = `${q.X},${q.Y}`;
+      if (!(i > 0 && sides[i - 1].e.has(ek))) { const y1 = upTo(i, ek, 'e');
+        tri(V(q.X, y0, q.Y), V(r.X, y0, r.Y), V(r.X, y1, r.Y)); tri(V(q.X, y0, q.Y), V(r.X, y1, r.Y), V(q.X, y1, q.Y)); }
+      if (sides[i].c.has(ck) && !(i > 0 && sides[i - 1].c.has(ck))) line(V(q.X, y0, q.Y), V(q.X, upTo(i, ck, 'c'), q.Y));
+    }));
+  });
+  const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const lines = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
+  return { geo, lines, bands: bands.length };
 }
-S.frames.forEach(fr => add('walls', 'W', frameGeo(fr.p, fr.y0, fr.y1, fr.every, fr.rails, fr.door)));
+{ const w = wallSolid(WS); pieces.push({ group: 'walls', code: 'W-00', geo: w.geo, lines: w.lines }); console.log('walls joined:', WS.length, 'shapes,', w.bands, 'bands'); }
 
 // the base: a grey plate, its top at 0, 6 m past the house
 const base = plain(new THREE.BoxGeometry(bx1 - bx0 + 12, 0.4, bz1 - bz0 + 12).translate((bx0 + bx1) / 2, -0.2, (bz0 + bz1) / 2));
@@ -203,9 +269,9 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 500); camera.position.set(28, 30, 34);
 const controls = new OrbitControls(camera, canvas); controls.target.set(0, 3, 0); controls.update();
-const COL = { floors: 0xffffff, roof: 0xffffff, columns: 0xc4c8ca, walls: 0xf6f6f6 };
+const COL = { floors: 0xffffff, roof: 0xffffff, columns: 0xffffff, walls: 0xf6f6f6 };
 pieces.forEach(p => {
-  p.lines = new THREE.EdgesGeometry(p.geo, 20);
+  p.lines = p.lines || new THREE.EdgesGeometry(p.geo, 20);
   p.mesh = new THREE.Mesh(p.geo, new THREE.MeshBasicMaterial({ color: COL[p.group], side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   p.edge = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial({ color: 0x7d8285 }));
   scene.add(p.mesh, p.edge);

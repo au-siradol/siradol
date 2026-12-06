@@ -50,8 +50,8 @@ export function promenade(C) {
     // pushed further back than the slabs: paving that lies at 0, level with the base, is drawn over it, not through it
     ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }),
-    // C.columnColor: a darker shade where the columns stand straight on the base, with no ground-floor slab between
-    columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xc4c8ca, clippingPlanes: clip,
+    // the columns white like the floors, read by their edge lines; C.columnColor gives a page another colour
+    columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xffffff, clippingPlanes: clip,
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
     // the edges as screen-wide lines, one CSS pixel whatever the screen, so they read from any distance
     edge: new LineMaterial({ color: 0x7d8285, linewidth: 1, clippingPlanes: clip }),
