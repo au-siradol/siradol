@@ -8,12 +8,12 @@
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <!-- everything the model needs starts loading at once, rather than one after another -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="corbusier/villa-savoye.glb?v=20261217" as="fetch" crossorigin>
+<link rel="preload" href="corbusier/villa-savoye.glb?v=20261221" as="fetch" crossorigin>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
-<link rel="modulepreload" href="corbusier/viewer.js?v=savoye-structure-4">
+<link rel="modulepreload" href="corbusier/viewer.js?v=savoye-structure-6">
 </head>
 <body class="study-page page-corbusier">
 
@@ -52,7 +52,7 @@
 </div>
 
 <script type="module">
-import { promenade } from './corbusier/viewer.js?v=savoye-structure-4';
+import { promenade } from './corbusier/viewer.js?v=savoye-structure-6';
 
 /* Villa Savoye, in the model's own metres: x across the house, z along the ramp, the curved glass of the entrance
    hall on the +z side; the ground floor at 0, the first floor at 3.12, the roof garden at 6.44.
@@ -80,12 +80,19 @@ import { promenade } from './corbusier/viewer.js?v=savoye-structure-4';
 const HC = [0.385, -0.33], HR = 7.965;                     // the curved glass's centre; the drive's radius about it
 const arc = deg => [HC[0] + HR * Math.cos(deg * Math.PI / 180), 0, HC[1] + HR * Math.sin(deg * Math.PI / 180)];
 const E = 0.975, W = -0.345, RS = 2.00, RN = -6.70;        // the lanes' middles; the ramp's south and north ends
+/* down a storey of the spiral stair, from its west flight's head (z 0.5, x -4.33) east, round the winders about
+   (-2.80, 1.0) and back west on the east flight (z 1.5): 6, 6 and 5 of its 17 risers */
+const down = (y1, y0) => { const h = r => y1 - (y1 - y0) * r / 17;
+  return [[-4.33, h(0), 0.5], [-2.80, h(6), 0.5],
+    ...[-60, -30, 0, 30, 60].map((a, i) => [-2.80 + 0.5 * Math.cos(a * Math.PI / 180), h(6 + i + 1), 1.0 + 0.5 * Math.sin(a * Math.PI / 180)]),
+    [-2.80, h(12), 1.5], [-4.33, h(17), 1.5]]; };
 const turn = y => [30, 60, 90, 120, 150].map(a => [0.315 + 0.66 * Math.cos(a * Math.PI / 180), y, RN - 0.66 * Math.sin(a * Math.PI / 180)]);
 
 promenade({
-  glb: 'corbusier/villa-savoye.glb?v=20261217',
+  glb: 'corbusier/villa-savoye.glb?v=20261221',
   breaks: [2.5, 5.7], gap: 5, top: 10.5,
   builtStructureEdges: true,
+  routeWidth: 0.05,                                        // the red line 5 cm wide, thin enough not to fill the view on the walk
   exposedWallHeights: [2.89, 2.92, 2.95, 3.12, 6.27, 6.30, 6.44],
   wallBreaks: [2.92, 6.30],                                // just over each wall top (2.89, 6.27), so a wall is never cut at its own top
   overview: { pos: [23, 25, 29], tgt: [0.3, 1.5, -0.4], fov: 30 },
@@ -113,7 +120,17 @@ promenade({
     [5.65, 3.12, 6.2],
     [5.65, 3.12, 2.4],                                      // out between a column and a post of the sliding wall
     [5.65, 3.12, -3.4, 'Terrace garden'],
-    [3.3, 3.12, -3.4],                                      // round the terrace, not back on itself
+    [6.3, 3.12, -4.4],                                      // into the shelter, the covered end of the terrace (Sbriglio p. 70)
+    [6.3, 3.12, -9.4],
+    [4.2, 3.12, -9.4],                                      // through the boudoir's door, in the shelter's wall (x 5.05)
+    [2.6, 3.12, -9.4],
+    [2.6, 3.12, -6.9],
+    [3.3, 3.12, -6.6, 'The boudoir', { face: [3.3, 6.0] }], // turned round, the salon across the garden through its square window
+    [4.2, 3.12, -6.9],
+    [4.2, 3.12, -9.1],
+    [5.4, 3.12, -9.1],                                      // out again, inside the way in, so the line never crosses itself
+    [5.4, 3.12, -4.6],
+    [3.3, 3.12, -3.4],
     [3.3, 3.12, 3.4],
     [E, 3.12, 3.4],
     [E, 3.95, -2.35, 'The ramp, outside'],
@@ -122,7 +139,19 @@ promenade({
     [W, 4.78, RN],
     [W, 6.44, RS],
     [W, 6.44, 2.7],
-    [-0.8, 6.44, 5.8, 'Roof garden, the solarium']          // the end of the ramp, facing the window in the solarium's screen
+    [-0.8, 6.44, 5.4, 'Roof garden, the solarium', { face: [-0.8, 9.0] }],   // the ramp's end, facing the window in the screen (x -1.5 to -0.1, sill 7.75, head 9.00, at z 7.83)
+    [-0.8, 6.44, 6.6],
+    [-5.43, 6.44, 6.0],
+    [-5.43, 6.44, 4.33],                                    // the stair head's door (x -5.05 to -5.80)
+    [-5.43, 6.44, 3.2],
+    [-4.75, 6.44, 0.5],
+    ...down(6.44, 3.12),                                    // the spiral stair: the culmination passed, back down to the hall (p. 74)
+    [-4.6, 3.12, 1.5, 'Down the spiral stair'],             // the first floor's landing, the next flight beside
+    [-4.6, 3.12, 0.5],
+    ...down(3.12, 0),
+    [-5.0, 0, 1.5],
+    [-5.0, 0, 3.0],
+    [-1.6, 0, 3.4, 'Back in the hall']                     // where the route began, the ramp ahead
   ]                                                        // (x -1.5 to -0.1, sill 7.75, head 9.00, at z 7.83)
 });
 </script>

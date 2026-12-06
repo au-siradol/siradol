@@ -352,11 +352,11 @@ export function promenade(C) {
 
   function buildRoute() {
     // the points as given; a leg the model has no stair or ramp for is marked on the point it leads to
-    const pts = [], names = [], gapTo = [];
+    const pts = [], names = [], faces = [], gapTo = [];
     let gapNext = false;
     for (const e of C.route) {
       if (e === 'gap') { gapNext = true; continue; }
-      pts.push(new THREE.Vector3(e[0], e[1], e[2])); names.push(e[3] || null); gapTo.push(gapNext); gapNext = false;
+      pts.push(new THREE.Vector3(e[0], e[1], e[2])); names.push(e[3] || null); faces.push(e[4] && e[4].face || null); gapTo.push(gapNext); gapNext = false;
     }
     /* every turn rounded (a quadratic curve starting and ending up to 1.5 m from the corner, never more than 45% of
        either leg; a station on a corner moves to its middle) */
@@ -404,7 +404,7 @@ export function promenade(C) {
     }
     const lifted = sam.map(q => q.clone().setY(q.y + LIFT));
     const curve = new Polyline(lifted), len = curve.len[curve.len.length - 1];
-    const geo = new THREE.TubeGeometry(curve, Math.ceil(len / 0.15), 0.07, 8, false);
+    const geo = new THREE.TubeGeometry(curve, Math.ceil(len / 0.15), C.routeWidth ? C.routeWidth / 2 : 0.07, 8, false);   // routeWidth: the line's width (m), 14 cm unless a page says
     // a missing leg dashed: 30 cm drawn, 30 cm left out
     const segs = geo.parameters.tubularSegments, rad = geo.parameters.radialSegments;
     if (inGap.some(v => v)) {
@@ -424,7 +424,7 @@ export function promenade(C) {
     names.forEach((name, i) => {
       if (!name) return;
       const j = Math.round(plan.len[at[i]] / total * n), here = curve.len[j];
-      stations.push({ name, j, here, p: sam[j].clone(), L: 0 });
+      stations.push({ name, j, here, p: sam[j].clone(), L: 0, face: faces[i] });
     });
     caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
     makeDots();
@@ -557,7 +557,9 @@ export function promenade(C) {
     const look = dd => { const t = Math.min(1, Math.max(0, (s.here + dd * LOOK) / line.total)), q = line.curve.getPoint(t);
       q.y += off(ringAt(t), exTo) - LIFT + EYE; return { q, gone: Math.abs(t * line.total - s.here) < 1 }; };
     let { q, gone } = look(d), dir;
-    if (!gone) dir = q.sub(pos);
+    // a station may say where it faces, [x, z], when the line runs on from it some other way (the boudoir's window)
+    if (s.face && d > 0) dir = new THREE.Vector3(s.face[0] - pos.x, 0, s.face[1] - pos.z);
+    else if (!gone) dir = q.sub(pos);
     else { const back = look(-d).q; dir = pos.clone().sub(back); }  // at the end of the line: keep facing the way it came
     dir.y *= 0.5;                                                    // on a ramp, look up or down it, but not steeply
     dir.normalize();
