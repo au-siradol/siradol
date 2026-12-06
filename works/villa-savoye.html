@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Villa Savoye: the Promenade</title>
-<link rel="stylesheet" href="corbusier/promenade.css?v=20261206">
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261207">
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 </head>
 <body class="study-page page-corbusier">
@@ -34,7 +34,7 @@
       </div>
     </div>
     <div class="pro">
-      <button type="button" class="tog" id="tWalls" title="Show or hide the walls and glass">Walls</button>
+      <button type="button" class="tog" id="tWalls" title="Show or hide the walls">Walls</button>
       <div class="seg" id="looks">
         <button type="button" data-l="solid" class="active">Solid</button>
         <button type="button" data-l="explode">Exploded</button>
@@ -47,7 +47,7 @@
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
-import { promenade } from './corbusier/viewer.js?v=20261206';
+import { promenade } from './corbusier/viewer.js?v=20261207';
 
 /* Villa Savoye, in the model's own metres: x across the house, z along the ramp, the curved glass of the entrance
    hall on the +z side; the ground floor at 0, the first floor at 3.10, the roof garden at 6.60.
@@ -56,11 +56,17 @@ import { promenade } from './corbusier/viewer.js?v=20261206';
    back on the west lane (x -0.9 to 0.3). The lower two are inside, the upper two out on the terrace garden.
    Drawn: one plain slab a level, without the model's finishes, rugs and tiles, its holes under the cupboards filled;
    the ramp redrawn as plain slabs from the tops of its flights (the outer one is laid in tiles, half of them missing
-   in the model); the spiral stair and the stair to the roof; the columns, the ragged ones redrawn round, and the
-   pilotis on the drive side with the round-ended beams over them. Furniture, the cupboards and the basement are left
-   out. The walls and the glass are a layer of their own, hidden until Walls is pressed; window frames and doors are
-   left out, so they read as openings.
-   The geometry is from a SketchUp model by another author (its name and link are not known yet). Checked against
+   in the model); the spiral stair and the stair to the roof. Furniture, the cupboards and the basement are left out.
+   The walls and the columns are not the model's (its walls did not follow the house, and its columns stood off the
+   floors): they are redrawn from the plans of a drawing sheet by Vishant Kumar shown on architecture-history.org
+   (image VS004), set on the model's 4.75 m column grid by the plans' column dots, the heights from its elevations;
+   so to within some 10-20 cm. Each wall stands from its floor to the slab over it, with the door openings of the
+   plans and a lintel over each; the first floor's front goes round the house with the strip window from 1.05 to
+   2.10 m over the floor, open where the terrace is; the solarium's screens rise to 9.40 with the window that ends the
+   ramp. No glass: the curved front of the entrance hall, the salon's sliding wall and the ramp's glazing are left
+   open. The walls are a layer of their own, hidden until Walls is pressed. Every column runs from its floor to the
+   slab over it, where the plans show it or where the model has it hidden in a wall.
+   The slabs, ramp and stairs are from a SketchUp model by another author (its name and link are not known yet). Checked against
    published descriptions (Cite de l'architecture fact sheet, Wikipedia, Designing Buildings, Structurae, areq.net):
    the house is 21.5 x 19 m and 9.40 m high, where the model has 21.5 x 19.3 m and 9.40; the pilotis stand 4.75 m
    apart, as the model's column lines do; the slabs reach out past the columns. Not checked: the storey heights, as
@@ -70,15 +76,16 @@ const R = 7.3, cz = -0.3;                                  // the drive round th
 const arc = deg => [R * Math.cos(deg * Math.PI / 180), 0, cz + R * Math.sin(deg * Math.PI / 180)];
 
 promenade({
-  glb: 'corbusier/villa-savoye.glb?v=20261206',
+  glb: 'corbusier/villa-savoye.glb?v=20261207',
   breaks: [2.5, 5.7], gap: 5, top: 10.5,
-  wallBreaks: [2.8, 6.3],                                  // the walls from each slab's underside up stand on that slab
+  wallBreaks: [2.85, 6.35],                                // just over each wall top (2.80, 6.30), so a wall is never cut at its own top
   overview: { pos: [23, 25, 29], tgt: [0.3, 1.5, -0.4], fov: 30 },
   overviewEx: { pos: [30, 39, 37], tgt: [0.3, 8, -0.4], fov: 30 },
   route: [
     [R, 0, -15, 'The drive, under the pilotis'],
     [R, 0, cz],
     arc(30),
+    arc(45),
     [...arc(60), 'Round the curved glass'],
     [1.0, 0, 6.9],
     [1.0, 0, 4.4, 'Entrance hall'],
@@ -90,6 +97,7 @@ promenade({
     [-0.3, 1.56, -6.6],
     [-0.3, 3.1, 1.95],
     [-0.3, 3.1, 3.2],
+    [0.8, 3.1, 4.3],                                     // into the salon, past its column at (0.33, 4.31)
     [2.6, 3.1, 6.4, 'Salon'],
     [6.2, 3.1, 4.6],
     [6.2, 3.1, 2.4],
