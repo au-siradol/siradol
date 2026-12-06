@@ -4,7 +4,8 @@
    Geometry: works/corbusier/build-model.html -> Export -> works/corbusier/<house>.glb, one mesh a piece named
    "floors|F-01" (floors, ramps, stairs), "roof|R-01", "columns|C-01", "ground|B-1", with the piece's edge lines as
    "edges|F-01". A house may also have "walls|W-01" (with "edges|W-01") and "glass|G-01": a layer of its own, hidden
-   until the page's Walls button (#tWalls) shows it.
+   until the page's Walls button (#tWalls) shows it; and "bare|F-01", a floor's edges that a wall stands flush on, drawn
+   only while the walls are hidden.
 
    The page passes:
      glb        the model
@@ -31,7 +32,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 export function promenade(C) {
   const canvas = document.getElementById('view');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // past 1.5 a retina screen draws twice the pixels for little gain
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));     // as works/kunsthal.html: a retina screen at its own sharpness
   renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
@@ -53,7 +54,7 @@ export function promenade(C) {
     // the columns white like the floors, read by their edge lines; C.columnColor gives a page another colour
     columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xffffff, clippingPlanes: clip,
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-    // the edges as screen-wide lines, one CSS pixel whatever the screen, so they read from any distance
+    // the edges as lines one screen pixel wide (the resolution is the drawing buffer's), as thin as works/kunsthal.html draws them
     edge: new LineMaterial({ color: 0x7d8285, linewidth: 1, clippingPlanes: clip }),
     groundEdge: new LineMaterial({ color: 0xa9acae, linewidth: 1 }),
     glass: new THREE.MeshBasicMaterial({ color: 0xc9dde4, transparent: true, opacity: 0.4, depthWrite: false,
@@ -122,6 +123,7 @@ export function promenade(C) {
   const levels = Array.from({ length: NL }, () => { const g = new THREE.Group(); scene.add(g); return g; });
   // the walls and glass, a group in each level (so they lift with it), shown or hidden together
   const wallGroups = levels.map(L => { const g = new THREE.Group(); g.visible = false; L.add(g); return g; });
+  const bareGroups = levels.map(L => { const g = new THREE.Group(); L.add(g); return g; });
   let ex = 0, exTo = 0;
   const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
   const off = (L, e = ex) => L * GAP * smooth(e);
@@ -180,7 +182,7 @@ export function promenade(C) {
     gltf.scene.updateMatrixWorld(true);
     const bins = {}, lineBins = {};                                  // level|kind -> geometries, merged below
     const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
-    const cols = [], edges = [], levelOfCode = {}, wallBins = {};      // wallBins: level|kind -> geometries
+    const cols = [], edges = [], bares = [], levelOfCode = {}, wallBins = {};      // wallBins: level|kind -> geometries
     const WB = C.wallBreaks || BREAKS;
     const putWall = (k, geo) => sliceBands(geo.index ? geo.toNonIndexed() : geo, WB).forEach((g, L) => {
       if (g.attributes.position.count) (wallBins[`${Math.min(L, NL - 1)}|${k}`] = wallBins[`${Math.min(L, NL - 1)}|${k}`] || []).push(g); });
@@ -188,6 +190,7 @@ export function promenade(C) {
       const [k, code] = o.name.split('|');
       if (C.omitPieces?.includes(code)) return;
       if (o.isLineSegments) {
+        if (k === 'bare') { bares.push({ o, code }); return; }
         if (k !== 'edges') return;
         if (code.startsWith('W-')) {                                 // a wall's lines, cut into the same bands as the walls
           const g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
@@ -251,6 +254,16 @@ export function promenade(C) {
       if (k === 'columns') levels[+L].add(lines(new THREE.EdgesGeometry(geo, 20), MAT.edge));
     }
     for (const [L, geos] of Object.entries(lineBins)) levels[+L].add(lines(mergeGeometries(geos), MAT.edge));
+    // the edges a wall stands flush on: a group in each level, shown while the walls are not
+    const bareBins = {};
+    for (const { o, code } of bares) {
+      const L = levelOfCode[code]; if (L === undefined) continue;
+      const g = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
+      if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+      g.applyMatrix4(o.matrixWorld);
+      (bareBins[L] = bareBins[L] || []).push(g.index ? g.toNonIndexed() : g);
+    }
+    for (const [L, geos] of Object.entries(bareBins)) bareGroups[+L].add(lines(mergeGeometries(geos), MAT.edge));
     for (const [key, list] of Object.entries(wallBins)) {
       const [L, k] = key.split('|'), g = wallGroups[+L];
       if (k === 'lines') g.add(lines(new Float32Array(list.flat()), MAT.edge));
@@ -553,7 +566,7 @@ export function promenade(C) {
   });
   // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
   const wallsBtn = document.getElementById('tWalls');
-  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
+  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach(g => { g.visible = !on; }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
   if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
   updateSteps();
   controls.addEventListener('start', () => { camAnim = null; });
@@ -564,7 +577,7 @@ export function promenade(C) {
     const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
     renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    MAT.edge.resolution.set(w, h); MAT.groundEdge.resolution.set(w, h);
+    const pr = renderer.getPixelRatio(); MAT.edge.resolution.set(w * pr, h * pr); MAT.groundEdge.resolution.set(w * pr, h * pr);
     need();
   }
   new ResizeObserver(resize).observe(canvas.parentElement);
