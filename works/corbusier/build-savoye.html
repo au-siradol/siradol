@@ -25,7 +25,7 @@ canvas { flex: 1; display: block; }
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const S = await import('./savoye-data.js?v=' + Date.now());
 
 const say = t => { document.getElementById('say').textContent = t; };
@@ -221,10 +221,10 @@ function exportGLB() {
   return new Promise((res, rej) => {
     const out = new THREE.Scene(), mat = new THREE.MeshBasicMaterial();
     pieces.forEach(p => {
-      const m = new THREE.Mesh(p.geo, mat); m.name = `${p.group}|${p.code}`; out.add(m);
+      const m = new THREE.Mesh(mergeVertices(p.geo, 1e-4), mat); m.name = `${p.group}|${p.code}`; out.add(m);   // shared corners: about half the file
       const l = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l);
     });
-    const b = new THREE.Mesh(base, mat); b.name = 'ground|B-1'; out.add(b);
+    const b = new THREE.Mesh(mergeVertices(base, 1e-4), mat); b.name = 'ground|B-1'; out.add(b);
     new GLTFExporter().parse(out, buf => fetch('/save/villa-savoye.glb', { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
   });
 }

@@ -24,18 +24,22 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 export function promenade(C) {
   const canvas = document.getElementById('view');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // past 1.5 a retina screen draws twice the pixels for little gain
   renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xffffff);
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 1000);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 300);    // a tight depth range, so an edge line is never lost in its face
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
+  controls.dampingFactor = 0.15;                                     // follows the hand, stops soon after it
   controls.maxPolarAngle = Math.PI * 0.495;
 
   const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), C.top);
@@ -47,13 +51,23 @@ export function promenade(C) {
     ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 }),
     // C.columnColor: a darker shade where the columns stand straight on the base, with no ground-floor slab between
-    columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xc4c8ca, clippingPlanes: clip }),
-    edge: new THREE.LineBasicMaterial({ color: 0x7d8285, clippingPlanes: clip }),
-    groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae }),
+    columns: new THREE.MeshBasicMaterial({ color: C.columnColor ?? 0xc4c8ca, clippingPlanes: clip,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    // the edges as screen-wide lines, one CSS pixel whatever the screen, so they read from any distance
+    edge: new LineMaterial({ color: 0x7d8285, linewidth: 1, clippingPlanes: clip }),
+    groundEdge: new LineMaterial({ color: 0xa9acae, linewidth: 1 }),
     glass: new THREE.MeshBasicMaterial({ color: 0xc9dde4, transparent: true, opacity: 0.4, depthWrite: false,
       side: THREE.DoubleSide, clippingPlanes: clip })
   };
   const ground = new THREE.Group(); scene.add(ground);
+  // a line object from a geometry of segments (or a flat array of their ends)
+  const lines = (src, mat) => {
+    const arr = Array.isArray(src) || ArrayBuffer.isView(src) ? src : (src.index ? src.toNonIndexed() : src).attributes.position.array;
+    return new LineSegments2(new LineSegmentsGeometry().setPositions(arr), mat);
+  };
+  // drawn only when something moves: the camera, the floors, a layer switched; need() asks for the next frame
+  let dirty = true;
+  const need = () => { dirty = true; };
 
   /* ================= the levels, for the exploded view =================
      A floor, ramp or roof goes with the level its middle height falls in, so a ramp between two floors stays whole
@@ -147,7 +161,7 @@ export function promenade(C) {
       if (k === 'walls' || k === 'glass') { putWall(k, geo); return; }      // not a floor: the route does not stand on it
       if (k === 'ground') {
         ground.add(new THREE.Mesh(geo, MAT.ground));
-        ground.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.groundEdge));
+        ground.add(lines(new THREE.EdgesGeometry(geo, 20), MAT.groundEdge));
         const m = new THREE.Mesh(geo, pickMat); m.userData.level = 0; m.name = 'ground'; pickable.push(m);
         return;
       }
@@ -190,18 +204,17 @@ export function promenade(C) {
     for (const [key, geos] of Object.entries(bins)) {
       const [L, k] = key.split('|'), geo = mergeGeometries(geos);
       levels[+L].add(new THREE.Mesh(geo, k === 'columns' ? MAT.columns : MAT.solid));
-      if (k === 'columns') levels[+L].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.edge));
+      if (k === 'columns') levels[+L].add(lines(new THREE.EdgesGeometry(geo, 20), MAT.edge));
     }
-    for (const [L, geos] of Object.entries(lineBins)) levels[+L].add(new THREE.LineSegments(mergeGeometries(geos), MAT.edge));
+    for (const [L, geos] of Object.entries(lineBins)) levels[+L].add(lines(mergeGeometries(geos), MAT.edge));
     for (const [key, list] of Object.entries(wallBins)) {
       const [L, k] = key.split('|'), g = wallGroups[+L];
-      if (k === 'lines') g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',
-        new THREE.Float32BufferAttribute(list.flat(), 3)), MAT.edge));
+      if (k === 'lines') g.add(lines(new Float32Array(list.flat()), MAT.edge));
       else g.add(new THREE.Mesh(mergeGeometries(list), k === 'glass' ? MAT.glass : MAT.solid));
     }
     if (wallsBtn) wallsBtn.disabled = !Object.keys(wallBins).length;
     buildRoute();
-    api.ready = true;
+    api.ready = true; need();
   }, undefined, err => { console.error(C.glb + ' did not load', err); });
 
   function setLook(l) { exTo = l === 'explode' ? 1 : 0; }
@@ -353,6 +366,7 @@ export function promenade(C) {
   let camAnim = null, current = -1, facing = 1;
   function flyTo(to) {
     camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov }, to, t0: performance.now() };
+    need();
   }
   // standing at a station: eyes 1.6 m over the floor, looking along the line, onwards (d = 1) or back (d = -1)
   // (lifted with its level, so it also stands on the floors of the exploded view)
@@ -408,20 +422,23 @@ export function promenade(C) {
   nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : goStep((step + 1) % SEQ.length)));
   routeBtn.addEventListener('click', () => {
     routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
-    box.hidden = !routeG.visible; updateSteps();
+    box.hidden = !routeG.visible; updateSteps(); need();
   });
   // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
   const wallsBtn = document.getElementById('tWalls');
-  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); if (wallsBtn) wallsBtn.classList.toggle('active', on); }
+  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
   if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
   updateSteps();
   controls.addEventListener('start', () => { camAnim = null; });
+  controls.addEventListener('change', need);
 
   function resize() {
     const r = canvas.parentElement.getBoundingClientRect();
     const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
     renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
+    MAT.edge.resolution.set(w, h); MAT.groundEdge.resolution.set(w, h);
+    need();
   }
   new ResizeObserver(resize).observe(canvas.parentElement);
   resize();
@@ -438,7 +455,9 @@ export function promenade(C) {
     });
   }
 
+  const lastPos = new THREE.Vector3(), lastQuat = new THREE.Quaternion(); let lastFov = 0;
   renderer.setAnimationLoop(now => {
+    if (camAnim || ex !== exTo) dirty = true;
     if (camAnim) {
       const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
@@ -450,9 +469,14 @@ export function promenade(C) {
       ex = exTo > ex ? Math.min(exTo, ex + 0.035) : Math.max(exTo, ex - 0.035);
       applyExplode();
     }
-    controls.update();
+    controls.update();                                               // its return value is true every frame, so compare instead
+    if (lastPos.distanceToSquared(camera.position) > 1e-10 || 1 - Math.abs(lastQuat.dot(camera.quaternion)) > 1e-12 ||
+        lastFov !== camera.fov) dirty = true;                        // the camera is still easing to a stop
+    if (!dirty) return;
+    dirty = false;
+    lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.fov;
     renderer.render(scene, camera);
     placeDots();
   });
-  Object.assign(api, { LIFT, goStation, goOverview, setLook, setWalls, getStep: () => step, routeG, wallGroups });
+  Object.assign(api, { LIFT, goStation, goOverview, setLook, setWalls, getStep: () => step, routeG, wallGroups, renderer, need });
 }
