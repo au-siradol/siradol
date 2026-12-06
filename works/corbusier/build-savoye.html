@@ -27,7 +27,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-const S = await import('./savoye-data.js?v=' + Date.now());
+const DATA = new URLSearchParams(location.search).get('data') || 'savoye';     // ?data=laroche builds laroche-data.js
+const S = await import(`./${DATA}-data.js?v=` + Date.now());
+if (S.title) { document.title = S.title + ': build from numbers'; document.querySelector('#bar b').textContent = S.title; }
 
 const say = t => { document.getElementById('say').textContent = t; };
 
@@ -113,9 +115,11 @@ S.slabs.forEach(s => {
   add(s.kind === 'roof' ? 'roof' : 'floors', s.kind === 'roof' ? 'R' : 'F', geo);
 });
 
-// the ramp: four flights, two landings, the centre wall, the side parapets
+// the ramp: four flights, two landings, the centre wall, the side parapets (Savoye's; a house without one skips it)
+const RP = S.ramp;
+if (RP) {
 const G0 = S.slabs.find(s => s.code === 'F-01').y1;            // the ground floor's top, where the ramp and its centre wall stand
-const RP = S.ramp, lane = n => RP[n], yAt = (f, z) => f[1] + (f[2] - f[1]) * (RP.s - z) / (RP.s - RP.n);
+var lane = n => RP[n], yAt = (f, z) => f[1] + (f[2] - f[1]) * (RP.s - z) / (RP.s - RP.n);
 RP.flights.forEach(f => {
   const [x0, x1] = lane(f[0]), a = f[1], b = f[2], bot = y => Math.max(y - RP.thick, G0);
   const poly = [[RP.s, a], [RP.n, b], [RP.n, bot(b)]];
@@ -132,9 +136,10 @@ RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
   const poly = [...zs.map(z => [z, lo(z)]), ...zs.slice().reverse().map(z => [z, hi(z)])];
   add('walls', 'W', side(poly, x0, x1));
 });
+}
 
 // the stair: a flight east, a half circle of winders, a flight west; each tread a block 0.20 deep
-{ const T = S.stair;
+if (S.stair) { const T = S.stair;
   T.runs.forEach(([ya, yb]) => {
     const n = T.flight * 2 + T.winders, r = (yb - ya) / (n + 1), steps = [], w = (T.x1 - T.x0) / T.flight;
     for (let i = 0; i < T.flight; i++) steps.push([[T.x0 + i * w, T.zm], [T.x0 + (i + 1) * w, T.zm], [T.x0 + (i + 1) * w, T.z1], [T.x0 + i * w, T.z1]]);
@@ -148,12 +153,46 @@ RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
   });
 }
 
+/* straight flights: { from: [x, z], to: [x, z], w, y0, y1, n } n risers from the foot (y0) at 'from' up to 'to' (y1),
+   the last of them onto the floor there; each tread a block 0.20 deep */
+(S.flights || []).forEach(T => {
+  const d = [T.to[0] - T.from[0], T.to[1] - T.from[1]], L = Math.hypot(...d), u = [d[0] / L, d[1] / L], v = [-u[1] * T.w / 2, u[0] * T.w / 2];
+  const r = (T.y1 - T.y0) / T.n, go = L / (T.n - 1), pt = s => [T.from[0] + u[0] * s, T.from[1] + u[1] * s];
+  add('floors', 'ST', merge(Array.from({ length: T.n - 1 }, (_, i) => {
+    const a = pt(i * go), b = pt((i + 1) * go), p = [[a[0] + v[0], a[1] + v[1]], [b[0] + v[0], b[1] + v[1]], [b[0] - v[0], b[1] - v[1]], [a[0] - v[0], a[1] - v[1]]];
+    const y = T.y0 + (i + 1) * r; return prism(area(p) < 0 ? p.slice().reverse() : p, [], y - 0.20, y); })));
+});
+/* curved ramps: { c: centre line [[x, z], ...], w, y0, y1, thick, parapet: { side: 1 | -1, h, t } } a sloping slab
+   along the line, rising evenly with its length from y0 to y1, its underside thick below; a parapet on one side
+   (side 1: to the left of the way up, -1: to the right) as tall as h over the slope */
+function sweep(P, off0, off1, lo, hi) {            // a solid between two offsets of a path, from lo(s) up to hi(s)
+  const L = plen(P), pts = [], n = Math.max(8, Math.ceil(L / 0.1));
+  for (let i = 0; i <= n; i++) { const s = L * i / n, { p, d } = at(P, Math.min(s, L - 1e-6)), nn = [-d[1], d[0]];
+    pts.push({ a: [p[0] + nn[0] * off0, p[1] + nn[1] * off0], b: [p[0] + nn[0] * off1, p[1] + nn[1] * off1], y0: lo(s / L), y1: hi(s / L) }); }
+  const pos = [], q = (A, B, C, D) => pos.push(...A, ...B, ...C, ...A, ...C, ...D);
+  const V = (xz, y) => [xz[0], y, xz[1]];
+  for (let i = 0; i < n; i++) { const k = pts[i], m = pts[i + 1];
+    q(V(k.a, k.y1), V(m.a, m.y1), V(m.b, m.y1), V(k.b, k.y1));     // top
+    q(V(k.b, k.y0), V(m.b, m.y0), V(m.a, m.y0), V(k.a, k.y0));     // underside
+    q(V(k.a, k.y0), V(m.a, m.y0), V(m.a, m.y1), V(k.a, k.y1));     // the two sides
+    q(V(k.b, k.y1), V(m.b, m.y1), V(m.b, m.y0), V(k.b, k.y0)); }
+  const e = pts[0], f = pts[n];
+  q(V(e.a, e.y1), V(e.b, e.y1), V(e.b, e.y0), V(e.a, e.y0)); q(V(f.b, f.y1), V(f.a, f.y1), V(f.a, f.y0), V(f.b, f.y0));
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+}
+(S.curvedRamps || []).forEach(R => {
+  const yAt = t => R.y0 + (R.y1 - R.y0) * t, h = R.w / 2;
+  add('floors', 'RA', sweep(R.c, h, -h, t => yAt(t) - R.thick, yAt));
+  if (R.parapet) { const { side, h: ph, t } = R.parapet, o = side * h;
+    add('walls', 'W', sweep(R.c, o, o - side * t, t => yAt(t) - R.thick, t => yAt(t) + ph)); }
+});
+
 // columns
 S.columns.forEach(([x, z, y0, y1, r = S.columnR, shape]) => add('columns', 'C', shape === 'square'
   ? boxXZ([x - r, z - r, x + r, z + r], y0, y1)
   : plain(new THREE.CylinderGeometry(r, r, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
 // the trestles: a beam under the slab across two posts, carrying a column of the floor above (or the end of a wall)
-S.beams.forEach(([x0, z0, x1, z1, w, d, y]) => { const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz), nx = -dz / l * w / 2, nz = dx / l * w / 2;
+(S.beams || []).forEach(([x0, z0, x1, z1, w, d, y]) => { const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz), nx = -dz / l * w / 2, nz = dx / l * w / 2;
   add('columns', 'C', prism([[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]], [], y - d, y)); });
 
 /* walls, the facade and the window frames: every one of them a shape in plan stood up from one height to another.
@@ -200,7 +239,8 @@ function frameS(P, y0, y1, every, rails, door) {
 }
 
 // the first floor's facade: two bands round the house and the piers between them, the strip window in lengths set side by side
-const FA = S.facade, [bx0, bz0, bx1, bz1] = S.box, t = FA.t;
+const FA = S.facade, [bx0, bz0, bx1, bz1] = S.box, t = FA?.t;
+if (FA) {
 const faces = {                                                       // along each side from its start: x (or z) range, and how to make a rect
   N: { a: bx0, b: bx1, rect: (u0, u1) => [u0, bz0, u1, bz0 + t], line: u => [u, bz0 + t / 2] },
   S: { a: bx0, b: bx1, rect: (u0, u1) => [u0, bz1 - t, u1, bz1], line: u => [u, bz1 - t / 2] },
@@ -219,7 +259,8 @@ const faces = {                                                       // along e
     cuts.forEach(([u0, u1]) => boxS(F.rect(u0, u1), FA.sill, FA.head));
   }
 }
-S.frames.forEach(fr => frameS(fr.p, fr.y0, fr.y1, fr.every, fr.rails, fr.door));
+}
+(S.frames || []).forEach(fr => frameS(fr.p, fr.y0, fr.y1, fr.every, fr.rails, fr.door));
 
 /* the join, done in plan, height band by height band (ClipperLib, in millimetres): between each two heights where any
    piece starts or stops, the shapes standing there are joined into one, first grown by 2 cm and shrunk back, so a gap
@@ -310,6 +351,7 @@ function junctions(bands, ys) {
    edge is dropped where a wall face runs on flush with its side. So a line up each flight at both edges of its lane, and
    at each face of a parapet standing on it; the line test keeps them only where two surfaces meet at an angle. */
 function rampJunctions() {
+  if (!RP) return [];
   const seg = [], line = (f, x, za, zb) => seg.push(x, yAt(f, za), za, x, yAt(f, zb), zb);
   RP.flights.forEach(f => { const [a, b] = lane(f[0]); line(f, a, RP.s, RP.n); line(f, b, RP.s, RP.n); });
   RP.parapets.forEach(([fi, x0, x1, za, zb]) => { const f = RP.flights[fi], [a, b] = lane(f[0]);
@@ -449,7 +491,7 @@ function exportGLB() {
       if (p.bare) { const b = new THREE.LineSegments(p.bare, new THREE.LineBasicMaterial()); b.name = `bare|${p.code}`; out.add(b); }
     });
     const b = new THREE.Mesh(mergeVertices(base, 1e-4), mat); b.name = 'ground|B-1'; out.add(b);
-    new GLTFExporter().parse(out, buf => fetch('/save/villa-savoye.glb', { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
+    new GLTFExporter().parse(out, buf => fetch('/save/' + (S.out || 'villa-savoye.glb'), { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
   });
 }
 document.getElementById('export').addEventListener('click', () => exportGLB());
