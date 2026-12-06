@@ -100,7 +100,8 @@ export function promenade(C) {
   function updateSils() {
     for (const S of sils) {
       if (!S.group.visible) continue;
-      eyeL.copy(camera.position).sub(S.group.position);
+      // Wall groups inherit their storey lift in Exploded. Test the silhouette in their local coordinates.
+      S.group.worldToLocal(eyeL.copy(camera.position));
       const A = S.seams, buf = S.line.geometry.attributes.instanceStart.data, out = buf.array; let m = 0;
       for (let k = 0; k < S.n; k++) {
         const o = 12 * k, vx = eyeL.x - A[o], vy = eyeL.y - A[o + 1], vz = eyeL.z - A[o + 2];
@@ -124,6 +125,7 @@ export function promenade(C) {
   // the walls and glass, a group in each level (so they lift with it), shown or hidden together
   const wallGroups = levels.map(L => { const g = new THREE.Group(); g.visible = false; L.add(g); return g; });
   const bareGroups = levels.map(L => { const g = new THREE.Group(); L.add(g); return g; });
+  const exposedEdges = [];
   let ex = 0, exTo = 0;
   const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
   const off = (L, e = ex) => L * GAP * smooth(e);
@@ -267,7 +269,29 @@ export function promenade(C) {
     for (const [key, list] of Object.entries(wallBins)) {
       const [L, k] = key.split('|'), g = wallGroups[+L];
       if (k === 'lines') g.add(lines(new Float32Array(list.flat()), MAT.edge));
-      else g.add(new THREE.Mesh(mergeGeometries(list), k === 'glass' ? MAT.glass : MAT.solid));
+      else {
+        const geo = mergeGeometries(list);
+        g.add(new THREE.Mesh(geo, k === 'glass' ? MAT.glass : MAT.solid));
+        if (k === 'walls' && C.exposedWallHeights) {
+          // Work on the separated wall band: slicing creates new perimeter edges.
+          // Keep horizontal boundaries at the slab junctions, excluding face diagonals.
+          const creases = new THREE.EdgesGeometry(geo, 20);
+          const p = creases.attributes.position, segments = [];
+          for (let i = 0; i < p.count; i += 2) {
+            const y = p.getY(i);
+            if (Math.abs(y - p.getY(i + 1)) > 0.001 ||
+                !C.exposedWallHeights.some(h => Math.abs(h - y) < 0.002)) continue;
+            segments.push(p.getX(i), y, p.getZ(i), p.getX(i + 1), y, p.getZ(i + 1));
+          }
+          creases.dispose();
+          if (segments.length) {
+            const outline = lines(new Float32Array(segments), MAT.edge);
+            outline.visible = false;
+            g.add(outline);
+            exposedEdges.push(outline);
+          }
+        }
+      }
     }
     [...levels, ...wallGroups].forEach(g => g.children.slice().forEach(o => {
       if (o.isMesh && !o.isLineSegments2 && (o.material === MAT.solid || o.material === MAT.columns)) addSil(o, g); }));
@@ -402,6 +426,8 @@ export function promenade(C) {
     applyExplode();
   }
   function applyExplode() {
+    exposedEdges.forEach(o => { o.visible = ex > 0.01; });
+    if (C.exposedWallHeights) bareGroups.forEach((g, i) => { g.visible = ex > 0.01 || !wallGroups[i].visible; });
     if (line) {
       for (let i = 0; i <= line.segs; i++) {
         const d = off(line.ringL[i]);
@@ -566,7 +592,7 @@ export function promenade(C) {
   });
   // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
   const wallsBtn = document.getElementById('tWalls');
-  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach(g => { g.visible = !on; }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
+  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach(g => { g.visible = !on || (C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
   if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
   updateSteps();
   controls.addEventListener('start', () => { camAnim = null; });
