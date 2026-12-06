@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Villa Savoye: build from numbers</title>
+<style>
+body { margin: 0; font: 12px/1.4 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; height: 100vh; display: flex; flex-direction: column; }
+#bar { padding: 8px 12px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; background: #fff; }
+#bar button { font: inherit; padding: 3px 10px; }
+#say { color: #666; }
+canvas { flex: 1; display: block; }
+</style>
+</head>
+<body>
+<!-- Villa Savoye drawn from the numbers in savoye-data.js: floors, ramps, stairs, columns, walls and window frames.
+     Export writes works/corbusier/villa-savoye.glb through the local build server (POST /save/), named the way
+     viewer.js reads it: "floors|F-01", "roof|R-01", "columns|C-01", "walls|W-01" (walls, parapets and frames: the
+     Walls layer), "ground|B-1", and "edges|<code>" for each piece's lines. ?export=1 exports on load. -->
+<div id="bar"><b>Villa Savoye</b> <button id="export">Export GLB</button> <span id="say"></span></div>
+<canvas id="c"></canvas>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+const S = await import('./savoye-data.js?v=' + Date.now());
+
+const say = t => { document.getElementById('say').textContent = t; };
+
+/* ---- 2D helpers, in plan (x, z) ---- */
+const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const plen = P => P.slice(1).reduce((s, p, i) => s + len(P[i], p), 0);
+const closed = P => P.length > 2 && len(P[0], P[P.length - 1]) < 1e-6;
+function at(P, s) {                                 // the point and direction at s along a path
+  for (let i = 1; i < P.length; i++) {
+    const l = len(P[i - 1], P[i]);
+    if (s <= l || i === P.length - 1) { const u = l ? Math.min(1, Math.max(0, s / l)) : 0, d = [(P[i][0] - P[i - 1][0]) / l, (P[i][1] - P[i - 1][1]) / l];
+      return { p: [P[i - 1][0] + d[0] * l * u, P[i - 1][1] + d[1] * l * u], d }; }
+    s -= l;
+  }
+}
+function cut(P, s0, s1) {                           // the part of a path from s0 to s1
+  const out = [at(P, s0).p]; let acc = 0;
+  for (let i = 1; i < P.length; i++) { acc += len(P[i - 1], P[i]); if (acc > s0 + 1e-6 && acc < s1 - 1e-6) out.push(P[i]); }
+  out.push(at(P, s1).p);
+  return out;
+}
+function outline(P, t) {                            // a path's band t wide, mitred at its corners: [left..., right reversed]
+  const ring = closed(P), Q = ring ? P.slice(0, -1) : P, n = Q.length, h = t / 2, L = [], R = [];
+  const nrm = (a, b) => { const l = len(a, b); return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; };
+  for (let i = 0; i < n; i++) {
+    const prev = ring ? Q[(i - 1 + n) % n] : Q[i - 1], next = ring ? Q[(i + 1) % n] : Q[i + 1];
+    let m;
+    if (!prev) m = nrm(Q[i], next); else if (!next) m = nrm(prev, Q[i]);
+    else { const a = nrm(prev, Q[i]), b = nrm(Q[i], next); let v = [a[0] + b[0], a[1] + b[1]]; const vl = Math.hypot(...v) || 1; v = [v[0] / vl, v[1] / vl];
+      const c = Math.max(0.35, v[0] * b[0] + v[1] * b[1]); m = [v[0] / c, v[1] / c]; }
+    L.push([Q[i][0] + m[0] * h, Q[i][1] + m[1] * h]); R.push([Q[i][0] - m[0] * h, Q[i][1] - m[1] * h]);
+  }
+  return ring ? { outer: L, hole: R } : { outer: [...L, ...R.reverse()] };
+}
+const area = P => P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+
+/* ---- solids ---- */
+const toY = y0 => new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, y0, 0, 1, 0, 0, 0, 0, 0, 1);   // shape (x, z) up from y0
+function prism(outer, holes, y0, y1) {
+  const sh = new THREE.Shape(outer.map(p => new THREE.Vector2(p[0], p[1])));
+  (holes || []).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1])))));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 });
+  return plain(g.applyMatrix4(toY(y0)));
+}
+function side(poly, x0, x1) {                       // a shape in (z, y), as thick as x0 to x1
+  const sh = new THREE.Shape(poly.map(p => new THREE.Vector2(p[0], p[1])));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: x1 - x0, bevelEnabled: false, curveSegments: 1 });
+  return plain(g.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, x0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1)));
+}
+function plain(g) { const o = new THREE.BufferGeometry().setAttribute('position', g.attributes.position.clone()); if (g.index) o.setIndex(g.index.clone()); return o.index ? o.toNonIndexed() : o; }
+const band = (P, t, y0, y1) => { const o = outline(P, t); return prism(o.outer, o.hole ? [o.hole] : [], y0, y1); };
+const boxXZ = ([x0, z0, x1, z1], y0, y1) => prism([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], [], y0, y1);
+const merge = list => mergeGeometries(list.filter(Boolean));
+
+/* ---- the pieces ---- */
+const pieces = [], codes = {};
+const add = (group, pre, geo) => { codes[pre] = (codes[pre] || 0) + 1; pieces.push({ group, code: `${pre}-${String(codes[pre]).padStart(2, '0')}`, geo }); };
+
+// floors and roofs
+S.slabs.forEach(s => add(s.kind === 'roof' ? 'roof' : 'floors', s.kind === 'roof' ? 'R' : 'F', prism(s.outline, s.holes, s.y0, s.y1)));
+
+// the ramp: four flights, two landings, the centre wall, the side parapets
+const RP = S.ramp, lane = n => RP[n], yAt = (f, z) => f[1] + (f[2] - f[1]) * (RP.s - z) / (RP.s - RP.n);
+RP.flights.forEach(f => {
+  const [x0, x1] = lane(f[0]), a = f[1], b = f[2], bot = y => Math.max(y - RP.thick, 0.02);
+  const poly = [[RP.s, a], [RP.n, b], [RP.n, bot(b)]];
+  if (bot(a) === 0.02 && b - RP.thick > 0.02) { const zc = RP.s - (RP.s - RP.n) * (0.02 + RP.thick - a) / (b - a); poly.push([zc, 0.02]); }
+  poly.push([RP.s, bot(a)]);
+  add('floors', 'RA', side(poly, x0, x1));
+});
+RP.landings.forEach(([y, zn]) => add('floors', 'F', boxXZ([RP.west[0], zn, RP.east[1], RP.n], y - RP.thick, y)));
+{ const top = RP.flights[3], up = z => yAt(top, z) + RP.parapet;                 // the centre wall, up to the top lane's parapet
+  add('walls', 'W', side([[RP.s, 0.02], [RP.n, 0.02], [RP.n, up(RP.n)], [RP.s, up(RP.s)]], ...RP.wall)); }
+RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
+  const f = RP.flights[fi], lo = z => yAt(f, z) - RP.thick, hi = z => Math.min(yAt(f, z) + RP.parapet, cap);
+  const zs = [za, zb]; const zc = RP.s - (RP.s - RP.n) * (cap - RP.parapet - f[1]) / (f[2] - f[1]); if (zc > za && zc < zb) zs.splice(1, 0, zc);
+  const poly = [...zs.map(z => [z, lo(z)]), ...zs.slice().reverse().map(z => [z, hi(z)])];
+  add('walls', 'W', side(poly, x0, x1));
+});
+
+// the stair: a flight east, a half circle of winders, a flight west; each tread a block 0.20 deep
+{ const T = S.stair;
+  T.runs.forEach(([ya, yb]) => {
+    const n = T.flight * 2 + T.winders, r = (yb - ya) / (n + 1), steps = [], w = (T.x1 - T.x0) / T.flight;
+    for (let i = 0; i < T.flight; i++) steps.push([[T.x0 + i * w, T.zm], [T.x0 + (i + 1) * w, T.zm], [T.x0 + (i + 1) * w, T.z1], [T.x0 + i * w, T.z1]]);
+    for (let i = 0; i < T.winders; i++) {                      // from the south side (90 deg) round the east to the north (-90)
+      const a0 = 90 - 180 * i / T.winders, a1 = 90 - 180 * (i + 1) / T.winders, pts = [T.c];
+      for (let k = 0; k <= 4; k++) { const a = (a0 + (a1 - a0) * k / 4) * Math.PI / 180; pts.push([T.c[0] + T.r * Math.cos(a), T.c[1] + T.r * Math.sin(a)]); }
+      steps.push(pts);
+    }
+    for (let i = 0; i < T.flight; i++) steps.push([[T.x1 - (i + 1) * w, T.z0], [T.x1 - i * w, T.z0], [T.x1 - i * w, T.zm], [T.x1 - (i + 1) * w, T.zm]]);
+    add('floors', 'ST', merge(steps.map((p, i) => { const y = ya + (i + 1) * r; return prism(area(p) < 0 ? p.slice().reverse() : p, [], y - 0.20, y); })));
+  });
+}
+
+// columns
+S.columns.forEach(([x, z, y0, y1]) => add('columns', 'C', plain(new THREE.CylinderGeometry(S.columnR, S.columnR, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
+
+// walls, with their doors and windows
+const spline = P => new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(p[0], 0, p[1]))).getPoints(48).map(v => [+v.x.toFixed(3), +v.z.toFixed(3)]);
+S.walls.forEach(w => {
+  if (w.box) { add('walls', 'W', boxXZ(w.box, w.y0, w.y1)); return; }
+  const P = w.spline ? spline(w.spline) : w.p, L = plen(P), open = (w.open || []).slice().sort((a, b) => a[0] - b[0]), parts = [];
+  let s = 0;
+  open.forEach(([s0, s1, head, sill]) => {
+    if (s0 > s + 0.01) parts.push(band(cut(P, s, s0), w.t, w.y0, w.y1));
+    const piece = cut(P, s0, s1);
+    if (head < w.y1 - 0.01) parts.push(band(piece, w.t, head, w.y1));        // the lintel
+    if (sill !== undefined) parts.push(band(piece, w.t, w.y0, sill));        // under a window
+    s = s1;
+  });
+  if (s < L - 0.01) parts.push(band(s === 0 ? P : cut(P, s, L), w.t, w.y0, w.y1));
+  add('walls', 'W', merge(parts));
+});
+
+// the first floor's facade: two bands round the house and the piers between them, the strip window in four lengths a side
+const FA = S.facade, [bx0, bz0, bx1, bz1] = S.box, t = FA.t;
+const faces = {                                                       // along each side from its start: x (or z) range, and how to make a rect
+  N: { a: bx0, b: bx1, rect: (u0, u1) => [u0, bz0, u1, bz0 + t], line: u => [u, bz0 + t / 2] },
+  S: { a: bx0, b: bx1, rect: (u0, u1) => [u0, bz1 - t, u1, bz1], line: u => [u, bz1 - t / 2] },
+  W: { a: bz0 + t, b: bz1 - t, rect: (u0, u1) => [bx0, u0, bx0 + t, u1], line: u => [bx0 + t / 2, u] },
+  E: { a: bz0 + t, b: bz1 - t, rect: (u0, u1) => [bx1 - t, u0, bx1, u1], line: u => [bx1 - t / 2, u] }
+};
+{ const ring = [[bx0, bz0], [bx1, bz0], [bx1, bz1], [bx0, bz1]], inner = [[bx0 + t, bz0 + t], [bx0 + t, bz1 - t], [bx1 - t, bz1 - t], [bx1 - t, bz0 + t]];
+  add('walls', 'W', merge([prism(ring, [inner], FA.y0, FA.sill), prism(ring, [inner], FA.head, FA.y1)]));
+  const piers = [], frames = [];
+  for (const [k, F] of Object.entries(faces)) {
+    const start = (k === 'N' || k === 'S' ? bx0 : bz0) + FA.inset, end = (k === 'N' || k === 'S' ? bx1 : bz1) - FA.inset;
+    const Ln = (end - start - FA.gap * (FA.lengths - 1)) / FA.lengths;
+    const cuts = [[F.a, start]];
+    for (let i = 0; i < FA.lengths; i++) {
+      const u0 = start + i * (Ln + FA.gap), u1 = u0 + Ln;
+      if (i) cuts.push([u0 - FA.gap, u0]);
+      if (!(FA.open[k] || []).includes(i)) frames.push(frameGeo([F.line(u0), F.line(u1)], FA.sill, FA.head, Ln / FA.panes, []));
+    }
+    cuts.push([end, F.b]);
+    cuts.forEach(([u0, u1]) => piers.push(boxXZ(F.rect(u0, u1), FA.sill, FA.head)));
+  }
+  add('walls', 'W', merge(piers));
+  frames.forEach(g => add('walls', 'W', g));
+}
+
+// window frames, no glass: posts, a rail at the sill and the head, and any transoms
+function frameGeo(P, y0, y1, every, rails, door) {
+  const L = plen(P), n = Math.max(1, Math.round(L / every)), parts = [], m = 0.06, d = 0.08;
+  const inDoor = s => door && (() => { const q = at(P, s).p; return q[0] > door[0] + 0.01 && q[0] < door[1] - 0.01 && q[1] > 0; })();
+  for (let i = 0; i <= n; i++) {
+    const s = L * i / n; if (inDoor(s)) continue;
+    const { p, d: dir } = at(P, s), nx = -dir[1], nz = dir[0], u = m / 2, v = d / 2;
+    parts.push(prism([[p[0] - dir[0] * u - nx * v, p[1] - dir[1] * u - nz * v], [p[0] + dir[0] * u - nx * v, p[1] + dir[1] * u - nz * v],
+      [p[0] + dir[0] * u + nx * v, p[1] + dir[1] * u + nz * v], [p[0] - dir[0] * u + nx * v, p[1] - dir[1] * u + nz * v]], [], y0, y1));
+  }
+  let spans = [[0, L]];
+  if (door) {                                       // the door: no rail under it, a post either side
+    const sd = []; for (let i = 0; i <= 400; i++) { const s = L * i / 400; if (inDoor(s)) sd.push(s); }
+    if (sd.length) { const a = sd[0], b = sd[sd.length - 1]; spans = [[0, a], [b, L]];
+      [a, b].forEach(s => { const { p, d: dir } = at(P, s), nx = -dir[1], nz = dir[0];
+        parts.push(prism([[p[0] - dir[0] * 0.05 - nx * 0.05, p[1] - dir[1] * 0.05 - nz * 0.05], [p[0] + dir[0] * 0.05 - nx * 0.05, p[1] + dir[1] * 0.05 - nz * 0.05],
+          [p[0] + dir[0] * 0.05 + nx * 0.05, p[1] + dir[1] * 0.05 + nz * 0.05], [p[0] - dir[0] * 0.05 + nx * 0.05, p[1] - dir[1] * 0.05 + nz * 0.05]], [], y0, y1)); }); }
+  }
+  spans.forEach(([a, b]) => parts.push(band(cut(P, a, b), d, y0, y0 + m)));
+  parts.push(band(P, d, y1 - m, y1));
+  rails.forEach(h => parts.push(band(P, d, h - m / 2, h + m / 2)));
+  return merge(parts);
+}
+S.frames.forEach(fr => add('walls', 'W', frameGeo(fr.p, fr.y0, fr.y1, fr.every, fr.rails, fr.door)));
+
+// the base: a grey plate, its top at 0, 6 m past the house
+const base = plain(new THREE.BoxGeometry(bx1 - bx0 + 12, 0.4, bz1 - bz0 + 12).translate((bx0 + bx1) / 2, -0.2, (bz0 + bz1) / 2));
+
+/* ---- view ---- */
+const canvas = document.getElementById('c'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 500); camera.position.set(28, 30, 34);
+const controls = new OrbitControls(camera, canvas); controls.target.set(0, 3, 0); controls.update();
+const COL = { floors: 0xffffff, roof: 0xffffff, columns: 0xc4c8ca, walls: 0xf6f6f6 };
+pieces.forEach(p => {
+  p.lines = new THREE.EdgesGeometry(p.geo, 20);
+  p.mesh = new THREE.Mesh(p.geo, new THREE.MeshBasicMaterial({ color: COL[p.group], side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  p.edge = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial({ color: 0x7d8285 }));
+  scene.add(p.mesh, p.edge);
+});
+scene.add(new THREE.Mesh(base, new THREE.MeshBasicMaterial({ color: 0xc9cbcc })));
+function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+say(`${pieces.length} pieces: ` + Object.entries(pieces.reduce((o, p) => (o[p.group] = (o[p.group] || 0) + 1, o), {})).map(e => e.join(' ')).join(', '));
+
+/* ---- export ---- */
+function exportGLB() {
+  return new Promise((res, rej) => {
+    const out = new THREE.Scene(), mat = new THREE.MeshBasicMaterial();
+    pieces.forEach(p => {
+      const m = new THREE.Mesh(p.geo, mat); m.name = `${p.group}|${p.code}`; out.add(m);
+      const l = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l);
+    });
+    const b = new THREE.Mesh(base, mat); b.name = 'ground|B-1'; out.add(b);
+    new GLTFExporter().parse(out, buf => fetch('/save/villa-savoye.glb', { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
+  });
+}
+document.getElementById('export').addEventListener('click', () => exportGLB());
+
+/* ---- check: the pieces' footprints over the plan of a floor, saved as an image (POST /shot/) ---- */
+async function overlay(name = 'savoye-numbers-overlay.png') {
+  const img = new Image(); img.src = 'ref/savoye-vs004.jpg'; await img.decode();
+  const k = 17.39, X0 = -9.17, Z0 = -9.94, fl = [['Ground floor', [1073, 143.8], 0.3, 2.85], ['First floor', [634.5, 143.8], 3.4, 6.35], ['Roof', [185.5, 143.8], 6.9, 9.45]];
+  const s = 26, xa = bx0 - 0.6, za = bz0 - 0.6, Wm = (bx1 - bx0 + 1.2) * s, Hm = (bz1 - bz0 + 1.2) * s;
+  const c = document.createElement('canvas'); c.width = Math.round(Wm * 3 + 40); c.height = Math.round(Hm + 80); const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  const rc = new THREE.Raycaster();
+  fl.forEach(([title, px, ya, yb], j) => {
+    const ox = 10 + j * (Wm + 10), oy = 40;
+    g.globalAlpha = 0.5; g.drawImage(img, px[0] + (xa - X0) * k, px[1] + (za - Z0) * k, Wm / s * k, Hm / s * k, ox, oy, Wm, Hm); g.globalAlpha = 1;
+    pieces.forEach(p => {                                       // each triangle that reaches into this storey's band, seen from above
+      if (p.group === 'floors' || p.group === 'roof') return;
+      const P = p.geo.attributes.position; g.fillStyle = p.group === 'columns' ? 'rgba(0,0,0,.85)' : 'rgba(224,42,31,.55)';
+      for (let i = 0; i < P.count; i += 3) {
+        const ys = [P.getY(i), P.getY(i + 1), P.getY(i + 2)]; if (Math.max(...ys) < ya || Math.min(...ys) > yb) continue;
+        if (Math.max(...ys) - Math.min(...ys) > 0.01) continue;   // flat faces only: the tops and bottoms
+        g.beginPath(); for (let q = 0; q < 3; q++) { const X = ox + (P.getX(i + q) - xa) * s, Y = oy + (P.getZ(i + q) - za) * s; q ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.fill();
+      }
+    });
+    g.fillStyle = '#111'; g.font = '600 20px Helvetica'; g.fillText(title, ox, 26);
+  });
+  g.font = '15px Helvetica'; g.fillStyle = '#555';
+  g.fillText('grey: plan VS004 (architecture-history.org)    red: walls, parapets and frames from the numbers    black: columns', 10, c.height - 18);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return (await fetch('/shot/' + name, { method: 'POST', body: blob })).text();
+}
+window.sv = { pieces, scene, camera, controls, exportGLB, overlay, S };
+if (new URLSearchParams(location.search).has('export')) exportGLB();
+</script>
+</body>
+</html>
