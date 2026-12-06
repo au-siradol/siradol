@@ -65,6 +65,50 @@ export function promenade(C) {
     const arr = Array.isArray(src) || ArrayBuffer.isView(src) ? src : (src.index ? src.toNonIndexed() : src).attributes.position.array;
     return new LineSegments2(new LineSegmentsGeometry().setPositions(arr), mat);
   };
+  /* the outline of a curved surface: a column, a curved wall, the curve of a slab's edge. Their facets meet at under
+     20 degrees, so no edge line is drawn there; the outline is where the surface turns from facing the eye to facing
+     away, and it moves with the camera. Each piece keeps its seams under 20 degrees (with the facets either side); each
+     frame drawn, the seams whose two facets face opposite ways from the eye are drawn as edge lines. */
+  const sils = [];
+  function addSil(mesh, group) {
+    const P = mesh.geometry.attributes.position, nt = P.count / 3, q = k => Math.round(k * 1e4);
+    const vk = i => `${q(P.getX(i))},${q(P.getY(i))},${q(P.getZ(i))}`;
+    const open = new Map(), seams = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const nrm = new Float32Array(nt * 3), cos20 = Math.cos(20 * Math.PI / 180);
+    for (let t = 0; t < nt; t++) {
+      a.fromBufferAttribute(P, 3 * t); b.fromBufferAttribute(P, 3 * t + 1); c.fromBufferAttribute(P, 3 * t + 2);
+      const n = c.sub(b).cross(a.sub(b)); const l = n.length(); if (l < 1e-10) continue; n.divideScalar(l);
+      nrm[3 * t] = n.x; nrm[3 * t + 1] = n.y; nrm[3 * t + 2] = n.z;
+      for (let e = 0; e < 3; e++) {
+        const i = 3 * t + e, j = 3 * t + (e + 1) % 3, ki = vk(i), kj = vk(j), key = ki < kj ? ki + '|' + kj : kj + '|' + ki;
+        const o = open.get(key);
+        if (o === undefined) { open.set(key, { t, i, j }); continue; }
+        open.delete(key);
+        const d = nrm[3 * t] * nrm[3 * o.t] + nrm[3 * t + 1] * nrm[3 * o.t + 1] + nrm[3 * t + 2] * nrm[3 * o.t + 2];
+        if (d >= cos20 && d < 0.99999) seams.push(                    // curved, not flat, and not already an edge line
+          P.getX(i), P.getY(i), P.getZ(i), P.getX(j), P.getY(j), P.getZ(j),
+          nrm[3 * t], nrm[3 * t + 1], nrm[3 * t + 2], nrm[3 * o.t], nrm[3 * o.t + 1], nrm[3 * o.t + 2]);
+      }
+    }
+    if (!seams.length) return;
+    const n = seams.length / 12, line = new LineSegments2(new LineSegmentsGeometry().setPositions(new Float32Array(n * 6)), MAT.edge);
+    line.frustumCulled = false; line.geometry.instanceCount = 0; group.add(line);
+    sils.push({ group, seams: Float32Array.from(seams), n, line });
+  }
+  const eyeL = new THREE.Vector3();
+  function updateSils() {
+    for (const S of sils) {
+      if (!S.group.visible) continue;
+      eyeL.copy(camera.position).sub(S.group.position);
+      const A = S.seams, buf = S.line.geometry.attributes.instanceStart.data, out = buf.array; let m = 0;
+      for (let k = 0; k < S.n; k++) {
+        const o = 12 * k, vx = eyeL.x - A[o], vy = eyeL.y - A[o + 1], vz = eyeL.z - A[o + 2];
+        const d1 = A[o + 6] * vx + A[o + 7] * vy + A[o + 8] * vz, d2 = A[o + 9] * vx + A[o + 10] * vy + A[o + 11] * vz;
+        if ((d1 > 0) !== (d2 > 0)) { out.set(A.subarray(o, o + 6), 6 * m); m++; }
+      }
+      buf.needsUpdate = true; S.line.geometry.instanceCount = m;
+    }
+  }
   // drawn only when something moves: the camera, the floors, a layer switched; need() asks for the next frame
   let dirty = true;
   const need = () => { dirty = true; };
@@ -212,6 +256,8 @@ export function promenade(C) {
       if (k === 'lines') g.add(lines(new Float32Array(list.flat()), MAT.edge));
       else g.add(new THREE.Mesh(mergeGeometries(list), k === 'glass' ? MAT.glass : MAT.solid));
     }
+    [...levels, ...wallGroups].forEach(g => g.children.slice().forEach(o => {
+      if (o.isMesh && !o.isLineSegments2 && (o.material === MAT.solid || o.material === MAT.columns)) addSil(o, g); }));
     if (wallsBtn) wallsBtn.disabled = !Object.keys(wallBins).length;
     buildRoute();
     api.ready = true; need();
@@ -557,6 +603,7 @@ export function promenade(C) {
     if (!dirty) return;
     dirty = false;
     lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.fov;
+    updateSils();
     renderer.render(scene, camera);
     placeDots();
   });
