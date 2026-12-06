@@ -87,7 +87,28 @@ const pieces = [], codes = {};
 const add = (group, pre, geo) => { codes[pre] = (codes[pre] || 0) + 1; pieces.push({ group, code: `${pre}-${String(codes[pre]).padStart(2, '0')}`, geo }); };
 
 // floors and roofs
-S.slabs.forEach(s => add(s.kind === 'roof' ? 'roof' : 'floors', s.kind === 'roof' ? 'R' : 'F', prism(s.outline, s.holes, s.y0, s.y1)));
+/* a slab is full round every column that stands on it or holds it up: where a column comes to the edge of a hole or
+   of an open part of the roof, a disc 3 cm wider than the column is added to the slab (inside the slab's own bounds,
+   so nothing sticks out of the house). The slab's shape in plan (ClipperLib, millimetres) is kept for the walls' lines. */
+const CL = ClipperLib, KM = 1000;
+const toCL = P => P.map(p => ({ X: Math.round(p[0] * KM), Y: Math.round(p[1] * KM) }));
+const fromCL = P => P.map(q => [q.X / KM, q.Y / KM]);
+const clipCL = (a, b, type) => { const c = new CL.Clipper(), out = new CL.Paths();
+  c.AddPaths(a, CL.PolyType.ptSubject, true); if (b && b.length) c.AddPaths(b, CL.PolyType.ptClip, true);
+  c.Execute(type, out, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero); return out; };
+const disc = (x, z, r) => Array.from({ length: 24 }, (_, i) => [x + r * Math.cos(i * Math.PI / 12), z + r * Math.sin(i * Math.PI / 12)]);
+S.slabs.forEach(s => {
+  const near = (a, b) => Math.abs(a - b) < 1e-3, xs = s.outline.map(p => p[0]), zs = s.outline.map(p => p[1]);
+  const bounds = toCL([[Math.min(...xs), Math.min(...zs)], [Math.max(...xs), Math.min(...zs)], [Math.max(...xs), Math.max(...zs)], [Math.min(...xs), Math.max(...zs)]]);
+  let region = clipCL([toCL(s.outline)], (s.holes || []).map(toCL), CL.ClipType.ctDifference);
+  const discs = S.columns.filter(([, , y0, y1]) => near(y1, s.y0) || near(y0, s.y1))
+    .map(([x, z, , , r = S.columnR]) => toCL(disc(x, z, r + 0.03)));
+  if (discs.length) region = clipCL(region, clipCL(discs, [bounds], CL.ClipType.ctIntersection), CL.ClipType.ctUnion);
+  s.region = region;
+  const outers = region.filter(p => CL.Clipper.Orientation(p)), holes = region.filter(p => !CL.Clipper.Orientation(p));
+  const geo = merge(outers.map(o => prism(fromCL(o), holes.filter(h => CL.Clipper.PointInPolygon(h[0], o) !== 0).map(fromCL), s.y0, s.y1)));
+  add(s.kind === 'roof' ? 'roof' : 'floors', s.kind === 'roof' ? 'R' : 'F', geo);
+});
 
 // the ramp: four flights, two landings, the centre wall, the side parapets
 const G0 = S.slabs.find(s => s.code === 'F-01').y1;            // the ground floor's top, where the ramp and its centre wall stand
@@ -125,7 +146,7 @@ RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
 }
 
 // columns
-S.columns.forEach(([x, z, y0, y1]) => add('columns', 'C', plain(new THREE.CylinderGeometry(S.columnR, S.columnR, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
+S.columns.forEach(([x, z, y0, y1, r = S.columnR]) => add('columns', 'C', plain(new THREE.CylinderGeometry(r, r, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
 
 /* walls, the facade and the window frames: every one of them a shape in plan stood up from one height to another.
    They are gathered here as { outer, holes, y0, y1 } and joined into one solid (wallSolid below), so that where two
@@ -258,9 +279,27 @@ function wallSolid(list) {
   });
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const lines = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
-  return { geo, lines, bands: bands.length };
+  return { geo, lines, bands, ys };
 }
-{ const w = wallSolid(WS); pieces.push({ group: 'walls', code: 'W-00', geo: w.geo, lines: w.lines }); console.log('walls joined:', WS.length, 'shapes,', w.bands, 'bands'); }
+/* where a wall meets a slab's top or underside: its outline in plan at that height, within the slab, drawn at that
+   height. A wall that starts or stops there has these lines already (its own top or underside); one that runs on
+   through the slab's face, as the facade does past the floor and up to the roof, has no edge of its own there. */
+function junctions(bands, ys) {
+  const seg = [], h = y => Math.round(y * KM);
+  const at = (y, above) => { const Y = h(y); for (let i = 0; i < bands.length; i++) if (above ? ys[i] <= Y && Y < ys[i + 1] : ys[i] < Y && Y <= ys[i + 1]) return bands[i]; return []; };
+  S.slabs.forEach(s => [[s.y1, true], [s.y0, false]].forEach(([y, above]) => {
+    const paths = at(y, above); if (!paths.length) return;
+    const c = new CL.Clipper(), tree = new CL.PolyTree();
+    c.AddPaths(paths.map(p => [...p, p[0]]), CL.PolyType.ptSubject, false); c.AddPaths(s.region, CL.PolyType.ptClip, true);
+    c.Execute(CL.ClipType.ctIntersection, tree, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero);
+    CL.Clipper.OpenPathsFromPolyTree(tree).forEach(p => p.slice(1).forEach((q, i) => seg.push(p[i].X / KM, y, p[i].Y / KM, q.X / KM, y, q.Y / KM)));
+  }));
+  return seg;
+}
+{ const w = wallSolid(WS), j = junctions(w.bands, w.ys), old = w.lines.attributes.position.array;
+  w.lines.setAttribute('position', new THREE.Float32BufferAttribute([...old, ...j], 3));
+  pieces.push({ group: 'walls', code: 'W-00', geo: w.geo, lines: w.lines });
+  console.log('walls joined:', WS.length, 'shapes,', w.bands.length, 'bands,', j.length / 6, 'junction lines'); }
 
 // the base: a grey plate, its top at 0, 6 m past the house
 const base = plain(new THREE.BoxGeometry(bx1 - bx0 + 12, 0.4, bz1 - bz0 + 12).translate((bx0 + bx1) / 2, -0.2, (bz0 + bz1) / 2));

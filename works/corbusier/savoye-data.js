@@ -60,7 +60,8 @@ export const slabs = [
     outline: [[-6.50, -0.20], [-2.80, -0.20], ...arc(-2.80, 1.0, 1.20, -90, 90).slice(1, -1), [-2.80, 2.20], [-4.26, 2.20], [-4.26, 4.40], [-6.50, 4.40]] }
 ];
 
-/* columns, 0.28 m round, where the plans have them: from the floor they stand on to the slab over it */
+/* columns, 0.28 m round, where the plans have them: from the floor they stand on to the slab over it
+   ([x, z, y0, y1] or [x, z, y0, y1, radius]) */
 const col = (y0, y1, ...pts) => pts.map(([x, z]) => [x, z, y0, y1]);
 export const columnR = 0.14;
 export const columns = [
@@ -69,7 +70,12 @@ export const columns = [
     [-2.51, -1.29], [-1.02, -2.24], [-1.02, 2.06], [-4.42, 2.06], [5.08, -3.28],
     [-4.42, 4.31], [-0.87, 4.31], [1.73, 4.31], [5.08, 4.31], [-4.42, 9.06], [0.33, 9.06], [5.08, 9.06]),
   ...col(F, FT, [-4.42, -6.99], [-4.42, -2.54], [-4.42, 2.06], [-2.51, -1.29], [-1.02, -2.27], [-1.02, 2.06], [0.35, 2.06],
-    [0.33, -9.94], [-4.42, 4.31], [0.33, 4.31], [5.08, 4.31], [-4.42, 9.06], [0.33, 9.06], [5.08, 9.06])
+    [0.33, -9.94], [-4.42, 4.31], [0.33, 4.31], [5.08, 4.31], [-4.42, 9.06], [0.33, 9.06], [5.08, 9.06]),
+  /* the pilotis of the east and west sides go on up inside the facade to the roof: the plans do not show them (they
+     are in the wall), so this is a reading of the structure. 0.22 round, as thick as the facade, on its middle line,
+     each in a pier between two lengths of the strip window (z -5.125, -0.40, 4.325; the ends at -9.94 and 9.08 are
+     past the window), a few centimetres off the piloti below. */
+  ...[-9.17, 9.81].flatMap(x => [-9.94, -5.125, -0.40, 4.325, 9.08].map(z => [x, z, F, FT, 0.11]))
 ];
 
 /* walls */
