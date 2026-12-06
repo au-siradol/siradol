@@ -146,7 +146,12 @@ RP.parapets.forEach(([fi, x0, x1, za, zb, cap]) => {
 }
 
 // columns
-S.columns.forEach(([x, z, y0, y1, r = S.columnR]) => add('columns', 'C', plain(new THREE.CylinderGeometry(r, r, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
+S.columns.forEach(([x, z, y0, y1, r = S.columnR, shape]) => add('columns', 'C', shape === 'square'
+  ? boxXZ([x - r, z - r, x + r, z + r], y0, y1)
+  : plain(new THREE.CylinderGeometry(r, r, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
+// the trestles: a beam under the slab across two posts, carrying a column of the floor above (or the end of a wall)
+S.beams.forEach(([x0, z0, x1, z1, w, d, y]) => { const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz), nx = -dz / l * w / 2, nz = dx / l * w / 2;
+  add('columns', 'C', prism([[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]], [], y - d, y)); });
 
 /* walls, the facade and the window frames: every one of them a shape in plan stood up from one height to another.
    They are gathered here as { outer, holes, y0, y1 } and joined into one solid (wallSolid below), so that where two
@@ -191,7 +196,7 @@ function frameS(P, y0, y1, every, rails, door) {
   rails.forEach(h => rail(P, h));
 }
 
-// the first floor's facade: two bands round the house and the piers between them, the strip window in four lengths a side
+// the first floor's facade: two bands round the house and the piers between them, the strip window in lengths set side by side
 const FA = S.facade, [bx0, bz0, bx1, bz1] = S.box, t = FA.t;
 const faces = {                                                       // along each side from its start: x (or z) range, and how to make a rect
   N: { a: bx0, b: bx1, rect: (u0, u1) => [u0, bz0, u1, bz0 + t], line: u => [u, bz0 + t / 2] },
@@ -201,16 +206,13 @@ const faces = {                                                       // along e
 };
 { const ring = [[bx0, bz0], [bx1, bz0], [bx1, bz1], [bx0, bz1]], inner = [[bx0 + t, bz0 + t], [bx0 + t, bz1 - t], [bx1 - t, bz1 - t], [bx1 - t, bz0 + t]];
   prismS(ring, [inner], FA.y0, FA.sill); prismS(ring, [inner], FA.head, FA.y1);
-  for (const [k, F] of Object.entries(faces)) {
-    const start = (k === 'N' || k === 'S' ? bx0 : bz0) + FA.inset, end = (k === 'N' || k === 'S' ? bx1 : bz1) - FA.inset;
-    const Ln = (end - start - FA.gap * (FA.lengths - 1)) / FA.lengths;
-    const cuts = [[F.a, start]];
-    for (let i = 0; i < FA.lengths; i++) {
-      const u0 = start + i * (Ln + FA.gap), u1 = u0 + Ln;
-      if (i) cuts.push([u0 - FA.gap, u0]);
-      if (!(FA.open[k] || []).includes(i)) frameS([F.line(u0), F.line(u1)], FA.sill, FA.head, Ln / FA.panes, []);
-    }
-    cuts.push([end, F.b]);
+  for (const [k, F] of Object.entries(faces)) {               // each side's lengths of window, [from, to, panes] (0 panes: an open slot)
+    const cuts = []; let at = F.a;
+    FA.windows[k].forEach(([u0, u1, panes]) => {
+      cuts.push([at, u0]); at = u1;
+      if (panes) frameS([F.line(u0), F.line(u1)], FA.sill, FA.head, (u1 - u0) / panes, []);
+    });
+    cuts.push([at, F.b]);
     cuts.forEach(([u0, u1]) => boxS(F.rect(u0, u1), FA.sill, FA.head));
   }
 }
@@ -437,7 +439,7 @@ document.getElementById('export').addEventListener('click', () => exportGLB());
 /* ---- check: the pieces' footprints over the plan of a floor, saved as an image (POST /shot/) ---- */
 async function overlay(name = 'savoye-numbers-overlay.png') {
   const img = new Image(); img.src = 'ref/savoye-vs004.jpg'; await img.decode();
-  const k = 17.39, X0 = -9.17, Z0 = -9.94, fl = [['Ground floor', [1073, 143.8], 0.3, 2.85], ['First floor', [634.5, 143.8], 3.4, 6.35], ['Roof', [185.5, 143.8], 6.9, 9.45]];
+  const k = 17.39, X0 = -9.17, Z0 = -9.94, fl = [['Ground floor', [1073, 143.8], 0.3, 2.92], ['First floor', [634.5, 143.8], 3.4, 6.30], ['Roof', [185.5, 143.8], 6.7, 9.45]];
   const s = 26, xa = bx0 - 0.6, za = bz0 - 0.6, Wm = (bx1 - bx0 + 1.2) * s, Hm = (bz1 - bz0 + 1.2) * s;
   const c = document.createElement('canvas'); c.width = Math.round(Wm * 3 + 40); c.height = Math.round(Hm + 80); const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
