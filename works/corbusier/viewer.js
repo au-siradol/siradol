@@ -315,6 +315,7 @@ export function promenade(C) {
     }
     for (const mat of [tubeMat, ghostMat]) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; if (mat === ghostMat) m.renderOrder = 5; routeG.add(m); }
     const attr = geo.attributes.position;
+    cost = null;
     line = { curve, total: len, attr, y0: Float32Array.from({ length: attr.count }, (_, i) => attr.getY(i)), segs, ring: rad + 1,
       ringL: new Uint8Array(segs + 1), sam, inGap };
     names.forEach((name, i) => {
@@ -368,6 +369,82 @@ export function promenade(C) {
     camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov }, to, t0: performance.now() };
     need();
   }
+  /* from one station to another the camera walks the line at eye height: 6 m a second, no hop under 1.2 s or over 8 s
+     (a long one goes faster), easing in and out; it looks 4 m ahead along the line, turning gently; over its first 0.6 s
+     it eases from where the camera was, and over its last 1.5 s it turns into the station's own view */
+  const WALK = 6, WALK_MIN = 1.2, WALK_MAX = 8, AHEAD = 4, BLEND = 600;
+  // the eye on the line at s metres along it; its level's lift averaged over the 6 m round it, so a change of level in
+  // the exploded view is a slope, not a jump
+  function eyeOn(s, out) {
+    const T = line.total, n = line.segs, ds = T / n, W = 3;
+    line.curve.getPoint(Math.min(1, Math.max(0, s / T)), out);
+    // each ring of the tube stands for ds of the line; its lift counts by how much of [s - W, s + W] it covers
+    let o = 0;
+    for (let i = Math.floor((s - W) / ds); i <= Math.ceil((s + W) / ds); i++) {
+      const a = Math.max(s - W, (i - 0.5) * ds), b = Math.min(s + W, (i + 0.5) * ds);
+      if (b > a) o += off(line.ringL[Math.min(n, Math.max(0, i))], exTo) * (b - a);
+    }
+    out.y += o / (2 * W) - LIFT + EYE; return out;
+  }
+  /* a tight bend is walked slower: each 25 cm of the line costs 1 + its turn in degrees a metre / 30, so the half circle
+     on a ramp's landing takes about four times as long as the same length straight; time goes with the cost */
+  let cost = null;
+  function walkCost() {
+    const T = line.total, n = Math.ceil(T / 0.25), c = [0], a = new THREE.Vector3(), b = new THREE.Vector3(), d0 = new THREE.Vector3(), d1 = new THREE.Vector3();
+    for (let i = 1; i <= n; i++) {
+      line.curve.getPoint(Math.max(0, (i - 1.5) / n), a); line.curve.getPoint(Math.min(1, (i - 0.5) / n), b); d0.subVectors(b, a).setY(0);
+      line.curve.getPoint(Math.max(0, (i - 0.5) / n), a); line.curve.getPoint(Math.min(1, (i + 0.5) / n), b); d1.subVectors(b, a).setY(0);
+      const turn = d0.lengthSq() > 1e-8 && d1.lengthSq() > 1e-8 ? d0.angleTo(d1) * 180 / Math.PI / (T / n) : 0;
+      c.push(c[i - 1] + (T / n) * (1 + turn / 30));
+    }
+    return { n, T, c };
+  }
+  const costAt = s => { const k = Math.min(cost.n, Math.max(0, s / cost.T * cost.n)), i = Math.floor(k), f = k - i;
+    return i >= cost.n ? cost.c[cost.n] : cost.c[i] + (cost.c[i + 1] - cost.c[i]) * f; };
+  const sAt = q => { let lo = 0, hi = cost.n; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cost.c[m] < q) lo = m; else hi = m; }
+    const f = (q - cost.c[lo]) / ((cost.c[hi] - cost.c[lo]) || 1); return (lo + Math.min(1, Math.max(0, f))) / cost.n * cost.T; };
+  function walkTo(s0, to, d) {                                      // s0: where on the line the walk starts
+    if (!cost) cost = walkCost();
+    const q0 = costAt(s0), q1 = costAt(to.here);
+    camAnim = { walk: true, q0, q1, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
+      dur: Math.min(WALK_MAX, Math.max(WALK_MIN, Math.abs(q1 - q0) / WALK)) * 1000, t0: performance.now(), tl: performance.now(),
+      p0: camera.position.clone(), fov0: camera.fov, look: controls.target.clone().sub(camera.position).normalize() };
+    need();
+  }
+  const ease = k => { const a = 0.15, m = 2 * a * (1 - a);              // speeds up over the first 15%, slows over the last
+    return k < a ? k * k / m : k > 1 - a ? 1 - (1 - k) * (1 - k) / m : (k - a / 2) / (1 - a); };
+  const sstep = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  // the view is steered by its heading and pitch: a turn goes left or right, never through a flip, at most 100 degrees a
+  // second, easing into it; at the end the camera stands at the station and finishes turning to its view
+  const wP = new THREE.Vector3(), wQ = new THREE.Vector3(), wD = new THREE.Vector3();
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const angles = v => [Math.atan2(v.x, v.z), Math.asin(Math.max(-1, Math.min(1, v.y / (v.length() || 1))))];
+  const TURN = 100 * Math.PI / 180;
+  function walkStep(A, now) {
+    const el = now - A.t0, k = Math.min(1, el / A.dur), s = A.s = sAt(A.q0 + (A.q1 - A.q0) * ease(k));
+    const dt = Math.min(0.1, Math.max(0.001, (now - A.tl) / 1000)); A.tl = now;
+    if (A.yaw === undefined) [A.yaw, A.pitch] = angles(A.look);
+    const [yE, pE] = angles(wD.copy(A.end.tgt).sub(A.end.pos));
+    let yT = yE, pT = pE;
+    if (k < 1) {
+      eyeOn(s, wP);
+      wD.copy(eyeOn(s + A.dir * AHEAD, wQ)).sub(wP);
+      if (wD.lengthSq() > 1e-6) { wD.y *= 0.5; [A.yT, A.pT] = angles(wD); }
+      const w1 = sstep(1 - (A.dur - el) / Math.min(1500, A.dur * 0.5));   // into the station's view over the last 1.5 s
+      if (A.yT !== undefined) { yT = A.yT + wrap(yE - A.yT) * w1; pT = A.pT + (pE - A.pT) * w1; }
+      const w0 = 1 - sstep(el / BLEND);
+      wP.lerp(A.p0, w0).lerp(A.end.pos, sstep(1 - (A.dur - el) / BLEND));
+    } else wP.copy(A.end.pos);
+    const g = 1 - Math.exp(-dt / 0.2), lim = TURN * dt;
+    const dy = wrap(yT - A.yaw), dp = pT - A.pitch;
+    A.yaw += Math.max(-lim, Math.min(lim, dy * g)); A.pitch += Math.max(-lim, Math.min(lim, dp * g));
+    camera.position.copy(wP);
+    controls.target.copy(wP).add(wD.set(Math.sin(A.yaw) * Math.cos(A.pitch), Math.sin(A.pitch), Math.cos(A.yaw) * Math.cos(A.pitch)).multiplyScalar(2.5));
+    camera.fov = A.fov0 + (A.end.fov - A.fov0) * sstep(el / BLEND); camera.updateProjectionMatrix();
+    if (k >= 1 && Math.abs(wrap(yE - A.yaw)) < 0.003 && Math.abs(pE - A.pitch) < 0.003) {
+      camera.position.copy(A.end.pos); controls.target.copy(A.end.tgt); camera.fov = A.end.fov; camera.updateProjectionMatrix(); return true; }
+    return false;
+  }
   // standing at a station: eyes 1.6 m over the floor, looking along the line, onwards (d = 1) or back (d = -1)
   // (lifted with its level, so it also stands on the floors of the exploded view)
   function eyeView(s, d = 1) {
@@ -400,9 +477,13 @@ export function promenade(C) {
   let step = -1;                                                     // place in SEQ; -1 the overview
   function goStation(n, d = 1, k) {
     if (C.turnAtEnd && n === stations.length - 1) d = -1;
+    // a walk starts where the camera is on the line: at the station it stands at, or part way along if still walking
+    const from = camAnim && camAnim.walk ? camAnim.s : current >= 0 ? stations[current].here : null;
     current = n; facing = d;
     step = k !== undefined ? k : (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d));
-    flyTo(eyeView(stations[n], d)); updateSteps();
+    if (from !== null && Math.abs(from - stations[n].here) > 0.5) walkTo(from, stations[n], d);   // along the line
+    else flyTo(eyeView(stations[n], d));                             // in from the overview, or turning on the spot
+    updateSteps();
     dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
     overBtn.hidden = false; nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
   }
@@ -458,7 +539,8 @@ export function promenade(C) {
   const lastPos = new THREE.Vector3(), lastQuat = new THREE.Quaternion(); let lastFov = 0;
   renderer.setAnimationLoop(now => {
     if (camAnim || ex !== exTo) dirty = true;
-    if (camAnim) {
+    if (camAnim && camAnim.walk) { if (walkStep(camAnim, now)) camAnim = null; }
+    else if (camAnim) {
       const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
       controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
