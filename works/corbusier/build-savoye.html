@@ -301,7 +301,7 @@ function solidTester(geos) {
     return false;
   };
 }
-function creaseLines(arr, inside, taken = () => false) {
+function creaseLines(arr, inside, taken = () => false, invert = false) {
   const out = [], E = 0.006, N = 12, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
   const crease = p => {
     const occ = []; for (let k = 0; k < N; k++) { const t = (k + 0.5) / N * 2 * Math.PI, c = Math.cos(t) * E, s = Math.sin(t) * E;
@@ -314,7 +314,7 @@ function creaseLines(arr, inside, taken = () => false) {
     a.fromArray(arr, i); b.fromArray(arr, i + 3); d.subVectors(b, a); const L = d.length(); if (L < 1e-6) continue; d.divideScalar(L);
     u.set(Math.abs(d.y) < 0.9 ? 0 : 1, Math.abs(d.y) < 0.9 ? 1 : 0, 0).cross(d).normalize(); v.crossVectors(d, u);
     const m = Math.max(2, Math.ceil(L / 0.1)), keep = [];
-    for (let k = 0; k <= m; k++) { const p = a.clone().addScaledVector(d, L * Math.min(Math.max(k / m, 0.002), 0.998)); keep.push(!taken(p, d) && crease(p)); }
+    for (let k = 0; k <= m; k++) { const p = a.clone().addScaledVector(d, L * Math.min(Math.max(k / m, 0.002), 0.998)); keep.push(!taken(p, d) && crease(p) !== invert); }
     // each run of kept points becomes a line, half a step past its end points (or to the line's own ends)
     for (let k = 0; k <= m; k++) {
       if (!keep[k] || (k > 0 && keep[k - 1])) continue;
@@ -340,16 +340,25 @@ function lineGrid() {
     return Math.hypot(s[0] + bx * t - p.x, s[1] + by * t - p.y, s[2] + bz * t - p.z) < 0.003; });
   return { add, taken };
 }
-{ const t0 = performance.now(), inside = solidTester([...pieces.map(p => p.geo), base]), drawn = lineGrid(); let before = 0, after = 0;
+/* with the Walls layer off, a floor's edge that stood flush with a wall is an edge again: each floor, roof and column
+   also keeps, as "bare" lines, the stretches that are edges among the floors alone but not with the walls there; the
+   viewer shows them only while the walls are hidden */
+{ const t0 = performance.now(), inside = solidTester([...pieces.map(p => p.geo), base]), drawn = lineGrid(); let before = 0, after = 0, bare = 0;
+  const insideBare = solidTester([...pieces.filter(p => p.group !== 'walls').map(p => p.geo), base]), drawnBare = lineGrid();
   pieces.forEach(p => {
     const src = p.lines || new THREE.EdgesGeometry(p.geo, 20), arr = (src.index ? src.toNonIndexed() : src).attributes.position.array;
     const kept = creaseLines(arr, inside, drawn.taken); drawn.add(kept);
+    if (p.group !== 'walls') {
+      const alone = creaseLines(arr, insideBare, drawnBare.taken); drawnBare.add(alone);
+      const extra = creaseLines(alone, inside, () => false, true);           // the stretches the walls make flat
+      if (extra.length) { p.bare = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(extra, 3)); bare += extra.length / 6; }
+    }
     if (p.code === 'W-00') kept.push(...FL);
     before += arr.length / 6; after += kept.length / 6;
     p.lines = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
   });
-  console.log('lines:', before, '->', after, 'segments (frames', FL.length / 6, '),', Math.round(performance.now() - t0), 'ms');
-  window.linesNote = { before, after, frames: FL.length / 6 };
+  console.log('lines:', before, '->', after, 'segments (frames', FL.length / 6, ', bare', bare, '),', Math.round(performance.now() - t0), 'ms');
+  window.linesNote = { before, after, frames: FL.length / 6, bare };
 }
 
 /* ---- view ---- */
@@ -378,6 +387,7 @@ function exportGLB() {
     pieces.forEach(p => {
       const m = new THREE.Mesh(mergeVertices(p.geo, 1e-4), mat); m.name = `${p.group}|${p.code}`; out.add(m);   // shared corners: about half the file
       const l = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l);
+      if (p.bare) { const b = new THREE.LineSegments(p.bare, new THREE.LineBasicMaterial()); b.name = `bare|${p.code}`; out.add(b); }
     });
     const b = new THREE.Mesh(mergeVertices(base, 1e-4), mat); b.name = 'ground|B-1'; out.add(b);
     new GLTFExporter().parse(out, buf => fetch('/save/villa-savoye.glb', { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
