@@ -103,7 +103,10 @@ S.slabs.forEach(s => {
   let region = clipCL([toCL(s.outline)], (s.holes || []).map(toCL), CL.ClipType.ctDifference);
   const discs = S.columns.filter(([, , y0, y1]) => near(y1, s.y0) || near(y0, s.y1))
     .map(([x, z, , , r = S.columnR]) => toCL(disc(x, z, r + 0.03)));
-  if (discs.length) region = clipCL(region, clipCL(discs, [bounds], CL.ClipType.ctIntersection), CL.ClipType.ctUnion);
+  // a disc round a column's head fills the slab out to it at the slab's edge, never into one of its holes (the ramp's): there
+  // a column stops in the wall round the hole, and a disc left over it was a round head floating in the air
+  const fill = discs.length ? clipCL(clipCL(discs, [bounds], CL.ClipType.ctIntersection), (s.holes || []).map(toCL), CL.ClipType.ctDifference) : [];
+  if (fill.length) region = clipCL(region, fill, CL.ClipType.ctUnion);
   s.region = region;
   const outers = region.filter(p => CL.Clipper.Orientation(p)), holes = region.filter(p => !CL.Clipper.Orientation(p));
   const geo = merge(outers.map(o => prism(fromCL(o), holes.filter(h => CL.Clipper.PointInPolygon(h[0], o) !== 0).map(fromCL), s.y0, s.y1)));
@@ -262,10 +265,15 @@ function wallSolid(list) {
     cap(top, ys[i]); cap(under, ys[i]);
   }
   // a side face (or a corner line) runs on up through every band that has the same edge (or corner): one tall face, not one a band
+  /* the turn at a corner is measured to the nearest points at least 2 cm away on either side: the join leaves steps of
+     a millimetre or two on a curve, whose direction, rounded to the millimetre, is anything, and was read as a corner */
+  const FAR = 20, away = (p, j, dir) => { const q = p[j]; let k = j;
+    for (let n = 1; n < p.length; n++) { k = (j + dir * n + p.length * n) % p.length; if (Math.hypot(p[k].X - q.X, p[k].Y - q.Y) >= FAR) break; }
+    return p[k]; };
   const sides = bands.map(paths => { const e = new Set(), c = new Set();
-    paths.forEach(p => p.forEach((q, j) => { const r = p[(j + 1) % p.length], o = p[(j - 1 + p.length) % p.length];
+    paths.forEach(p => p.forEach((q, j) => { const r = p[(j + 1) % p.length], o = away(p, j, -1), rr = away(p, j, 1);
       e.add(`${q.X},${q.Y},${r.X},${r.Y}`);
-      const a = Math.atan2(q.Y - o.Y, q.X - o.X), b = Math.atan2(r.Y - q.Y, r.X - q.X);
+      const a = Math.atan2(q.Y - o.Y, q.X - o.X), b = Math.atan2(rr.Y - q.Y, rr.X - q.X);
       let turn = Math.abs(b - a); if (turn > Math.PI) turn = 2 * Math.PI - turn;
       if (turn > 20 * Math.PI / 180) c.add(`${q.X},${q.Y}`); }));
     return { e, c }; });
