@@ -162,42 +162,52 @@ if (S.stair) { const T = S.stair;
     const a = pt(i * go), b = pt((i + 1) * go), p = [[a[0] + v[0], a[1] + v[1]], [b[0] + v[0], b[1] + v[1]], [b[0] - v[0], b[1] - v[1]], [a[0] - v[0], a[1] - v[1]]];
     const y = T.y0 + (i + 1) * r; return prism(area(p) < 0 ? p.slice().reverse() : p, [], y - 0.20, y); })));
 });
-/* curved ramps: { c: centre line [[x, z], ...], w, y0, y1, thick, parapet: { side: 1 | -1, h, t } } a sloping slab
-   along the line, rising evenly with its length from y0 to y1, its underside thick below; a parapet on one side
-   (side 1: to the left of the way up, -1: to the right) as tall as h over the slope */
-function sweep(P, off0, off1, lo, hi) {            // a solid between two offsets of a path, from lo(s) up to hi(s)
-  const L = plen(P), pts = [], n = Math.max(8, Math.ceil(L / 0.1));
-  for (let i = 0; i <= n; i++) { const s = L * i / n, { p, d } = at(P, Math.min(s, L - 1e-6)), nn = [-d[1], d[0]];
-    pts.push({ a: [p[0] + nn[0] * off0, p[1] + nn[1] * off0], b: [p[0] + nn[0] * off1, p[1] + nn[1] * off1], y0: lo(s / L), y1: hi(s / L) }); }
-  const pos = [], q = (A, B, C, D) => pos.push(...A, ...B, ...C, ...A, ...C, ...D);
-  const V = (xz, y) => [xz[0], y, xz[1]];
-  for (let i = 0; i < n; i++) { const k = pts[i], m = pts[i + 1];
-    q(V(k.a, k.y1), V(m.a, m.y1), V(m.b, m.y1), V(k.b, k.y1));     // top
-    q(V(k.b, k.y0), V(m.b, m.y0), V(m.a, m.y0), V(k.a, k.y0));     // underside
-    q(V(k.a, k.y0), V(m.a, m.y0), V(m.a, m.y1), V(k.a, k.y1));     // the two sides
-    q(V(k.b, k.y1), V(m.b, m.y1), V(m.b, m.y0), V(k.b, k.y0)); }
-  const e = pts[0], f = pts[n];
-  q(V(e.a, e.y1), V(e.b, e.y1), V(e.b, e.y0), V(e.a, e.y0)); q(V(f.b, f.y1), V(f.a, f.y1), V(f.a, f.y0), V(f.b, f.y0));
+/* curved ramps: { c: centre line [[x, z], ...] (a smooth one, a point every few cm), w, y0, y1, thick, parapet: { side:
+   1 | -1, h, t } } one solid: the sloping slab and its parapet in a single L-shaped section swept along the line,
+   rising evenly with its length from y0 to y1, its underside thick below; the parapet on one side (side 1: to the left
+   of the way up, -1: to the right) as tall as h over the slope, down to the slab's underside. The section's direction
+   at each point is the line's own there (the mean of the lengths either side), so the edges run on without a kink. */
+function sweepSection(P, sec, yAt) {     // a closed solid: the section [[u, v], ...] (u across, + to the left; v up from
+  const n = P.length, L = [0];          // yAt(t), t 0..1 along the path) carried along the path P
+  for (let i = 1; i < n; i++) L.push(L[i - 1] + len(P[i - 1], P[i]));
+  const rings = P.map((p, i) => {
+    const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, n - 1)], l = len(a, b), d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const nn = [-d[1], d[0]], y = yAt(L[i] / L[n - 1]);
+    return sec.map(([u, v]) => [p[0] + nn[0] * u, y + v, p[1] + nn[1] * u]);
+  });
+  const pos = [], tri = (A, B, C) => pos.push(...A, ...B, ...C), m = sec.length;
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < m; k++) {
+    const A = rings[i][k], B = rings[i][(k + 1) % m], C = rings[i + 1][(k + 1) % m], D = rings[i + 1][k];
+    tri(A, D, C); tri(A, C, B);
+  }
+  THREE.ShapeUtils.triangulateShape(sec.map(([u, v]) => new THREE.Vector2(u, v)), [])   // the ends: the section, in triangles
+    .forEach(([a, b, c]) => { tri(rings[0][a], rings[0][b], rings[0][c]); tri(rings[n - 1][a], rings[n - 1][c], rings[n - 1][b]); });
+  let vol = 0;                                                     // facing out: a closed solid's signed volume is positive
+  for (let i = 0; i < pos.length; i += 9) vol += pos[i] * (pos[i + 4] * pos[i + 8] - pos[i + 5] * pos[i + 7])
+    - pos[i + 1] * (pos[i + 3] * pos[i + 8] - pos[i + 5] * pos[i + 6]) + pos[i + 2] * (pos[i + 3] * pos[i + 7] - pos[i + 4] * pos[i + 6]);
+  if (vol < 0) for (let i = 0; i < pos.length; i += 9) for (let j = 0; j < 3; j++) { const t = pos[i + 3 + j]; pos[i + 3 + j] = pos[i + 6 + j]; pos[i + 6 + j] = t; }
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
 }
-(S.curvedRamps || []).forEach(R => {
-  const yAt = t => R.y0 + (R.y1 - R.y0) * t, h = R.w / 2;
-  add('floors', 'RA', sweep(R.c, h, -h, t => yAt(t) - R.thick, yAt));
-  if (R.parapet) { const { side, h: ph, t } = R.parapet, o = side * h;
-    add('walls', 'W', sweep(R.c, o, o - side * t, t => yAt(t) - R.thick, t => yAt(t) + ph)); }
-});
-/* fins: { p, off0, off1, y0, y1, every } a thin flat plate along a line, from off0 out to off1 from it (+: to the left
-   of the way the line runs), between y0 and y1; under it a bracket every so often, a flat bar 3 cm thick from off0 to
-   off1, 0.2 deep under the plate (La Roche's gallery: the sheet-metal light shelf of 1928) */
+const rampSolid = (P, R) => {
+  const h = R.w / 2, sec = R.parapet
+    ? (({ side: s, h: ph, t }) => [[-s * h, 0], [s * (h - t), 0], [s * (h - t), ph], [s * h, ph], [s * h, -R.thick], [-s * h, -R.thick]])(R.parapet)
+    : [[h, 0], [-h, 0], [-h, -R.thick], [h, -R.thick]];
+  return sweepSection(P, sec, t => R.y0 + (R.y1 - R.y0) * t);
+};
+(S.curvedRamps || []).forEach(R => add('floors', 'RA', rampSolid(R.c, R)));
+/* fins: { p, u0, y0, u1, y1, t, at | every, wall, drop } a flat plate along a straight line, its section from (u0, y0) to
+   (u1, y1) (u out from the line, + to the left of the way it runs), t thick: tilted when y1 is not y0. Under its inner
+   edge, at the distances along the line in at (or evenly, every so often), an L-shaped bracket 3 cm thick: an arm from the wall's face (u = wall) out to u0 at y0, and a
+   leg down the wall from there, drop long (La Roche's gallery: the light shelf of 1928) */
 (S.fins || []).forEach(f => {
-  add('walls', 'W', sweep(f.p, f.off0, f.off1, () => f.y0, () => f.y1));
-  if (!f.every) return;
-  const L = plen(f.p), n = Math.max(1, Math.round(L / f.every));
-  add('walls', 'W', merge(Array.from({ length: n + 1 }, (_, i) => {
-    const s = Math.min(Math.max(L * i / n, 0.05), L - 0.05), { p, d } = at(f.p, s), nn = [-d[1], d[0]], e = [d[0] * 0.015, d[1] * 0.015];
-    const a = [p[0] + nn[0] * f.off0, p[1] + nn[1] * f.off0], b = [p[0] + nn[0] * f.off1, p[1] + nn[1] * f.off1];
-    const q = [[a[0] - e[0], a[1] - e[1]], [b[0] - e[0], b[1] - e[1]], [b[0] + e[0], b[1] + e[1]], [a[0] + e[0], a[1] + e[1]]];
-    return prism(area(q) < 0 ? q.reverse() : q, [], f.y0 - 0.2, f.y0);
+  add('walls', 'W', sweepSection(f.p, [[f.u0, f.y0], [f.u1, f.y1], [f.u1, f.y1 + f.t], [f.u0, f.y0 + f.t]], () => 0));
+  const L = plen(f.p), b = 0.03, sg = Math.sign(f.u0 - f.wall);   // the brackets: at the distances given, or evenly every so often
+  const ss = f.at || (f.every ? Array.from({ length: Math.max(1, Math.round(L / f.every)) + 1 }, (_, i, a) => L * i / (a.length - 1)) : []);
+  if (!ss.length) return;
+  add('walls', 'W', merge(ss.map(s0 => {
+    const s = Math.min(Math.max(s0, 0.1), L - 0.1), { p, d } = at(f.p, s), e = [d[0] * b / 2, d[1] * b / 2];
+    const seg = [[p[0] - e[0], p[1] - e[1]], [p[0] + e[0], p[1] + e[1]]];
+    return sweepSection(seg, [[f.wall, f.y0 - f.drop], [f.wall + sg * b, f.y0 - f.drop], [f.wall + sg * b, f.y0 - b], [f.u0, f.y0 - b], [f.u0, f.y0], [f.wall, f.y0]], () => 0);
   })));
 });
 

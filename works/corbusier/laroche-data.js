@@ -32,7 +32,23 @@ export const levels = { G, F, FU, L, LU, P, PU, RL, RLU, RP, RPU };
 
 /* the gallery's curved wall, its outer face, measured off the first floor's plan every 0.6 m: out to x 6.44 at its
    middle, 5.45 from the wing's straight side (the cadastre: 5.7) */
-const curve = [[7.55, -0.96], [6.9, -1.8], [6.66, -3], [6.48, -4.2], [6.44, -5.4], [6.46, -6.4], [6.6, -7.4], [6.85, -8.4], [7.2, -9.3], [7.45, -10.0]];
+/* a smooth curve through the measured points (Catmull-Rom), a point every 5 cm or so: the curved wall, the slabs'
+   edge and the ramp all follow it, so none of them breaks into straight lengths */
+const smooth = (P, step = 0.05) => {
+  const out = [P[0]];
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || P[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, t2 = t * t, t3 = t2 * t;
+      const f = j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3);
+      out.push([+f(0).toFixed(4), +f(1).toFixed(4)]);
+    }
+  }
+  return out;
+};
+const curveM = [[7.55, -0.96], [6.9, -1.8], [6.66, -3], [6.48, -4.2], [6.44, -5.4], [6.46, -6.4], [6.6, -7.4], [6.85, -8.4], [7.2, -9.3], [7.45, -10.0]];
+const curve = smooth(curveM);
 const plenP = P => P.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - P[i][0], q[1] - P[i][1]), 0);
 const trim = (P, a, b) => {                    // the stretch of a path from a to b along it
   const out = []; let s = 0;
@@ -44,7 +60,22 @@ const trim = (P, a, b) => {                    // the stretch of a path from a t
   return out;
 };
 const curveC = curve.map(([x, z]) => [x + 0.125, z]), curveL = plenP(curveC);
-const HS = 6.30, HH = 7.45;                    // the gallery's high windows, sill and head (the wall stops at RLU 7.50)
+const sAtZ = (P, z) => {                       // how far along a path it first comes to z
+  let s = 0;
+  for (let i = 1; i < P.length; i++) {
+    const p = P[i - 1], q = P[i], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if ((p[1] - z) * (q[1] - z) <= 0 && p[1] !== q[1]) return s + l * (p[1] - z) / (p[1] - q[1]);
+    s += l;
+  }
+  return s;
+};
+/* the gallery's high windows, matched to two photographs of the gallery today with the model's camera set on them
+   (outputs/laroche/photomatch.html, not kept here): both sills at 6.22 (6.19-6.27 off the two), the heads at the
+   ceiling (the photographs put it at 7.15-7.4, the model's roof at 7.50: left as it is). In the curved wall a pane
+   every 0.5 and one dark pier, 0.3 wide, 3.55 from the library's edge; in the straight wall a round post at each of
+   the light shelf's two brackets, 2.95 and 6.25 from the block. */
+const HS = 6.22, HH = 7.45;
+const sPier = sAtZ(curveC, -3.55), sEnd = sAtZ(curveC, -9.75);
 const upper = [[11.9, 7.17], [-5.2, 7.17], [-5.2, -0.96], [2.1, -0.96], [2.1, 1.0], [7.25, 1.0], [7.25, -0.96], ...curve, [11.9, -10.0]];
 export const box = [-5.2, -10.0, 11.9, 7.17];
 
@@ -69,7 +100,7 @@ export const flights = [{ from: [6.85, 6.6], to: [6.85, 3.0], w: 0.9, y0: G, y1:
 /* the ramp, up the inside of the curved wall from near the gallery's far end (room behind its foot to walk on) to the library's edge, 1.0 wide (the plans'
    lines), its centre 0.75 in from the wall's outer face; a parapet on its open side */
 export const curvedRamps = [{
-  c: [[8.05, -9.1], [7.7, -8.4], [7.4, -7.4], [7.25, -6.4], [7.23, -5.4], [7.27, -4.2], [7.45, -3], [7.75, -2.0], [8.25, -0.96]],
+  c: smooth([[8.05, -9.1], [7.7, -8.4], [7.4, -7.4], [7.25, -6.4], [7.23, -5.4], [7.27, -4.2], [7.45, -3], [7.75, -2.0], [8.25, -0.96]]),
   w: 1.0, y0: F, y1: L, thick: 0.12, parapet: { side: -1, h: 1.0, t: 0.06 }
 }];
 
@@ -80,7 +111,8 @@ export const columns = [
   [7.85, -1.1, G, FU, 0.15, 'square'],
   [7.5, -5.4, G, FU, 0.125],
   [11.77, -0.87, G, FU, 0.125],
-  [2.27, 1.15, G, RLU, 0.125]
+  [2.27, 1.15, G, RLU, 0.125],
+  [11.775, -2.95, HS, HH, 0.08], [11.775, -6.25, HS, HH, 0.08]   // the round posts in the gallery's straight window
 ];
 
 /* walls: outer 0.25, inner 0.20; a wall stood in bands storey by storey where it has windows one over another */
@@ -104,10 +136,12 @@ export const walls = [
   w([[11.775, 1.0], [11.775, 7.17]], 0.25, G, FU),                 // the gallery's end of the block
   w([[11.775, -0.96], [11.775, 7.17]], 0.25, FU, RLU, [[2.0, 7.5, L + 2.0, L + 0.9]]),   // the library's end window
   // the gallery wing: the straight side and the curved wall, each with a strip window high up; the far end; the pilotis
-  w([[11.775, -0.96], [11.775, -10.0]], 0.25, FU, RLU, [[0.6, 8.4, HH, HS]]),
-  w([[11.9, -9.875], [7.45, -9.875]], 0.25, FU, RLU),
+  w([[11.775, -0.96], [11.775, -10.0]], 0.25, FU, HS),
+  w([[11.775, -0.96], [11.775, -10.0]], 0.25, HS, RLU, [[0.04, 8.79, HH]]),
+  w([[11.9, -9.875], [7.45, -9.875]], 0.25, FU, RLU, [[0.28, 0.77, F + 1.94, F + 0.75]]),   // a narrow window by the straight wall
   w([[11.9, -9.875], [7.45, -9.875]], 0.25, G, FU, [[1.9, 2.9, 2.1]]),   // the garden wall under the wing's end, a gate in it
-  w(curveC, 0.25, FU, RLU, [[0.5, curveL - 0.5, HH, HS]]),
+  w(curveC, 0.25, FU, HS, [[sEnd - 0.5, sEnd - 0.05, F + 1.87, F + 0.9]]),   // a small window by the far end (its sill hidden: a reading)
+  w(curveC, 0.25, HS, RLU, [[0.4, sPier - 0.15, HH], [sPier + 0.15, sEnd - 0.05, HH]]),
   // inside: the hall's side towards the private block (a door at the ground, the bridge's way into the dining room)
   w([[2.0, 1.0], [2.0, 7.17]], 0.2, G, FU, [[4.0, 4.9, 2.1]]),
   w([[2.0, 1.0], [2.0, 7.17]], 0.2, FU, RPU, [[0.1, 2.0, F + 2.1]]),
@@ -118,6 +152,9 @@ export const walls = [
   w([[7.35, 3.0], [7.35, 6.92]], 0.2, F, F + 1.0),
   w([[7.35, 1.0], [7.35, 7.17]], 0.2, LU, RLU, [[4.0, 4.9, RLU]]),
   w([[2.1, 3.05], [6.4, 3.05]], 0.1, F, F + 1.0),                  // the bridge's parapet over the void
+  // the library's edge over the gallery: the concrete bookshelf that is its guard, from a downstand under the floor
+  // (photographs: 4.88 to 6.13, a rail 0.5 over it), from the ramp's head to the straight wall
+  w([[8.75, -0.86], [11.65, -0.86]], 0.2, 4.88, 6.13),
   // the private side: the dining room's wall on the terrace, the second floor's on the yard, the pantry's side
   w([[-5.2, 3.0], [-0.6, 3.0]], 0.2, FU, PU, [[0.3, 2.8, F + 2.1, F + 0.9], [3.2, 4.0, F + 2.1]]),
   w([[-5.2, 3.0], [-0.6, 3.0]], 0.2, PU, RPU, [[0.4, 4.2, P + 2.1, P + 0.9]]),
@@ -134,12 +171,21 @@ export const frames = [
   { p: [[-4.8, -0.835], [1.7, -0.835]], y0: F + 0.9, y1: F + 2.1, every: 1.08, rails: [] }, // the dining room
   { p: [[-4.8, -0.835], [1.7, -0.835]], y0: P + 0.9, y1: P + 2.1, every: 1.08, rails: [] },
   { p: [[11.775, 1.04], [11.775, 6.54]], y0: L + 0.9, y1: L + 2.0, every: 1.1, rails: [] }, // the library
-  { p: [[11.775, -1.56], [11.775, -9.36]], y0: HS, y1: HH, every: 1.11, rails: [] },    // the gallery's high windows
-  { p: trim(curveC, 0.5, curveL - 0.5), y0: HS, y1: HH, every: 1.1, rails: [] },
+  { p: [[11.775, -1.0], [11.775, -2.85]], y0: HS, y1: HH, every: 0.93, rails: [] },       // the gallery's high windows
+  { p: [[11.775, -3.05], [11.775, -6.15]], y0: HS, y1: HH, every: 1.03, rails: [] },
+  { p: [[11.775, -6.35], [11.775, -9.75]], y0: HS, y1: HH, every: 1.13, rails: [] },
+  { p: trim(curveC, 0.4, sPier - 0.15), y0: HS, y1: HH, every: 0.5, rails: [] },
+  { p: trim(curveC, sPier + 0.15, sEnd - 0.05), y0: HS, y1: HH, every: 0.5, rails: [] },
+  { p: trim(curveC, sEnd - 0.5, sEnd - 0.05), y0: F + 0.9, y1: F + 1.87, every: 0.45, rails: [] },
+  { p: [[11.62, -9.875], [11.13, -9.875]], y0: F + 0.75, y1: F + 1.94, every: 0.49, rails: [] },
+  { p: [[8.75, -0.86], [11.65, -0.86]], y0: 6.13, y1: 6.63, every: 0.97, rails: [] },      // the library's rail over its guard
   { p: [[-4.9, 3.0], [-2.4, 3.0]], y0: F + 0.9, y1: F + 2.1, every: 0.83, rails: [] },
   { p: [[-4.8, 3.0], [-1.0, 3.0]], y0: P + 0.9, y1: P + 2.1, every: 0.95, rails: [] }
 ];
 
-/* the gallery's light shelf (1928): a sheet-metal plate 0.5 wide along the straight wall's inside face, 0.2 under the
-   high windows' sill, on a bracket every 1.5 m; the builder's fins (off: out from the line, - is inside here) */
-export const fins = [{ p: [[11.775, -1.3], [11.775, -9.6]], off0: -0.125, off1: -0.625, y0: HS - 0.23, y1: HS - 0.20, every: 1.5 }];
+/* the gallery's light shelf (1928), matched to the photographs: a sheet-metal plate along the straight wall from the
+   library's edge to 1.15 short of the far end, its lower edge on the ends of two L-shaped brackets (2.95 and 6.25
+   from the block; arm 0.66 out from the wall's face, its top at 6.13, 0.09 under the sill; leg 0.66 down the wall),
+   tilted up into the room: its upper edge 0.21 further in and 0.31 higher (some 56 degrees). The builder's fins:
+   u out from the line, - is inside here; the wall's inside face at -0.125 */
+export const fins = [{ p: [[11.775, -1.0], [11.775, -8.6]], wall: -0.125, u0: -0.785, y0: 6.13, u1: -0.995, y1: 6.44, t: 0.02, at: [1.95, 5.25], drop: 0.66 }];
