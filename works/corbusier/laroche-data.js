@@ -8,6 +8,11 @@
    stretched, each its own way: about 84.6 px a metre across and 91.4 along on the first floor's), so a number is good
    to some 10 cm. Heights are the SketchUp model's that the page used before (first floor 2.95, library 5.35, the
    gallery's roof 7.8; the private side's second floor 5.95 and roof 9.05): not checked, no dimensioned section found.
+   The gallery's light is read off the Fondation's photographs (the leaflet "The Maison La Roche", FLC): the house from
+   the forecourt in 1926 (a strip window round the top of the curved wall, 6.3 to 7.45, scaled off the photograph), the
+   ramp in 1926 (strip windows high on both sides, none at eye level: "the gallery does not offer direct views on to the
+   exterior") and the gallery after 1928 (the sheet-metal light shelf on brackets along the straight wall, under the
+   high windows: it keeps the sun off the paintings and throws the light up onto the ceiling). Good to some 20 cm.
    Readings, not measured: the hall stair (the plans draw it unclearly: placed by the descriptions, "the stairway to
    the library and gallery thrusts forward into the hallway", a little balcony above it), the windows, the column
    under the middle of the curve and the one at the wing's far corner (the SketchUp model's).
@@ -28,6 +33,18 @@ export const levels = { G, F, FU, L, LU, P, PU, RL, RLU, RP, RPU };
 /* the gallery's curved wall, its outer face, measured off the first floor's plan every 0.6 m: out to x 6.44 at its
    middle, 5.45 from the wing's straight side (the cadastre: 5.7) */
 const curve = [[7.55, -0.96], [6.9, -1.8], [6.66, -3], [6.48, -4.2], [6.44, -5.4], [6.46, -6.4], [6.6, -7.4], [6.85, -8.4], [7.2, -9.3], [7.45, -10.0]];
+const plenP = P => P.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - P[i][0], q[1] - P[i][1]), 0);
+const trim = (P, a, b) => {                    // the stretch of a path from a to b along it
+  const out = []; let s = 0;
+  for (let i = 1; i < P.length; i++) {
+    const p = P[i - 1], q = P[i], l = Math.hypot(q[0] - p[0], q[1] - p[1]), pt = u => [p[0] + (q[0] - p[0]) * (u - s) / l, p[1] + (q[1] - p[1]) * (u - s) / l];
+    if (s + l > a && s < b) { if (!out.length) out.push(pt(Math.max(a, s))); out.push(pt(Math.min(b, s + l))); }
+    s += l;
+  }
+  return out;
+};
+const curveC = curve.map(([x, z]) => [x + 0.125, z]), curveL = plenP(curveC);
+const HS = 6.30, HH = 7.45;                    // the gallery's high windows, sill and head (the wall stops at RLU 7.50)
 const upper = [[11.9, 7.17], [-5.2, 7.17], [-5.2, -0.96], [2.1, -0.96], [2.1, 1.0], [7.25, 1.0], [7.25, -0.96], ...curve, [11.9, -10.0]];
 export const box = [-5.2, -10.0, 11.9, 7.17];
 
@@ -86,11 +103,11 @@ export const walls = [
   w([[7.25, 1.125], [11.9, 1.125]], 0.25, G, FU, [[0.8, 3.8, 2.1, 0.9]]),   // the bedroom's front, under the gallery
   w([[11.775, 1.0], [11.775, 7.17]], 0.25, G, FU),                 // the gallery's end of the block
   w([[11.775, -0.96], [11.775, 7.17]], 0.25, FU, RLU, [[2.0, 7.5, L + 2.0, L + 0.9]]),   // the library's end window
-  // the gallery wing: the straight side with a strip window, the far end, the curved wall; under it the pilotis
-  w([[11.775, -0.96], [11.775, -10.0]], 0.25, FU, RLU, [[0.6, 8.4, F + 2.05, F + 1.05]]),
+  // the gallery wing: the straight side and the curved wall, each with a strip window high up; the far end; the pilotis
+  w([[11.775, -0.96], [11.775, -10.0]], 0.25, FU, RLU, [[0.6, 8.4, HH, HS]]),
   w([[11.9, -9.875], [7.45, -9.875]], 0.25, FU, RLU),
   w([[11.9, -9.875], [7.45, -9.875]], 0.25, G, FU, [[1.9, 2.9, 2.1]]),   // the garden wall under the wing's end, a gate in it
-  w(curve.map(([x, z]) => [x + 0.125, z]), 0.25, FU, RLU),
+  w(curveC, 0.25, FU, RLU, [[0.5, curveL - 0.5, HH, HS]]),
   // inside: the hall's side towards the private block (a door at the ground, the bridge's way into the dining room)
   w([[2.0, 1.0], [2.0, 7.17]], 0.2, G, FU, [[4.0, 4.9, 2.1]]),
   w([[2.0, 1.0], [2.0, 7.17]], 0.2, FU, RPU, [[0.1, 2.0, F + 2.1]]),
@@ -117,7 +134,12 @@ export const frames = [
   { p: [[-4.8, -0.835], [1.7, -0.835]], y0: F + 0.9, y1: F + 2.1, every: 1.08, rails: [] }, // the dining room
   { p: [[-4.8, -0.835], [1.7, -0.835]], y0: P + 0.9, y1: P + 2.1, every: 1.08, rails: [] },
   { p: [[11.775, 1.04], [11.775, 6.54]], y0: L + 0.9, y1: L + 2.0, every: 1.1, rails: [] }, // the library
-  { p: [[11.775, -1.56], [11.775, -9.36]], y0: F + 1.05, y1: F + 2.05, every: 1.11, rails: [] },   // the gallery
+  { p: [[11.775, -1.56], [11.775, -9.36]], y0: HS, y1: HH, every: 1.11, rails: [] },    // the gallery's high windows
+  { p: trim(curveC, 0.5, curveL - 0.5), y0: HS, y1: HH, every: 1.1, rails: [] },
   { p: [[-4.9, 3.0], [-2.4, 3.0]], y0: F + 0.9, y1: F + 2.1, every: 0.83, rails: [] },
   { p: [[-4.8, 3.0], [-1.0, 3.0]], y0: P + 0.9, y1: P + 2.1, every: 0.95, rails: [] }
 ];
+
+/* the gallery's light shelf (1928): a sheet-metal plate 0.5 wide along the straight wall's inside face, 0.2 under the
+   high windows' sill, on a bracket every 1.5 m; the builder's fins (off: out from the line, - is inside here) */
+export const fins = [{ p: [[11.775, -1.3], [11.775, -9.6]], off0: -0.125, off1: -0.625, y0: HS - 0.23, y1: HS - 0.20, every: 1.5 }];

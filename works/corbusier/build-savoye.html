@@ -186,6 +186,20 @@ function sweep(P, off0, off1, lo, hi) {            // a solid between two offset
   if (R.parapet) { const { side, h: ph, t } = R.parapet, o = side * h;
     add('walls', 'W', sweep(R.c, o, o - side * t, t => yAt(t) - R.thick, t => yAt(t) + ph)); }
 });
+/* fins: { p, off0, off1, y0, y1, every } a thin flat plate along a line, from off0 out to off1 from it (+: to the left
+   of the way the line runs), between y0 and y1; under it a bracket every so often, a flat bar 3 cm thick from off0 to
+   off1, 0.2 deep under the plate (La Roche's gallery: the sheet-metal light shelf of 1928) */
+(S.fins || []).forEach(f => {
+  add('walls', 'W', sweep(f.p, f.off0, f.off1, () => f.y0, () => f.y1));
+  if (!f.every) return;
+  const L = plen(f.p), n = Math.max(1, Math.round(L / f.every));
+  add('walls', 'W', merge(Array.from({ length: n + 1 }, (_, i) => {
+    const s = Math.min(Math.max(L * i / n, 0.05), L - 0.05), { p, d } = at(f.p, s), nn = [-d[1], d[0]], e = [d[0] * 0.015, d[1] * 0.015];
+    const a = [p[0] + nn[0] * f.off0, p[1] + nn[1] * f.off0], b = [p[0] + nn[0] * f.off1, p[1] + nn[1] * f.off1];
+    const q = [[a[0] - e[0], a[1] - e[1]], [b[0] - e[0], b[1] - e[1]], [b[0] + e[0], b[1] + e[1]], [a[0] + e[0], a[1] + e[1]]];
+    return prism(area(q) < 0 ? q.reverse() : q, [], f.y0 - 0.2, f.y0);
+  })));
+});
 
 // columns
 S.columns.forEach(([x, z, y0, y1, r = S.columnR, shape]) => add('columns', 'C', shape === 'square'
