@@ -104,6 +104,7 @@ html body.study-page #overview { left: 0; top: 0; color: #999; }
       <button type="button" data-l="solid" class="active">Solid</button>
       <button type="button" data-l="explode">Exploded</button>
     </div>
+    <button type="button" class="tog" id="tInk" title="The floors in black with white lines">Black</button>
   </div>
 </div>
 
@@ -677,6 +678,15 @@ renderer.setAnimationLoop(now => {
   placeDots();
 });
 window.kh = { scene, groups, lines, stations, SEQ, getStep: () => step, LIFT, levels, pickable, off, getEx: () => ex, goStation, goOverview, setLook, camera, controls };
+/* Black (#tInk): the floors inverted, black with thin white edges on the white page, the promenade still red, as the
+   promenade pages draw it (works/corbusier/viewer.js setInk). The page draws every frame, so a change of colour is all. */
+{
+  const inkBtn = document.getElementById('tInk');
+  const INK = { solid: 0x111111, columns: 0x111111, edge: 0xe8e8e8, ground: 0xdcdedf, groundEdge: 0xa9acae };
+  const PAPER = {}; for (const k in INK) PAPER[k] = MAT[k].color.getHex();
+  kh.setInk = on => { const pal = on ? INK : PAPER; for (const k in pal) MAT[k].color.setHex(pal[k]); inkBtn.classList.toggle('active', on); };
+  inkBtn.addEventListener('click', () => kh.setInk(!inkBtn.classList.contains('active')));
+}
 </script>
 </body>
 </html>
