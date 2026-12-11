@@ -37,7 +37,14 @@ export function promenade(C) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xffffff);
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 300);    // a tight depth range, so an edge line is never lost in its face
+  /* two cameras: the overview, and the model turned and zoomed by hand, are a true axonometric (orthographic: parallel
+     lines stay parallel); walking the stations is a perspective at eye height. `camera` is whichever is in use. */
+  const persp = new THREE.PerspectiveCamera(30, 1, 0.3, 300);     // a tight depth range, so an edge line is never lost in its face
+  // a view 2 units high at zoom 1 (zoom = 2 / the height in metres). The depth range is set wide on purpose: a face's
+  // constant depth offset (polygonOffsetUnits) is one step of it, and 6 km makes that step about the perspective's at
+  // 40 m, so the faces still sit behind their edge lines
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
+  let camera = persp;
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.15;                                     // follows the hand, stops soon after it
@@ -317,7 +324,9 @@ export function promenade(C) {
       if (o.isMesh && !o.isLineSegments2 && (o.material === MAT.solid || o.material === wallMaterial || o.material === MAT.columns)) addSil(o, g); }));
     if (wallsBtn) wallsBtn.disabled = !Object.keys(wallBins).length;
     buildRoute();
-    api.ready = true; need();
+    api.ready = true;
+    if (current < 0 && !touched) setOrtho(axoFit(exTo));             // the opening view: the whole model, in axonometric
+    need();
   }, undefined, err => { console.error(C.glb + ' did not load', err); });
 
   function setLook(l) { exTo = l === 'explode' ? 1 : 0; }
@@ -325,7 +334,7 @@ export function promenade(C) {
     document.querySelectorAll('#looks button').forEach(x => x.classList.toggle('active', x === b));
     const was = exTo;
     setLook(b.dataset.l);
-    if (exTo !== was) { if (current >= 0) flyTo(eyeView(stations[current], facing)); else flyTo(overview()); }   // follow the floors
+    if (exTo !== was) { if (current >= 0) flyTo(eyeView(stations[current], facing)); else toOverview(); }   // follow the floors
   }));
 
   /* ================= the promenade ================= */
@@ -462,16 +471,57 @@ export function promenade(C) {
 
   /* ================= cameras ================= */
   const V = a => new THREE.Vector3(...a);
-  const OVERVIEW = { pos: V(C.overview.pos), tgt: V(C.overview.tgt), fov: C.overview.fov || 30 };
-  const OVERVIEW_EX = { pos: V(C.overviewEx.pos), tgt: V(C.overviewEx.tgt), fov: C.overviewEx.fov || 30 };
-  // on a narrow screen (a phone held upright) the overview backs off along its own line until the model fits across
-  const fitted = o => { const k = Math.min(2.2, Math.max(1, 1.3 / camera.aspect));
-    return { pos: o.tgt.clone().add(o.pos.clone().sub(o.tgt).multiplyScalar(k)), tgt: o.tgt.clone(), fov: o.fov }; };
-  const overview = () => fitted(exTo ? OVERVIEW_EX : OVERVIEW);
+  /* the overview: an axonometric from high up, 45 degrees over the horizon, from the side the page's overview faces
+     (C.overview), framed to the whole building, every floor, solid or exploded (e), on this screen's shape */
+  const AXO_UP = 45 * Math.PI / 180, PFOV = 30;
+  const axoDir = (() => { const d = V(C.overview.pos).sub(V(C.overview.tgt)); const az = Math.atan2(d.x, d.z);
+    return new THREE.Vector3(Math.sin(az) * Math.cos(AXO_UP), Math.sin(AXO_UP), Math.cos(az) * Math.cos(AXO_UP)); })();
+  let boxes = null;                                                  // [box, level]: each level's pieces
+  function axoFit(e) {
+    if (!boxes) {
+      boxes = [];                                                    // the building only: the base may run off the edges
+      levels.forEach((g, L) => { const y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(g); g.position.y = y; g.updateMatrixWorld(true); if (!b.isEmpty()) boxes.push([b, L]); });
+    }
+    const right = new THREE.Vector3(0, 1, 0).cross(axoDir).normalize(), up = axoDir.clone().cross(right).normalize();
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], p = new THREE.Vector3(), all = new THREE.Box3();
+    for (const [b, L] of boxes) for (let i = 0; i < 8; i++) {
+      p.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+      if (L > 0) p.y += L * GAP * smooth(e);
+      all.expandByPoint(p);
+      [p.dot(right), p.dot(up), p.dot(axoDir)].forEach((v, k) => { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); });
+    }
+    const tgt = right.clone().multiplyScalar((lo[0] + hi[0]) / 2).addScaledVector(up, (lo[1] + hi[1]) / 2).addScaledVector(axoDir, (lo[2] + hi[2]) / 2);
+    const asp = Math.max(0.1, persp.aspect), H = 1.15 * Math.max(hi[1] - lo[1], (hi[0] - lo[0]) / asp);
+    const R = all.getSize(p).length();                                // far enough back that nothing is behind the camera
+    return { pos: tgt.clone().addScaledVector(axoDir, R * 2), tgt, zoom: 2 / H, ortho: true };
+  }
+  const overview = () => (boxes || api.ready ? axoFit(exTo) : { pos: V(C.overview.pos), tgt: V(C.overview.tgt), zoom: 0.05, ortho: true });
+  // the height in metres the axonometric shows, and the perspective (30 degrees) that shows the same at its target
+  const orthoH = () => 2 / ortho.zoom;
+  const perspAt = (o, H) => { const d = H / 2 / Math.tan(PFOV / 2 * Math.PI / 180);
+    return { pos: o.tgt.clone().add(o.pos.clone().sub(o.tgt).normalize().multiplyScalar(d)), tgt: o.tgt.clone(), fov: PFOV }; };
+  function useCam(c) {
+    if (camera === c) return;
+    camera = c; controls.object = c; api.camera = c;
+    controls.minDistance = 0; controls.maxDistance = Infinity; need();
+  }
+  function setOrtho(o) { useCam(ortho); ortho.position.copy(o.pos); controls.target.copy(o.tgt); ortho.zoom = o.zoom; ortho.updateProjectionMatrix(); controls.update(); }
+  // from the axonometric to the matching perspective, so a walk to a station starts from what is on the screen
+  function toPersp() {
+    if (camera !== ortho) return;
+    const o = perspAt({ pos: ortho.position, tgt: controls.target }, orthoH());
+    useCam(persp); persp.position.copy(o.pos); persp.fov = PFOV; persp.updateProjectionMatrix(); controls.update();
+  }
+  // back to the overview: in the axonometric, straight there; from a station, fly out in perspective, then turn axonometric
+  function toOverview() {
+    const o = overview();
+    if (camera === ortho) flyTo(o); else flyTo({ ...perspAt(o, 2 / o.zoom), then: o });
+  }
   const EYE = 1.6, LOOK = C.look || 6;
   let camAnim = null, current = -1, facing = 1;
   function flyTo(to) {
-    camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov }, to, t0: performance.now() };
+    camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, zoom: camera.zoom }, to, t0: performance.now() };
     need();
   }
   /* from one station to another the camera walks the line at eye height: 6 m a second, no hop under 1.2 s or over 8 s
@@ -586,6 +636,7 @@ export function promenade(C) {
     if (C.turnAtEnd && n === stations.length - 1) d = -1;
     // a walk starts where the camera is on the line: at the station it stands at, or part way along if still walking
     const from = camAnim && camAnim.walk ? camAnim.s : current >= 0 ? stations[current].here : null;
+    toPersp();
     current = n; facing = d;
     step = k !== undefined ? k : (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d));
     if (from !== null && Math.abs(from - stations[n].here) > 0.5) walkTo(from, stations[n], d);   // along the line
@@ -595,7 +646,7 @@ export function promenade(C) {
     overBtn.hidden = false; nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
   }
   function goOverview() {
-    current = -1; facing = 1; step = -1; flyTo(overview()); updateSteps();
+    current = -1; facing = 1; step = -1; toOverview(); updateSteps();
     dots.forEach(d => d.classList.remove('on'));
     overBtn.hidden = true; nameEl.hidden = true;
   }
@@ -608,6 +659,8 @@ export function promenade(C) {
   }
   prevBtn.addEventListener('click', () => (step <= 0 ? goOverview() : goStep(step - 1)));
   nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : goStep((step + 1) % SEQ.length)));
+  // the page opens on the building alone: the promenade and its stations come with the Promenade button
+  routeG.visible = false; box.hidden = true; routeBtn.classList.remove('active');
   routeBtn.addEventListener('click', () => {
     routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
     box.hidden = !routeG.visible; updateSteps(); need();
@@ -617,20 +670,22 @@ export function promenade(C) {
   function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach((g, i) => { g.visible = !on || (i > 0 && C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
   if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
   updateSteps();
-  controls.addEventListener('start', () => { camAnim = null; });
+  let touched = false;
+  controls.addEventListener('start', () => { camAnim = null; touched = true; });
   controls.addEventListener('change', need);
 
   function resize() {
     const r = canvas.parentElement.getBoundingClientRect();
     const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
     renderer.setSize(w, h, false);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    persp.aspect = w / h; persp.updateProjectionMatrix();
+    ortho.left = -w / h; ortho.right = w / h; ortho.updateProjectionMatrix();
     const pr = renderer.getPixelRatio(); MAT.edge.resolution.set(w * pr, h * pr); MAT.groundEdge.resolution.set(w * pr, h * pr);
     need();
   }
   new ResizeObserver(resize).observe(canvas.parentElement);
   resize();
-  { const o = overview(); camera.position.copy(o.pos); controls.target.copy(o.tgt); camera.fov = o.fov; camera.updateProjectionMatrix(); controls.update(); }
+  setOrtho(overview());                                              // framed again once the model is in
 
   const v = new THREE.Vector3();
   function placeDots() {
@@ -651,8 +706,10 @@ export function promenade(C) {
       const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
       controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
-      camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e; camera.updateProjectionMatrix();
-      if (k >= 1) camAnim = null;
+      if (camera.isOrthographicCamera) camera.zoom = camAnim.from.zoom + (camAnim.to.zoom - camAnim.from.zoom) * e;
+      else camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e;
+      camera.updateProjectionMatrix();
+      if (k >= 1) { const then = camAnim.to.then; camAnim = null; if (then) setOrtho(then); }
     }
     if (ex !== exTo) {                                               // ease the floors apart or together over about a second
       ex = exTo > ex ? Math.min(exTo, ex + 0.035) : Math.max(exTo, ex - 0.035);
@@ -660,10 +717,10 @@ export function promenade(C) {
     }
     controls.update();                                               // its return value is true every frame, so compare instead
     if (lastPos.distanceToSquared(camera.position) > 1e-10 || 1 - Math.abs(lastQuat.dot(camera.quaternion)) > 1e-12 ||
-        lastFov !== camera.fov) dirty = true;                        // the camera is still easing to a stop
+        lastFov !== (camera.zoom * 1000 + camera.fov)) dirty = true;                        // the camera is still easing to a stop
     if (!dirty) return;
     dirty = false;
-    lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.fov;
+    lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.zoom * 1000 + camera.fov;
     updateSils();
     renderer.render(scene, camera);
     placeDots();
