@@ -105,12 +105,13 @@ export const curvedRamps = [{
 }];
 
 /* columns [x, z, y0, y1, radius or half width, shape]: the square post the ground plan draws by the hall (7.85, -1.1);
-   the round pilotis under the middle of the curve and the wing's far corner (the SketchUp model's); the hall's corner */
+   the round piloti under the middle of the curve (the SketchUp model's: the plans draw none, not checked); the hall's
+   corner. The wing's back stands on the party wall (below), not on a column: the round post the SketchUp model had at
+   its near corner (11.77, -0.87), which no plan draws, is gone */
 export const columnR = 0.125;
 export const columns = [
   [7.85, -1.1, G, FU, 0.15, 'square'],
   [7.5, -5.4, G, FU, 0.125],
-  [11.77, -0.87, G, FU, 0.125],
   [2.27, 1.15, G, RLU, 0.125],
   [11.775, -2.95, HS, HH, 0.08], [11.775, -6.25, HS, HH, 0.08]   // the round posts in the gallery's straight window
 ];
@@ -136,6 +137,7 @@ export const walls = [
   w([[11.775, 1.0], [11.775, 7.17]], 0.25, G, FU),                 // the gallery's end of the block
   w([[11.775, -0.96], [11.775, 7.17]], 0.25, FU, RLU, [[2.0, 7.5, L + 2.0, L + 0.9]]),   // the library's end window
   // the gallery wing: the straight side and the curved wall, each with a strip window high up; the far end; the pilotis
+  w([[11.775, 1.0], [11.775, -9.75]], 0.25, G, FU),                  // under it, the party wall the ground plan draws all along the wing
   w([[11.775, -0.96], [11.775, -10.0]], 0.25, FU, HS),
   w([[11.775, -0.96], [11.775, -10.0]], 0.25, HS, RLU, [[0.04, 8.79, HH]]),
   w([[11.9, -9.875], [7.45, -9.875]], 0.25, FU, RLU, [[0.28, 0.77, F + 1.94, F + 0.75]]),   // a narrow window by the straight wall

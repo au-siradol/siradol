@@ -648,14 +648,20 @@ export function promenade(C) {
     updateSteps();
     dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
     nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+    if (axoBtn) axoBtn.hidden = false;
   }
   function goOverview() {
     current = -1; facing = 1; step = -1; toOverview(); updateSteps();
     dots.forEach(d => d.classList.remove('on'));
     nameEl.hidden = true;
+    if (axoBtn) axoBtn.hidden = true;
   }
   const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
-  // no Overview button: ‹ at the first station, or the dot of the station stood at, goes back to the overview
+  /* back to the overview: the word Axonometric in the bar, shown only while at a station, or Esc; also ‹ at the first
+     station, or the dot of the station stood at */
+  const axoBtn = document.getElementById('tAxo');
+  if (axoBtn) axoBtn.addEventListener('click', goOverview);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && current >= 0) goOverview(); });
   const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
   function updateSteps() {
     const on = routeG.visible && stations.length > 0;
