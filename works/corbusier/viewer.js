@@ -43,7 +43,7 @@ export function promenade(C) {
   // a view 2 units high at zoom 1 (zoom = 2 / the height in metres). The depth range is set wide on purpose: a face's
   // constant depth offset (polygonOffsetUnits) is one step of it, and 6 km makes that step about the perspective's at
   // 40 m, so the faces still sit behind their edge lines
-  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 6000);   // near: it flies right in to a station's eye
   let camera = persp;
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -504,19 +504,23 @@ export function promenade(C) {
   function useCam(c) {
     if (camera === c) return;
     camera = c; controls.object = c; api.camera = c;
+    ghostMat.visible = c === ortho;                                  // the faint line through the building: the axonometric only
     controls.minDistance = 0; controls.maxDistance = Infinity; need();
   }
   function setOrtho(o) { useCam(ortho); ortho.position.copy(o.pos); controls.target.copy(o.tgt); ortho.zoom = o.zoom; ortho.updateProjectionMatrix(); controls.update(); }
-  // from the axonometric to the matching perspective, so a walk to a station starts from what is on the screen
-  function toPersp() {
-    if (camera !== ortho) return;
-    const o = perspAt({ pos: ortho.position, tgt: controls.target }, orthoH());
-    useCam(persp); persp.position.copy(o.pos); persp.fov = PFOV; persp.updateProjectionMatrix(); controls.update();
+  function setPersp(o) { useCam(persp); persp.position.copy(o.pos); controls.target.copy(o.tgt); persp.fov = o.fov; persp.updateProjectionMatrix(); controls.update(); }
+  // the height the perspective shows at its target, so the axonometric that shows the same can stand in for it
+  const perspH = () => 2 * camera.position.distanceTo(controls.target) * Math.tan(camera.fov / 2 * Math.PI / 180);
+  /* into a station from the axonometric: the axonometric flies to the station's eye, turned to its view and zoomed to
+     show what the eye will see at its target, and turns perspective only there */
+  function axoInto(end) {
+    const H = 2 * end.pos.distanceTo(end.tgt) * Math.tan(end.fov / 2 * Math.PI / 180);
+    flyTo({ pos: end.pos, tgt: end.tgt, zoom: 2 / H, ortho: true, persp: end });
   }
-  // back to the overview: in the axonometric, straight there; from a station, fly out in perspective, then turn axonometric
+  // back to the overview: from a station, it turns axonometric where it stands, then flies out
   function toOverview() {
-    const o = overview();
-    if (camera === ortho) flyTo(o); else flyTo({ ...perspAt(o, 2 / o.zoom), then: o });
+    if (camera !== ortho) { camAnim = null; setOrtho({ pos: camera.position.clone(), tgt: controls.target.clone(), zoom: 2 / perspH() }); }
+    flyTo(overview());
   }
   const EYE = 1.6, LOOK = C.look || 6;
   let camAnim = null, current = -1, facing = 1;
@@ -615,7 +619,7 @@ export function promenade(C) {
     dir.normalize();
     return { pos, tgt: pos.clone().addScaledVector(dir, 2.5), fov: 62 };
   }
-  const box = document.getElementById('stations'), overBtn = document.getElementById('overview'), nameEl = document.getElementById('stnName');
+  const box = document.getElementById('stations'), nameEl = document.getElementById('stnName');
   /* ‹ ›: out along the route 1 → N, then back N-1 → 1 facing the other way, and round again; before 1, the overview */
   const SEQ = [];
   function makeDots() {
@@ -636,22 +640,22 @@ export function promenade(C) {
     if (C.turnAtEnd && n === stations.length - 1) d = -1;
     // a walk starts where the camera is on the line: at the station it stands at, or part way along if still walking
     const from = camAnim && camAnim.walk ? camAnim.s : current >= 0 ? stations[current].here : null;
-    toPersp();
     current = n; facing = d;
     step = k !== undefined ? k : (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d));
-    if (from !== null && Math.abs(from - stations[n].here) > 0.5) walkTo(from, stations[n], d);   // along the line
-    else flyTo(eyeView(stations[n], d));                             // in from the overview, or turning on the spot
+    if (camera === ortho) axoInto(eyeView(stations[n], d));          // in from the overview: perspective on arrival
+    else if (from !== null && Math.abs(from - stations[n].here) > 0.5) walkTo(from, stations[n], d);   // along the line
+    else flyTo(eyeView(stations[n], d));                             // turning on the spot
     updateSteps();
     dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
-    overBtn.hidden = false; nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+    nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
   }
   function goOverview() {
     current = -1; facing = 1; step = -1; toOverview(); updateSteps();
     dots.forEach(d => d.classList.remove('on'));
-    overBtn.hidden = true; nameEl.hidden = true;
+    nameEl.hidden = true;
   }
   const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
-  overBtn.addEventListener('click', goOverview);
+  // no Overview button: ‹ at the first station, or the dot of the station stood at, goes back to the overview
   const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
   function updateSteps() {
     const on = routeG.visible && stations.length > 0;
@@ -687,12 +691,30 @@ export function promenade(C) {
   resize();
   setOrtho(overview());                                              // framed again once the model is in
 
-  const v = new THREE.Vector3();
+  const v = new THREE.Vector3(), w3 = new THREE.Vector3();
+  /* in perspective (at or between the stations) a station's number shows only where nothing of the building stands
+     between it and the eye: a ray to it, checked every 0.15 s while the camera moves and again once it stops */
+  const occRay = new THREE.Raycaster(); let occAt = 0, occ = [], occMeshes = null;
+  function updateOcclusion(now) {
+    if (camera === ortho) { occ = []; return; }
+    if (camAnim && now - occAt < 150) return;
+    occAt = now;
+    if (!occMeshes) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && o.material !== MAT.glass) occMeshes.push(o); })); }
+    const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };   // hidden walls do not hide it
+    const list = occMeshes.filter(shown);
+    occ = stations.map(s => {
+      w3.copy(s.p).setY(s.p.y + off(s.L) + LIFT).sub(camera.position);
+      const d = w3.length(); if (d < 0.5) return false;
+      occRay.set(camera.position, w3.divideScalar(d)); occRay.far = d - 0.3;
+      return occRay.intersectObjects(list, false).length > 0;
+    });
+  }
   function placeDots() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
+    updateOcclusion(performance.now());
     stations.forEach((s, n) => {
       v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
-      const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current;
+      const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n];
       dots[n].hidden = away;
       if (!away) dots[n].style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
     });
@@ -706,10 +728,10 @@ export function promenade(C) {
       const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
       controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
-      if (camera.isOrthographicCamera) camera.zoom = camAnim.from.zoom + (camAnim.to.zoom - camAnim.from.zoom) * e;
+      if (camera.isOrthographicCamera) camera.zoom = camAnim.from.zoom * Math.pow(camAnim.to.zoom / camAnim.from.zoom, e);   // zoom evenly
       else camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e;
       camera.updateProjectionMatrix();
-      if (k >= 1) { const then = camAnim.to.then; camAnim = null; if (then) setOrtho(then); }
+      if (k >= 1) { const to = camAnim.to; camAnim = null; if (to.persp) setPersp(to.persp); }
     }
     if (ex !== exTo) {                                               // ease the floors apart or together over about a second
       ex = exTo > ex ? Math.min(exTo, ex + 0.035) : Math.max(exTo, ex - 0.035);

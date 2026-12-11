@@ -85,7 +85,6 @@ html body.study-page #overview { left: 0; top: 0; color: #999; }
 <div class="canvas-container">
   <canvas id="view" tabindex="0" aria-label="3D model of the Kunsthal floors with the promenade in red; drag to orbit, scroll to zoom"></canvas>
   <div id="stations" hidden></div>
-  <button type="button" id="overview" hidden>&larr; Overview</button>
   <div id="stnName" hidden></div>
 </div>
 
@@ -132,7 +131,7 @@ scene.background = new THREE.Color(0xffffff);
    in use. The axonometric's depth range is wide on purpose: a face's constant depth offset is one step of it, and 50 km
    makes that step about the perspective's at 120 m, so the faces still sit behind their edge lines. */
 const persp = new THREE.PerspectiveCamera(30, 1, 0.3, 2000);
-const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 50000);  // a view 2 units high at zoom 1: zoom = 2 / height in metres
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 50000);   // near: it flies right in to a station's eye  // a view 2 units high at zoom 1: zoom = 2 / height in metres
 let camera = persp;
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
@@ -450,15 +449,25 @@ const orthoH = () => 2 / ortho.zoom;
 // the perspective (30 degrees) that shows at its target the same height H the axonometric shows
 const perspAt = (o, H) => { const d = H / 2 / Math.tan(PFOV / 2 * Math.PI / 180);
   return { pos: o.tgt.clone().add(o.pos.clone().sub(o.tgt).normalize().multiplyScalar(d)), tgt: o.tgt.clone(), fov: PFOV }; };
-function useCam(c) { if (camera !== c) { camera = c; controls.object = c; kh.camera = c; } }
-function setOrtho(o) { useCam(ortho); ortho.position.copy(o.pos); controls.target.copy(o.tgt); ortho.zoom = o.zoom; ortho.updateProjectionMatrix(); controls.update(); }
-function toPersp() {                                               // from the axonometric to the matching perspective
-  if (camera !== ortho) return;
-  const o = perspAt({ pos: ortho.position, tgt: controls.target }, orthoH());
-  useCam(persp); persp.position.copy(o.pos); persp.fov = PFOV; persp.updateProjectionMatrix(); controls.update();
+function useCam(c) {
+  if (camera === c) return;
+  camera = c; controls.object = c; kh.camera = c;
+  ghostMat.visible = c === ortho;                                  // the faint line through the building: the axonometric only
 }
-// back to the overview: in the axonometric, straight there; from a station, fly out in perspective, then turn axonometric
-function toOverview() { const o = overview(); if (camera === ortho) flyTo(o); else flyTo({ ...perspAt(o, 2 / o.zoom), then: o }); }
+function setOrtho(o) { useCam(ortho); ortho.position.copy(o.pos); controls.target.copy(o.tgt); ortho.zoom = o.zoom; ortho.updateProjectionMatrix(); controls.update(); }
+function setPersp(o) { useCam(persp); persp.position.copy(o.pos); controls.target.copy(o.tgt); persp.fov = o.fov; persp.updateProjectionMatrix(); controls.update(); }
+const perspH = () => 2 * camera.position.distanceTo(controls.target) * Math.tan(camera.fov / 2 * Math.PI / 180);
+/* into a station from the axonometric: the axonometric flies to the station's eye, turned to its view and zoomed to show
+   what the eye will see at its target, and turns perspective only there (as works/corbusier/viewer.js) */
+function axoInto(end) {
+  const H = 2 * end.pos.distanceTo(end.tgt) * Math.tan(end.fov / 2 * Math.PI / 180);
+  flyTo({ pos: end.pos, tgt: end.tgt, zoom: 2 / H, ortho: true, persp: end });
+}
+// back to the overview: from a station, it turns axonometric where it stands, then flies out
+function toOverview() {
+  if (camera !== ortho) { camAnim = null; setOrtho({ pos: camera.position.clone(), tgt: controls.target.clone(), zoom: 2 / perspH() }); }
+  flyTo(overview());
+}
 const EYE = 1.6;
 let camAnim = null, current = -1, facing = 1;
 function flyTo(to) {
@@ -477,7 +486,71 @@ function eyeView(s, d = 1) {
   dir.normalize();
   return { pos, tgt: pos.clone().addScaledVector(dir, 2.5), fov: 62 };
 }
-const box = document.getElementById('stations'), overBtn = document.getElementById('overview'), nameEl = document.getElementById('stnName');
+/* from one station to another on the same line the camera walks the line at eye height, as on the Le Corbusier pages
+   (works/corbusier/viewer.js): 6 m a second, no hop under 1.2 s or over 8 s, easing in and out; a tight bend is walked
+   slower; it looks 4 m ahead along the line, turning gently, and over its last 1.5 s turns into the station's own view */
+const WALK = 6, WALK_MIN = 1.2, WALK_MAX = 8, AHEAD = 4, BLEND = 600;
+function eyeOn(ln, s, out) {                                       // the eye on line ln at s metres along it
+  const T = ln.total, n = ln.segs, ds = T / n, W = 3;
+  ln.curve.getPoint(Math.min(1, Math.max(0, s / T)), out);
+  let o = 0;                                                       // its level's lift averaged over the 6 m round it
+  for (let i = Math.floor((s - W) / ds); i <= Math.ceil((s + W) / ds); i++) {
+    const a = Math.max(s - W, (i - 0.5) * ds), b = Math.min(s + W, (i + 0.5) * ds);
+    if (b > a) o += off(ln.ringL[Math.min(n, Math.max(0, i))], exTo) * (b - a);
+  }
+  out.y += o / (2 * W) - LIFT + EYE; return out;
+}
+function walkCost(ln) {                                            // each 25 cm costs 1 + its turn in degrees a metre / 30
+  if (ln.cost) return ln.cost;
+  const T = ln.total, n = Math.ceil(T / 0.25), c = [0], a = new THREE.Vector3(), b = new THREE.Vector3(), d0 = new THREE.Vector3(), d1 = new THREE.Vector3();
+  for (let i = 1; i <= n; i++) {
+    ln.curve.getPoint(Math.max(0, (i - 1.5) / n), a); ln.curve.getPoint(Math.min(1, (i - 0.5) / n), b); d0.subVectors(b, a).setY(0);
+    ln.curve.getPoint(Math.max(0, (i - 0.5) / n), a); ln.curve.getPoint(Math.min(1, (i + 0.5) / n), b); d1.subVectors(b, a).setY(0);
+    const turn = d0.lengthSq() > 1e-8 && d1.lengthSq() > 1e-8 ? d0.angleTo(d1) * 180 / Math.PI / (T / n) : 0;
+    c.push(c[i - 1] + (T / n) * (1 + turn / 30));
+  }
+  return (ln.cost = { n, T, c });
+}
+const costAt = (C, s) => { const k = Math.min(C.n, Math.max(0, s / C.T * C.n)), i = Math.floor(k), f = k - i;
+  return i >= C.n ? C.c[C.n] : C.c[i] + (C.c[i + 1] - C.c[i]) * f; };
+const sAt = (C, q) => { let lo = 0, hi = C.n; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (C.c[m] < q) lo = m; else hi = m; }
+  const f = (q - C.c[lo]) / ((C.c[hi] - C.c[lo]) || 1); return (lo + Math.min(1, Math.max(0, f))) / C.n * C.T; };
+function walkTo(s0, to, d) {
+  const ln = lines[to.line], C = walkCost(ln), q0 = costAt(C, s0), q1 = costAt(C, to.here);
+  camAnim = { walk: true, ln, C, q0, q1, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
+    dur: Math.min(WALK_MAX, Math.max(WALK_MIN, Math.abs(q1 - q0) / WALK)) * 1000, t0: performance.now(), tl: performance.now(),
+    p0: camera.position.clone(), fov0: camera.fov, look: controls.target.clone().sub(camera.position).normalize() };
+}
+const ease = k => { const a = 0.15, m = 2 * a * (1 - a); return k < a ? k * k / m : k > 1 - a ? 1 - (1 - k) * (1 - k) / m : (k - a / 2) / (1 - a); };
+const sstep = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const wP = new THREE.Vector3(), wQ = new THREE.Vector3(), wD = new THREE.Vector3();
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const angles = v => [Math.atan2(v.x, v.z), Math.asin(Math.max(-1, Math.min(1, v.y / (v.length() || 1))))];
+const TURN = 100 * Math.PI / 180;
+function walkStep(A, now) {
+  const el = now - A.t0, k = Math.min(1, el / A.dur), s = A.s = sAt(A.C, A.q0 + (A.q1 - A.q0) * ease(k));
+  const dt = Math.min(0.1, Math.max(0.001, (now - A.tl) / 1000)); A.tl = now;
+  if (A.yaw === undefined) [A.yaw, A.pitch] = angles(A.look);
+  const [yE, pE] = angles(wD.copy(A.end.tgt).sub(A.end.pos));
+  let yT = yE, pT = pE;
+  if (k < 1) {
+    eyeOn(A.ln, s, wP);
+    wD.copy(eyeOn(A.ln, s + A.dir * AHEAD, wQ)).sub(wP);
+    if (wD.lengthSq() > 1e-6) { wD.y *= 0.5; [A.yT, A.pT] = angles(wD); }
+    const w1 = sstep(1 - (A.dur - el) / Math.min(1500, A.dur * 0.5));
+    if (A.yT !== undefined) { yT = A.yT + wrap(yE - A.yT) * w1; pT = A.pT + (pE - A.pT) * w1; }
+    wP.lerp(A.p0, 1 - sstep(el / BLEND)).lerp(A.end.pos, sstep(1 - (A.dur - el) / BLEND));
+  } else wP.copy(A.end.pos);
+  const g = 1 - Math.exp(-dt / 0.2), lim = TURN * dt;
+  A.yaw += Math.max(-lim, Math.min(lim, wrap(yT - A.yaw) * g)); A.pitch += Math.max(-lim, Math.min(lim, (pT - A.pitch) * g));
+  camera.position.copy(wP);
+  controls.target.copy(wP).add(wD.set(Math.sin(A.yaw) * Math.cos(A.pitch), Math.sin(A.pitch), Math.cos(A.yaw) * Math.cos(A.pitch)).multiplyScalar(2.5));
+  camera.fov = A.fov0 + (A.end.fov - A.fov0) * sstep(el / BLEND); camera.updateProjectionMatrix();
+  if (k >= 1 && Math.abs(wrap(yE - A.yaw)) < 0.003 && Math.abs(pE - A.pitch) < 0.003) {
+    camera.position.copy(A.end.pos); controls.target.copy(A.end.tgt); camera.fov = A.end.fov; camera.updateProjectionMatrix(); return true; }
+  return false;
+}
+const box = document.getElementById('stations'), nameEl = document.getElementById('stnName');
 const dots = stations.map((s, n) => {
   const b = document.createElement('div');               // not a <button>: the site's button rules would square it off
   b.className = 'stn'; b.tabIndex = 0; b.setAttribute('role', 'button'); b.textContent = n + 1; b.title = `${n + 1}. ${s.name}`;
@@ -494,20 +567,25 @@ for (let n = 0; n < LOOP; n++) SEQ.push([n, 1]);
 for (let n = LOOP - 2; n >= 0; n--) SEQ.push([n, -1]);
 let step = -1;                                                     // place in SEQ; -1 overview, -2 at station 13
 function goStation(n, d = 1, k) {
-  toPersp();
+  // a walk starts where the camera is on the line: at the station it stands at, or part way along if still walking
+  const sameLine = current >= 0 && stations[current].line === stations[n].line;
+  const from = camAnim && camAnim.walk ? (camAnim.ln === lines[stations[n].line] ? camAnim.s : null) : sameLine ? stations[current].here : null;
   current = n; facing = d;
   step = k !== undefined ? k : n < LOOP ? (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d)) : -2;
-  flyTo(eyeView(stations[n], d)); updateSteps();
+  if (camera === ortho) axoInto(eyeView(stations[n], d));          // in from the overview: perspective on arrival
+  else if (from !== null && Math.abs(from - stations[n].here) > 0.5) walkTo(from, stations[n], d);   // along the line
+  else flyTo(eyeView(stations[n], d));                             // to the other line, or turning on the spot
+  updateSteps();
   dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
-  overBtn.hidden = false; nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+  nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
 }
 function goOverview() {
   current = -1; facing = 1; step = -1; toOverview(); updateSteps();
   dots.forEach(d => d.classList.remove('on'));
-  overBtn.hidden = true; nameEl.hidden = true;
+  nameEl.hidden = true;
 }
 const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
-overBtn.addEventListener('click', goOverview);
+// no Overview button: ‹ at the first station, or the dot of the station stood at, goes back to the overview
 const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
 function updateSteps() {
   const on = routeG.visible;
@@ -535,26 +613,45 @@ new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
 persp.position.set(-46, 88, -52); controls.target.set(26, 3, 26); controls.update();   // until the model is in
 
-const v = new THREE.Vector3();
+const v = new THREE.Vector3(), w3 = new THREE.Vector3();
+/* in perspective (at or between the stations) a station's number shows only where nothing of the building stands
+   between it and the eye: a ray to it, checked every 0.15 s while the camera moves and again once it stops */
+const occRay = new THREE.Raycaster(); let occAt = 0, occ = [], occMeshes = null;
+function updateOcclusion(now) {
+  if (camera === ortho) { occ = []; return; }
+  if (camAnim && now - occAt < 150) return;
+  if (!camAnim && occ.stopped && now - occAt < 1000) return;      // standing still: the answer stands
+  occAt = now;
+  if (!occMeshes) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh) occMeshes.push(o); })); }
+  occ = stations.map(s => {
+    w3.copy(s.p).setY(s.p.y + off(s.L) + LIFT).sub(camera.position);
+    const d = w3.length(); if (d < 0.5) return false;
+    occRay.set(camera.position, w3.divideScalar(d)); occRay.far = d - 0.3;
+    return occRay.intersectObjects(occMeshes, false).length > 0;
+  });
+  occ.stopped = !camAnim;
+}
 function placeDots() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  updateOcclusion(performance.now());
   stations.forEach((s, n) => {
     v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
-    const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current;
+    const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n];
     dots[n].hidden = away;
     if (!away) dots[n].style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
   });
 }
 
 renderer.setAnimationLoop(now => {
-  if (camAnim) {
+  if (camAnim && camAnim.walk) { if (walkStep(camAnim, now)) camAnim = null; }
+  else if (camAnim) {
     const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
     controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
-    if (camera.isOrthographicCamera) camera.zoom = camAnim.from.zoom + (camAnim.to.zoom - camAnim.from.zoom) * e;
+    if (camera.isOrthographicCamera) camera.zoom = camAnim.from.zoom * Math.pow(camAnim.to.zoom / camAnim.from.zoom, e);   // zoom evenly
     else camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e;
     camera.updateProjectionMatrix();
-    if (k >= 1) { const then = camAnim.to.then; camAnim = null; if (then) setOrtho(then); }
+    if (k >= 1) { const to = camAnim.to; camAnim = null; if (to.persp) setPersp(to.persp); }
   }
   if (ex !== exTo) {                                       // ease the floors apart or together over about a second
     ex = exTo > ex ? Math.min(exTo, ex + 0.035) : Math.max(exTo, ex - 0.035);
