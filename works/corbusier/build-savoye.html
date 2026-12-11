@@ -104,7 +104,7 @@ S.slabs.forEach(s => {
   const bounds = toCL([[Math.min(...xs), Math.min(...zs)], [Math.max(...xs), Math.min(...zs)], [Math.max(...xs), Math.max(...zs)], [Math.min(...xs), Math.max(...zs)]]);
   let region = clipCL([toCL(s.outline)], (s.holes || []).map(toCL), CL.ClipType.ctDifference);
   const discs = S.columns.filter(([, , y0, y1]) => near(y1, s.y0) || near(y0, s.y1))
-    .map(([x, z, , , r = S.columnR]) => toCL(disc(x, z, r + 0.03)));
+    .map(([x, z, , , r = S.columnR]) => toCL(disc(x, z, Math.max(...[r].flat()) + 0.03)));
   // a disc round a column's head fills the slab out to it at the slab's edge, never into one of its holes (the ramp's): there
   // a column stops in the wall round the hole, and a disc left over it was a round head floating in the air
   const fill = discs.length ? clipCL(clipCL(discs, [bounds], CL.ClipType.ctIntersection), (s.holes || []).map(toCL), CL.ClipType.ctDifference) : [];
@@ -212,8 +212,9 @@ const rampSolid = (P, R) => {
 });
 
 // columns
+// a square column's half width may be two, [across x, across z], for one longer one way (Savoye's 26 and 28, 16 x 22)
 S.columns.forEach(([x, z, y0, y1, r = S.columnR, shape]) => add('columns', 'C', shape === 'square'
-  ? boxXZ([x - r, z - r, x + r, z + r], y0, y1)
+  ? boxXZ([x - (r[0] ?? r), z - (r[1] ?? r), x + (r[0] ?? r), z + (r[1] ?? r)], y0, y1)
   : plain(new THREE.CylinderGeometry(r, r, y1 - y0, 24).translate(x, (y0 + y1) / 2, z))));
 // the trestles: a beam under the slab across two posts, carrying a column of the floor above (or the end of a wall)
 (S.beams || []).forEach(([x0, z0, x1, z1, w, d, y]) => { const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz), nx = -dz / l * w / 2, nz = dx / l * w / 2;

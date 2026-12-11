@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <!-- everything the model needs starts loading at once, rather than one after another -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="corbusier/villa-savoye.glb?v=20261221" as="fetch" crossorigin>
+<link rel="preload" href="corbusier/villa-savoye.glb?v=20261222" as="fetch" crossorigin>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
@@ -60,8 +60,8 @@ import { promenade } from './corbusier/viewer.js?v=20261211-axo3';
    floors, the ramp, the spiral stair, the columns, the walls and the window frames, read off the plans and
    elevations of a drawing sheet by Vishant Kumar shown on architecture-history.org (image VS004), set on the 4.75 m
    column grid by the plans' column dots; so each number is good to some 10 cm, and the pieces meet. The ramp climbs
-   in four flights of 8.70 m, two side by side each storey: up towards -z on the east lane (x 0.4 to 1.55), round a
-   landing (at 1.56, then 4.78), back on the west lane (x -0.95 to 0.26), with a centre wall between the lanes. The
+   in four flights of 8.65 m, two side by side each storey: up towards -z on the east lane (x 0.39 to 1.575), round a
+   landing (at 1.56, then 4.78), back on the west lane (x -0.95 to 0.27), with a centre wall between the lanes. The
    stair: two short flights turned by a half circle of winders, 17 risers a storey. Every column runs from its floor
    to the slab over it. The walls stand from their floor to the slab over it with the plans' doors and a lintel over
    each; the first floor's front goes round the house with the strip window from 4.17 to 5.22, an open slot where the
@@ -74,12 +74,12 @@ import { promenade } from './corbusier/viewer.js?v=20261211-axo3';
    the house. */
 /* the route keeps to the middle of where it goes: the drive half way between the chauffeur's wall (x 7.0) and the
    east pilotis (9.69), then round the curved glass on a circle about the same centre, 1.45 m out from it; through the
-   middle of the entrance door and of the hall's columns; up the middle of each ramp lane (x 0.975 east, -0.345
+   middle of the entrance door and of the hall's columns; up the middle of each ramp lane (x 0.9825 east, -0.34
    west), turning on each landing in a half circle about the end of the centre wall; through the middle of the hall's
    door to the salon and of the gap between a column and a post of the sliding wall. */
 const HC = [0.385, -0.33], HR = 7.965;                     // the curved glass's centre; the drive's radius about it
 const arc = deg => [HC[0] + HR * Math.cos(deg * Math.PI / 180), 0, HC[1] + HR * Math.sin(deg * Math.PI / 180)];
-const E = 0.975, W = -0.345, RS = 2.00, RN = -6.70;        // the lanes' middles; the ramp's south and north ends
+const E = 0.9825, W = -0.34, RS = 1.95, RN = -6.70;        // the lanes' middles; the ramp's south and north ends
 /* down a storey of the spiral stair, from its west flight's head (z 0.5, x -4.33) east, round the winders about
    (-2.80, 1.0) and back west on the east flight (z 1.5): 6, 6 and 5 of its 17 risers */
 const down = (y1, y0) => { const h = r => y1 - (y1 - y0) * r / 17;
@@ -89,7 +89,7 @@ const down = (y1, y0) => { const h = r => y1 - (y1 - y0) * r / 17;
 const turn = y => [30, 60, 90, 120, 150].map(a => [0.315 + 0.66 * Math.cos(a * Math.PI / 180), y, RN - 0.66 * Math.sin(a * Math.PI / 180)]);
 
 promenade({
-  glb: 'corbusier/villa-savoye.glb?v=20261221',
+  glb: 'corbusier/villa-savoye.glb?v=20261222',
   breaks: [2.5, 5.7], gap: 5, top: 10.5,
   builtStructureEdges: true,
   routeWidth: 0.05,                                        // the red line 5 cm wide, thin enough not to fill the view on the walk
@@ -108,7 +108,7 @@ promenade({
     [0.40, 0, 3.4],
     [E, 0, 2.6],
     [E, 0, RS],
-    [E, 0.78, -2.35, 'The ramp, inside'],
+    [E, 0.78, (RS + RN) / 2, 'The ramp, inside'],
     [E, 1.56, RN],
     ...turn(1.56),
     [W, 1.56, RN],
@@ -133,7 +133,7 @@ promenade({
     [3.3, 3.12, -3.4],
     [3.3, 3.12, 3.4],
     [E, 3.12, 3.4],
-    [E, 3.95, -2.35, 'The ramp, outside'],
+    [E, 3.95, (RS + RN) / 2, 'The ramp, outside'],
     [E, 4.78, RN],
     ...turn(4.78),
     [W, 4.78, RN],
