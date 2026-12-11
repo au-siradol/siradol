@@ -697,6 +697,24 @@ export function promenade(C) {
   const wallsBtn = document.getElementById('tWalls');
   function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach((g, i) => { g.visible = !on || (i > 0 && C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
   if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
+  /* Black (#tInk, on a page that has the button): the building inverted, black with thin white edges, on the same white
+     page with the promenade still red, as an ink drawing. Every face and line takes its colour from MAT, so the swap is
+     only a change of colours there (and the Savoye walls' own copy of MAT.solid). */
+  const inkBtn = document.getElementById('tInk');
+  if (inkBtn) {
+    const INK = { solid: 0x111111, columns: 0x111111, edge: 0xe8e8e8, ground: 0xdcdedf, groundEdge: 0xa9acae, glass: 0x3a3d40 };
+    const PAPER = {}; for (const k in INK) PAPER[k] = MAT[k].color.getHex();
+    const glassOpacity = MAT.glass.opacity;
+    function setInk(on) {
+      const pal = on ? INK : PAPER;
+      for (const k in pal) MAT[k].color.setHex(pal[k]);
+      if (wallMaterial !== MAT.solid) wallMaterial.color.setHex(pal.solid);
+      MAT.glass.opacity = on ? 0.55 : glassOpacity;
+      inkBtn.classList.toggle('active', on); need();
+    }
+    inkBtn.addEventListener('click', () => setInk(!inkBtn.classList.contains('active')));
+    api.setInk = setInk;
+  }
   updateSteps();
   let touched = false;
   controls.addEventListener('start', () => { camAnim = null; touched = true; });
