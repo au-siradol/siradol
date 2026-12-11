@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mercedes-Benz Museum: build from numbers</title>
+<style>
+body { margin: 0; font: 12px/1.4 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; height: 100vh; display: flex; flex-direction: column; }
+#bar { padding: 8px 12px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; background: #fff; }
+#bar button { font: inherit; padding: 3px 10px; }
+#say { color: #666; }
+canvas { flex: 1; display: block; }
+</style>
+</head>
+<body>
+<!-- Revised from The Plan 014, pp.52-59; Betoni 2/2010 pp.10-15; Wenzel + Wenzel;
+     EU Mies Awards 2007 drawings. See mercedes-sources.md for evidence and reconstruction limits.
+     The generated model is a measured architectural study, not the original construction model.
+     In particular, the ruled twist skins, column endpoints, and special lower floor remain reconstructions. -->
+<div id="bar"><b>Mercedes-Benz Museum</b> <button id="export">Export GLB</button> <span id="say"></span></div>
+<canvas id="c"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+const D = await import('./mercedes-data.js?v=' + Date.now());
+const say = t => { document.getElementById('say').textContent = t; };
+
+/* ---- plan helpers (x, z), angles in degrees from east turning south ---- */
+const RAD = Math.PI / 180;
+const rot = (P, deg) => { const c = Math.cos(deg * RAD), s = Math.sin(deg * RAD); return P.map(([x, z]) => [x * c - z * s, x * s + z * c]); };
+const F = deg => { const d = ((deg % 360) + 360) % 360, i = Math.floor(d), t = d - i; return D.facadeR[i % 360] * (1 - t) + D.facadeR[(i + 1) % 360] * t; };
+const polar = (deg, r) => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD)];
+const outline = Array.from({ length: 360 }, (_, d) => polar(d, F(d)));
+
+const CL = ClipperLib, KM = 1000;
+const toCL = P => P.map(p => ({ X: Math.round(p[0] * KM), Y: Math.round(p[1] * KM) }));
+const fromCL = P => P.map(q => [q.X / KM, q.Y / KM]);
+const clip = (a, b, type) => { const c = new CL.Clipper(), o = new CL.Paths(); c.AddPaths(a, CL.PolyType.ptSubject, true); if (b && b.length) c.AddPaths(b, CL.PolyType.ptClip, true);
+  c.Execute(type, o, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero); return o; };
+const grow = (paths, d) => { const o = new CL.ClipperOffset(2, 0.02 * KM), out = new CL.Paths(); o.AddPaths(paths, CL.JoinType.jtRound, CL.EndType.etClosedPolygon); o.Execute(out, d * KM); return out; };
+const tidy = (paths, d = 0.6) => CL.Clipper.CleanPolygons(grow(grow(paths, d), -d), 0.04 * KM);   // close the plan's notches and slivers
+const inset = d => grow([toCL(outline)], -d);
+
+/* ---- solids ---- */
+const toY = y0 => new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, y0, 0, 1, 0, 0, 0, 0, 0, 1);
+function plain(g) { const o = new THREE.BufferGeometry().setAttribute('position', g.attributes.position.clone()); if (g.index) o.setIndex(g.index.clone()); return o.index ? o.toNonIndexed() : o; }
+function prism(outer, holes, y0, y1) {
+  const sh = new THREE.Shape(outer.map(p => new THREE.Vector2(p[0], p[1])));
+  (holes || []).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1])))));
+  const g = plain(new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 }).applyMatrix4(toY(y0)));
+  const a = g.attributes.position.array;
+  for (let i=0;i<a.length;i+=9) for(let k=0;k<3;k++) { const v=a[i+3+k];a[i+3+k]=a[i+6+k];a[i+6+k]=v; }
+  g.computeVertexNormals(); return g;
+}
+function region(paths, y0, y1) {                     // Clipper paths (outers and holes) -> one prism each outer
+  const outers = paths.filter(p => CL.Clipper.Orientation(p)), holes = paths.filter(p => !CL.Clipper.Orientation(p));
+  return mergeGeometries(outers.map(o => prism(fromCL(o), holes.filter(h => CL.Clipper.PointInPolygon(h[0], o) !== 0).map(fromCL), y0, y1)));
+}
+/* a closed solid from a grid of points on one face (rows i, columns j) and a second skin offset by off(i, j) */
+function gridSolid(G, off) {
+  const n = G.length, m = G[0].length, A = G.map((r, i) => r.map((p, j) => new THREE.Vector3(...p))), B = A.map((r, i) => r.map((p, j) => p.clone().add(off(i, j, p))));
+  const pos = [], tri = (a, b, c) => pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) { quad(A[i][j], A[i + 1][j], A[i + 1][j + 1], A[i][j + 1]); quad(B[i][j], B[i][j + 1], B[i + 1][j + 1], B[i + 1][j]); }
+  for (let i = 0; i < n - 1; i++) { quad(A[i][0], B[i][0], B[i + 1][0], A[i + 1][0]); quad(A[i][m - 1], A[i + 1][m - 1], B[i + 1][m - 1], B[i][m - 1]); }
+  for (let j = 0; j < m - 1; j++) { quad(A[0][j], A[0][j + 1], B[0][j + 1], B[0][j]); quad(A[n - 1][j], B[n - 1][j], B[n - 1][j + 1], A[n - 1][j + 1]); }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/* ---- the storeys ---- */
+const RISE = D.RISE, T = D.SLAB;
+const myth = j => ({ j, y: 27.72 + RISE * j, turn: -120 * j, th: 90 - 120 * j, name: `Mythos ${4 - j}` });
+const coll = j => ({ j, y: 36.00 + RISE * j, turn: -120 * j, th: 90 - 120 * j, name: `Collection ${1 - j}` });
+const MY = [2, 1, 0, -1, -2, -3].map(myth), CO = [0, -1, -2, -3, -4].map(coll);
+/* Every printed level is drawn from the plan it is cut in (D.levels: 41.58, 37.08, 36.00, 32.40, 31.32, and 27.72 from
+   the rule with what plan 2 shows of it). A level no plan shows is the nearest measured one of its kind turned by the
+   rule: a storey down turns +120 degrees (Mythos from 27.72, Collection from 31.32). */
+// slots under 0.6 m wide in the fills (where a wall or post was drawn over the floor) are closed: the floor runs under them
+/* Along the glass the plans' fills step round every glass post (the posts are drawn as columns of their own): in the 2 m
+   next to the facade those steps, up to 2 m wide, are filled, so the floor's edge runs with the glass and its rim draws
+   as two lines, not a saw-tooth of 150 short ones. Then points within 5 cm of the line through their neighbours go. */
+const FACADE_BAND = (() => { const A = [], B = []; for (let d = 0; d < 360; d++) { A.push(polar(d, F(d) + 1)); B.push(polar(d, F(d) - 2)); } return [toCL(A), toCL(B.reverse())]; })();
+const alongGlass = paths => { const fill = clip(tidy(paths, 1.0), FACADE_BAND, CL.ClipType.ctIntersection);
+  return CL.Clipper.CleanPolygons(clip(paths, fill, CL.ClipType.ctUnion), 0.05 * KM).filter(p => p.length > 2); };
+const LV = Object.fromEntries(Object.entries(D.levels).map(([y, a]) => [(+y).toFixed(2), alongGlass(tidy(a.map(toCL), 0.3))]));
+const measured = y => LV[y.toFixed(2)];
+const turned = (paths, deg) => paths.map(p => toCL(rot(fromCL(p), deg)));
+const inside = inset(0.25);
+const clipIn = paths => clip(paths, inside, CL.ClipType.ctIntersection);
+
+const pieces = [];
+const add = (group, code, geo, extra = {}) => { pieces.push({ group, code, geo, ...extra }); return geo; };
+const BREAKS = [12.2, 15.6, 20.2, 24.9, 29.6, 34.2, 38.8, 43.5];
+
+// Plate profiles keep the measured plan fills. Cut service cores out of the slabs, not out of the model.
+const coreShapes = D.cores.map(toCL);
+const coreHoles = grow(coreShapes, -0.05);
+const ringSector=(a0,a1,rin,rout)=>{const A=[],B=[];for(let i=0;i<=90;i++){const d=a0+(a1-a0)*i/90;A.push(polar(d,F(d)-rin));B.push(polar(d,F(d)-rout));}return toCL([...A,...B.reverse()]);};
+const noCores = paths => clip(paths, coreHoles, CL.ClipType.ctDifference);
+const disc = (r, n = 96) => Array.from({ length: n }, (_, i) => polar(i * 360 / n, r));
+// the atrium as plans 2 and 3 leave it open (D.atrium), no longer three curves drawn between the cores
+const atrium=[toCL(D.atrium)];
+const techVoid=toCL(disc(10.8).map(([x,z])=>[x+24,z-15]));
+/* Flat plates: each is kept as its plan too (FLAT), so the route search and the landings can test "is there floor here,
+   at this level" in plan, without casting rays. sub: first remove what already lies at the same level, so no two
+   plates overlap (overlapping slabs drew doubled, broken edges and hid the ramp ends). */
+const FLAT = [];
+const atLevel = y => FLAT.filter(f => Math.abs(f.y - y) < 0.03);
+function plate(code, paths, y, extra = {}, sub = false) {
+  // one plate at a time: each plate's own outer and hole paths agree in winding, a mix of plates need not
+  if (sub) for (const f of atLevel(y)) paths = clip(paths, f.paths, CL.ClipType.ctDifference);
+  paths = paths.filter(p => Math.abs(CL.Clipper.Area(p)) > 0.01 * KM * KM);
+  if (!paths.length) return null;
+  FLAT.push({ code, y, paths });
+  return add('floors', code, region(paths, y - T, y), extra);
+}
+const onPlate = (x, z, y) => { const Q = { X: Math.round(x * KM), Y: Math.round(z * KM) };
+  return atLevel(y).some(f => f.paths.reduce((n, p) => n + (CL.Clipper.PointInPolygon(Q, p) !== 0 ? 1 : 0), 0) % 2 === 1); };
+plate('F-G', inside, 0);
+const foyer = clip(inside,[techVoid],CL.ClipType.ctDifference);
+plate('F-00', noCores(foyer), D.LOBBY);
+/* The Legend ramp of a gallery runs round its lobe, in from the facade as far as the plans' grey band (D.rampIn, by
+   angle from the lobe's middle, 5.2-8.2 m): that band is open in the gallery's floor. */
+const rampInAt = rel => { const t = Math.max(0, Math.min(60, (rel + 60) / 2)), i = Math.min(59, Math.floor(t)); return D.rampIn[i] + (D.rampIn[i + 1] - D.rampIn[i]) * (t - i); };
+const rampBand = s => { const A = [], B = []; for (let i = 0; i <= 120; i++) { const rel = -60 + i, d = s.th + rel; A.push(polar(d, F(d) + 1)); B.push(polar(d, F(d) - rampInAt(rel) - 0.15)); } return toCL([...A, ...B.reverse()]); };
+const mythShapeAt = s => measured(s.y) || turned(LV['27.72'], s.turn);
+const collShapeAt = s => measured(s.y) || turned(LV['31.32'], -120 * (s.j + 1));
+/* The bridges from a Mythos gallery down to the Collection (1.08 m lower) leave the Mythos floor where they start to
+   fall; that corridor is open in the floor (the plans' floors reach over it, and the bridge would run under them). */
+const TRANSFER_PLAN=[[-23,3],[-22,9],[-20,14],[-18,20],[-14,26]];
+// the bridge from MY[k] is drawn in CO[k]'s turn (see TRANSFERS)
+const transferCut=s=>{const P=rot(TRANSFER_PLAN,CO[2-s.j].turn),start=[P[1][0]*0.95+P[0][0]*0.05,P[1][1]*0.95+P[0][1]*0.05];
+  const o=new CL.ClipperOffset(2,0.02*KM),out=new CL.Paths();o.AddPath(toCL([start,...P.slice(2),[P[4][0]+(P[4][0]-P[3][0]),P[4][1]+(P[4][1]-P[3][1])]]),CL.JoinType.jtRound,CL.EndType.etOpenButt);o.Execute(out,1.85*KM);return out;};
+MY.filter(s=>s.j!==-3).forEach(s=>plate(`F-M${4-s.j}`, noCores(clip(clipIn(mythShapeAt(s)),[rampBand(s),...(s.j>=-2?transferCut(s):[])],CL.ClipType.ctDifference)), s.y, {kind:'mythos',s,measured:!!measured(s.y)}));
+CO.forEach(s=>plate(`F-C${1-s.j}`, noCores(clipIn(collShapeAt(s))), s.y, {kind:'coll',s,measured:!!measured(s.y)}));
+// Level 2 is the shared Races and Records hall; the EU Mies plan has a perimeter gallery,
+// an atrium and a separate circular technology void. It is NOT another repeated Mythos lobe.
+// The last Legend ramp comes down into it round its lobe, so that band is open here too, as in every Legend gallery.
+const raceShape = clip(inset(0.8), [...atrium,techVoid,...coreHoles,rampBand(MY.at(-1))],CL.ClipType.ctDifference);
+plate('F-M7', raceShape, MY.at(-1).y);
+// level 8 (41.58), plan 4: open over the first Legend ramp, which leaves it round the NW lobe
+const topShape=noCores(clip(clipIn(LV['41.58']),[rampBand(MY[0])],CL.ClipType.ctDifference));
+plate('F-T', topShape, D.TOP);
+const deckShape=clipIn(tidy([toCL(D.deck)],0.35));
+plate('F-D', deckShape, D.TOP, {}, true);
+/* The roof: a ring over the whole plan, its edge at 47.1 m (measured on both elevations), open over the roof deck and
+   over the atrium, where the triangular skylight is (the aerial view p. 52, the section perspective p. 59). The glass
+   is a thin pane just under the roof's top, in the glass group. */
+const RF=0.8;
+const roof=clip(clip([toCL(outline)],grow(deckShape,0.3),CL.ClipType.ctDifference),atrium,CL.ClipType.ctDifference);
+add('roof','R-01',region(roof,D.ROOF-RF,D.ROOF));
+add('glass','G-SKY',region(atrium,D.ROOF-0.25,D.ROOF-0.2));
+
+/* ---- Legend ramps: around the receiving gallery's lobe, not across the preceding lobe. ---- */
+const BAND_IN=6.1, BAND_OUT=0.65, RT=1.15;
+const bandPt=(deg,offset)=>polar(deg,F(deg)-offset);
+const RAMPS={mythos:[],coll:[]}, TW=[], TRANSFERS=[];
+/* One landing at each junction (12 degrees of flat band, from the facade to r 19), shared by the ramp that arrives and
+   the ramp that leaves; each ramp runs only between its two landings' edges, so it neither starts buried in a slab nor
+   ends in a step. Where a gallery floor already lies at that level the landing only fills what is missing. */
+const LAND=6;
+function landing(code,d,y){
+  const P=[];
+  for(let k=0;k<=12;k++)P.push(bandPt(d-LAND+k,0.65));
+  for(let k=12;k>=0;k--)P.push(polar(d-LAND+k,19.0));
+  plate(code,clip([toCL(P)],[...coreHoles,...atrium],CL.ClipType.ctDifference),y,{},true);
+}
+// th: the middle of the lobe the ramp comes down round; its inner edge follows the plans' band (rampInAt)
+function rampPieces(code,a0,a1,y0,y1,th,rout=BAND_OUT) {
+  a0+=LAND*Math.sign(a1-a0); a1-=LAND*Math.sign(a1-a0);           // between the landings' edges
+  const n=100, G=[];
+  for(let i=0;i<=n;i++){const u=i/n,d=a0+(a1-a0)*u,y=y0+(y1-y0)*u;
+    G.push([rampInAt(d-th),rout].map(r=>{const [x,z]=bandPt(d,r);return [x,y,z];}));}
+  // Deep ring girder: thicker on its outer edge; a 0.5m outer wall is a separate toggleable layer.
+  const g=gridSolid(G,(i,j)=>new THREE.Vector3(0,-(RT+0.65*j),0));
+  sliced(g).forEach((geo,k)=>add('floors',`${code}-${k}`,geo,{ramp:true}));
+  const W=G.map(row=>{const p=row[1];return [[p[0],p[1]-1.8,p[2]],[p[0],p[1]+3.3,p[2]]];});
+  sliced(gridSolid(W,(i,j,q)=>new THREE.Vector3(q.x,0,q.z).normalize().multiplyScalar(-0.5))).forEach((g,k)=>add('walls',`W-${code}-${k}`,g));
+  return {a0,a1,y0,y1,th,rout,r:d=>(rampInAt(d-th)+rout)/2};
+}
+MY.forEach((s,k)=>{
+  const y0=k?MY[k-1].y:D.TOP;
+  if(!k) landing('L-M0',s.th-60,y0);                              // the top: where the first ramp leaves level 8
+  RAMPS.mythos.push(rampPieces(`RA-M${k+1}`,s.th-60,s.th+60,y0,s.y,s.th));
+  landing(`L-M${k+1}`,s.th+60,s.y);                               // arrival, and the next ramp's start
+});
+/* The plans' floor fills are the galleries; the flat grey between a gallery and its ramp landing (circulation, drawn
+   with the ramps) is not in them, so a landing can stand apart from its floor. Where it does, the strip between them
+   is filled: the hull of the landing and the floor's nearby edge, minus the atrium, the cores and the ramp bands. */
+const ptsOf=paths=>paths.flatMap(p=>p.map(q=>[q.X/KM,q.Y/KM]));
+const hull=P=>{P=P.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);const lo=[],up=[];
+  for(const q of P){while(lo.length>1&&cr(lo.at(-2),lo.at(-1),q)<=0)lo.pop();lo.push(q);}for(const q of P.slice().reverse()){while(up.length>1&&cr(up.at(-2),up.at(-1),q)<=0)up.pop();up.push(q);}return lo.slice(0,-1).concat(up.slice(0,-1));};
+const bandOf=(th,a0,a1)=>{const A=[],B=[];for(let i=0;i<=60;i++){const d=a0+(a1-a0)*i/60;A.push(polar(d,F(d)+1));B.push(polar(d,F(d)-rampInAt(d-th)-0.3));}return toCL([...A,...B.reverse()]);};
+const LINKS=[];
+MY.forEach((s,k)=>{const L=FLAT.find(f=>f.code===`L-M${k+1}`);if(!L)return;
+  const floors=atLevel(s.y).filter(f=>f!==L&&!/^L-M/.test(f.code));if(!floors.length)return;
+  // the gallery itself: the largest piece of floor at this level (a sliver may touch the landing and lead nowhere)
+  const gallery=floors.flatMap(f=>f.paths).filter(p=>CL.Clipper.Orientation(p)).sort((a,b)=>CL.Clipper.Area(b)-CL.Clipper.Area(a))[0];
+  const A=ptsOf(L.paths);let gap=Infinity;const B=ptsOf([gallery]);
+  B.forEach(b=>A.forEach(a=>gap=Math.min(gap,Math.hypot(a[0]-b[0],a[1]-b[1]))));
+  if(gap>14)return;
+  // the ramps' bands: the arriving one up to the landing's edge, the leaving one half a degree short of it
+  const bands=[bandOf(s.th,s.th-60+LAND,s.th+60-LAND)];const nx=MY[k+1];if(nx)bands.push(bandOf(nx.th,nx.th-60+LAND+0.5,nx.th+60-LAND));
+  // the strip to the gallery (where the landing stands apart) and the thin wedges where the two meet at a corner only
+  const strip=gap>0.05?[toCL(hull([...A,...B.filter(b=>A.some(a=>Math.hypot(a[0]-b[0],a[1]-b[1])<gap+3))]))]:[];
+  const both=floors.reduce((u,f)=>clip(u,f.paths,CL.ClipType.ctUnion),clip(L.paths,strip,CL.ClipType.ctUnion));
+  const wedges=clip(tidy(both,0.4),both,CL.ClipType.ctDifference).filter(p=>{const q=fromCL(p);return q.some(([x,z])=>A.some(a=>Math.hypot(a[0]-x,a[1]-z)<1.5));});
+  const grown=clip(clip(clip(L.paths,strip,CL.ClipType.ctUnion),wedges,CL.ClipType.ctUnion),[...coreHoles,...atrium,...bands],CL.ClipType.ctDifference);
+  if(!strip.length&&!wedges.length)return;
+  // the landing grows to take them in: one plate, its edges cut from the floors beside it, so no seam or sliver
+  FLAT.splice(FLAT.indexOf(L),1);pieces.splice(pieces.findIndex(q=>q.code===L.code),1);
+  if(plate(L.code,grown,s.y,{},true))LINKS.push([L.code,+gap.toFixed(2),wedges.length]);
+});
+
+/* ---- Twists: vertical at a core, flattening outward into the Collection staircase. ----
+   Ruled reconstruction of Betoni 2/2010 figs.11-13, not an as-built NURBS surface.
+   The inner seam is almost vertical. The outer seam spans the waist between two lobes.
+   Unlike the previous model this component connects two consecutive Collection levels. */
+const lerp=(a,b,t)=>a+(b-a)*t;
+CO.forEach((s,k)=>{
+  const next=CO[k+1];if(!next)return;
+  const a0=s.th+29,a1=s.th+91,p=s.th+60,y0=s.y,y1=next.y;
+  const inner=polar(p,17.1), along=polar(p,1), n=60,m=12;
+  const at=(u,v)=>{
+    const d=lerp(a0,a1,u),[ox,oz]=bandPt(d,0.8);
+    // 0.8m spread at the core versus ~38m at the facade: wall becomes floor.
+    const ix=inner[0]+along[0]*(u-0.5)*0.8, iz=inner[1]+along[1]*(u-0.5)*0.8;
+    const y=lerp(y0,y1,u)-0.38*Math.sin(Math.PI*u)*Math.sin(Math.PI*v);
+    return [lerp(ix,ox,v),y,lerp(iz,oz,v)];
+  };
+  const G=Array.from({length:n+1},(_,i)=>Array.from({length:m+1},(_,j)=>at(i/n,j/m)));
+  const g=gridSolid(G,(i,j)=>new THREE.Vector3(0,-lerp(1.8,0.9,j/m),0));
+  sliced(g).forEach((geo,i)=>add('floors',`F-TW${k+1}-${i}`,geo,{twist:true}));
+  // Shallow steps are actual treads and risers over the outer edge of the structural twist.
+  const N=36, stair=[];
+  for(let i=0;i<N;i++) {
+    const u0=i/N,u1=(i+1)/N,yt=lerp(y0,y1,u0);
+    const A=at(u0,0.80),B=at(u0,1),C=at(u1,1),E=at(u1,0.80);
+    const P=[A,B,C,E].map(q=>[q[0],q[2]]);
+    // a tread is solid down to what carries it: the twist under it, or the gallery floor at the stair's foot
+    const um=(u0+u1)/2, on=at(um,0.9), carry=(lerp(y0,y1,u1)-y1<1.1&&onPlate(on[0],on[2],y1))?y1:Math.min(...[0.8,0.9,1].map(v=>at(um,v)[1]))-0.05;
+    add('floors',`ST-C${k+1}-${i}`,prism(P,[],Math.min(lerp(y0,y1,u1)-0.1,carry),yt));
+    const mid=at((u0+u1)/2,0.90);stair.push([mid[0],yt,mid[2]]);
+  }
+  const last=at(0.9998,0.90);stair.push([last[0],y1,last[2]]);
+  // Aprons extend the actual treads into the adjoining exhibition plates.
+  for(const u of [0,1]){const d=lerp(a0,a1,u),sgn=u?1:-1,pts=[];
+    for(let i=0;i<=8;i++){const q=at(u+sgn*.15*i/8,1);pts.push([q[0],q[2]]);}
+    for(let i=8;i>=0;i--){const q=at(u+sgn*.15*i/8,.50);pts.push([q[0],q[2]]);}
+    plate(`F-STlanding${k}-${u}`,noCores(clipIn([toCL(pts)])),lerp(y0,y1,u),{},true);}
+  TW.push({s,c:next,at,stair});RAMPS.coll.push({stair});
+});
+// Cross-route connections descend only 1.08m; they are distinct from the structural twists.
+/* The bridges cross the waist where the twist below drops away. Where the twist's top comes within 2.2 m of a bridge's
+   underside (near the twist's start, where both are close to the Collection level) the bridge does not hover over a
+   sliver of air: its underside goes down onto the twist, so it reads as resting on it. */
+const twistMeshes=pieces.filter(p=>p.twist).map(p=>{const m=new THREE.Mesh(p.geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));m.updateMatrixWorld();return m;});
+const rcTw=new THREE.Raycaster();
+const twistBelow=(x,y,z)=>{rcTw.set(new THREE.Vector3(x,y,z),new THREE.Vector3(0,-1,0));rcTw.far=6;const h=rcTw.intersectObjects(twistMeshes,false)[0];return h?h.point.y:null;};
+function pathSlab(code,points,width,thickness=T) {
+  const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),false,'centripetal');
+  const n=Math.max(12,Math.ceil(curve.getLength()*3)),G=[],path=[];
+  for(let i=0;i<=n;i++){const q=curve.getPoint(i/n),t=curve.getTangent(i/n).setY(0).normalize(),v=new THREE.Vector3(-t.z,0,t.x).multiplyScalar(width/2);
+    G.push([-1,-.5,0,.5,1].map(f=>q.clone().addScaledVector(v,f).toArray()));path.push(q.toArray());}
+  const depth=(i,j,p)=>{const ty=twistBelow(p.x,p.y-0.02,p.z);return new THREE.Vector3(0,-((ty!==null&&p.y-thickness-ty<2.2)?Math.max(thickness,p.y-ty+0.05):thickness),0);};
+  sliced(gridSolid(G,depth)).forEach((g,k)=>add('floors',`${code}-${k}`,g));return path;
+}
+MY.slice(0,5).forEach((s,k)=>{
+  const c=CO[k],turn=c.turn;
+  // Measured SW bridge between the NW Legend room and S Collection room (plan at 37.08/36.00).
+  const P=rot(TRANSFER_PLAN,turn);
+  const ys=[s.y,s.y,s.y-.25,s.y-.65,c.y];
+  const path=pathSlab(`RA-X${k+2}`,P.map((q,i)=>[q[0],ys[i],q[1]]),3.2,0.5);
+  TRANSFERS.push({s,c,path});
+});
+// Last Collection tour rejoins the common race hall at level 2.
+const lastC=CO.at(-1),race=MY.at(-1);
+// Both tours use the last Legend ramp to reach the common finale.
+
+/* ---- cut a solid at the breaks, each band closed with its cut face (so each goes with its own level) ---- */
+function sliced(geo) {
+  const P = geo.attributes.position.array, cuts = BREAKS, bins = cuts.map(() => []).concat([[]]);
+  const lerp = (a, b, c) => { const t = (c - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, c, a[2] + (b[2] - a[2]) * t]; };
+  for (let i = 0; i < P.length; i += 9) {
+    let polys = [[[P[i], P[i + 1], P[i + 2]], [P[i + 3], P[i + 4], P[i + 5]], [P[i + 6], P[i + 7], P[i + 8]]]];
+    for (const c of cuts) { const next = [];
+      for (const poly of polys) { const ys = poly.map(q => q[1]);
+        if (Math.min(...ys) >= c || Math.max(...ys) <= c) { next.push(poly); continue; }
+        const lo = [], hi = [];
+        for (let j = 0; j < poly.length; j++) { const a = poly[j], b = poly[(j + 1) % poly.length];
+          if (a[1] <= c) lo.push(a); if (a[1] >= c) hi.push(a);
+          if ((a[1] < c && b[1] > c) || (a[1] > c && b[1] < c)) { const q = lerp(a, b, c); lo.push(q); hi.push(q); } }
+        if (lo.length >= 3) next.push(lo); if (hi.length >= 3) next.push(hi); }
+      polys = next; }
+    for (const poly of polys) { const yc = poly.reduce((t, q) => t + q[1], 0) / poly.length, band = cuts.filter(c => yc > c).length;
+      for (let j = 1; j < poly.length - 1; j++) bins[band].push(...poly[0], ...poly[j], ...poly[j + 1]); }
+  }
+  return bins.filter(a => a.length).map(a => { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.computeVertexNormals(); return g; });
+}
+
+/* ---- what is over a point: the underside of the lowest floor, ramp or roof above (x, y, z) ---- */
+const overMeshes = pieces.filter(p => p.group === 'floors' || p.group === 'roof').map(p => new THREE.Mesh(p.geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+overMeshes.forEach(m => m.updateMatrixWorld());
+const rcUp = new THREE.Raycaster();
+const over = (x, y, z, cap = D.ROOF - 0.5) => { rcUp.set(new THREE.Vector3(x, y + 0.05, z), new THREE.Vector3(0, 1, 0)); const h = rcUp.intersectObjects(overMeshes, false)[0]; return h ? Math.min(h.point.y, cap) : cap; };
+
+/* ---- Cores and faceted inclined facade supports ---- */
+const bandsOf=(y0,y1)=>{const ys=[y0,...BREAKS.filter(b=>b>y0&&b<y1),y1];return ys.slice(1).map((y,i)=>[ys[i],y]);};
+// the cores (D.cores: stairs, lifts and their walls, as all four plans agree) stand from the ground to the roof's underside
+D.cores.forEach((P,k)=>bandsOf(0,D.ROOF-RF).forEach(([y0,y1],i)=>add('columns',`K-${k+1}-${i}`,prism(P,[],y0,y1))));
+// A triangular lower section opens into a hexagon and closes as the opposite triangle.
+// Betoni reports roughly 1.6 x 0.8m sections; endpoints reconstructed from plans and section.
+function inclinedColumn(a,b,width=1.25,depth=0.70) {
+  const theta=Math.atan2(a[2],a[0]),n=10,G=[];
+  const lower=Array.from({length:6},(_,j)=>{const a=Math.floor(j/2)*Math.PI*2/3;return[Math.cos(a)*.5,Math.sin(a)*.5];});
+  const upper=Array.from({length:6},(_,j)=>{const a=(Math.floor((j+1)/2)*120-60)*RAD;return[Math.cos(a)*.5,Math.sin(a)*.5];});
+  for(let i=0;i<=n;i++){const t=i/n;
+    const row=[];for(let j=0;j<6;j++){const r=lerp(lower[j][0],upper[j][0],t)*depth, v=lerp(lower[j][1],upper[j][1],t)*width;
+      row.push([lerp(a[0],b[0],t)+r*Math.cos(theta)-v*Math.sin(theta),lerp(a[1],b[1],t),lerp(a[2],b[2],t)+r*Math.sin(theta)+v*Math.cos(theta)]);}
+    G.push([...row,row[0]]);}
+  // Tube faces plus end caps, with shared vertices; no circular posts.
+  const out=[],tri=(a,b,c)=>out.push(...a,...b,...c);
+  for(let i=0;i<n;i++)for(let j=0;j<6;j++){tri(G[i][j],G[i+1][j],G[i+1][j+1]);tri(G[i][j],G[i+1][j+1],G[i][j+1]);}
+  for(let j=1;j<5;j++){tri(G[0][0],G[0][j+1],G[0][j]);tri(G[n][0],G[n][j],G[n][j+1]);}
+  return new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(out,3));
+}
+/* A column stands until it meets what is over it: the Mythos floor 5.76 m up, a Legend ramp's underside, or the roof.
+   (Capping it at one storey, 4.68 m, left every Collection column ending in the air: the floor over a Collection
+   gallery is not the next Collection floor, which is turned 120 degrees away.) A column with nothing over it within
+   11 m (the roof over the top gallery is 10.8 m up) is not drawn, and is counted in mb.skipped. */
+const overHit=(x,y,z)=>{rcUp.set(new THREE.Vector3(x,y+0.05,z),new THREE.Vector3(0,1,0));const h=rcUp.intersectObjects(overMeshes,false)[0];return h?h.point.y:null;};
+const skipped=[];
+const whole=g=>{g.computeVertexNormals();return g;};
+CO.forEach((s,k)=>rot(D.collCols,s.turn).forEach(([x,z],i)=>{
+  // the top leans in at least to 0.8 m inside the facade: the Legend ramp it carries stops 0.65 m short of the glass
+  const a=Math.atan2(z,x)/RAD,r=Math.hypot(x,z),b=polar(a+3.8,Math.min(r-0.15,F(a+3.8)-0.8));
+  const y1=overHit(b[0],s.y,b[1]);
+  if(y1===null||y1-s.y>11||y1-s.y<1.3){skipped.push(`C-${k}-${i}`);return;}
+  // whole, not cut at the level breaks: exploded, a column goes up with the floor it stands on, all of it
+  add('columns',`C-${k}-${i}`,whole(inclinedColumn([x,s.y,z],[b[0],y1,b[1]])));
+}));
+D.lobbyCols.forEach(([x,z],i)=>{
+  const a=Math.atan2(z,x)/RAD,r=Math.hypot(x,z),b=polar(a+4,r-0.8);
+  const y1=overHit(b[0],D.LOBBY,b[1]);
+  if(y1===null||y1-D.LOBBY>12){skipped.push(`CL-${i}`);return;}
+  add('columns',`CL-${i}`,whole(inclinedColumn([x,D.LOBBY,z],[b[0],y1,b[1]],1.6,0.8)));
+  add('columns',`CG-${i}`,inclinedColumn([x,0,z],[x,D.LOBBY-T,z],1.6,0.8));
+});
+/* The walls along the atrium's edge (D.edgeWalls): the dark walls each plan cuts within 23 m of the centre, outside the
+   cores, standing on the level that plan is cut at, up to what is over them (at most 4.5 m). Only the four cut levels
+   have them: the plans show no others, so none are invented for the levels in between. */
+Object.entries(D.edgeWalls).forEach(([ys,polys])=>{const y=+ys;
+  polys.forEach((P,i)=>{const paths=clip([toCL(P)],grow(coreShapes,0.05),CL.ClipType.ctDifference);if(!paths.length)return;
+    const c=P.reduce((a,q)=>[a[0]+q[0]/P.length,a[1]+q[1]/P.length],[0,0]),h=overHit(c[0],y,c[1]);
+    const y1=(h!==null&&h-y>2.2&&h-y<4.5)?h:y+Math.min(4.5,RISE-T);
+    // concrete, part of the structure (the page cuts the 'walls' group at the level breaks; structure it keeps whole)
+    add('columns',`W-E${ys}-${i}`,region(paths,y,y1));});});
+// Thin glazing belongs to the Walls toggle. Its upper edge follows the actual ramp underside.
+function glazing(code,a0,a1,y0) {
+  const n=80,G=[];for(let i=0;i<=n;i++) {const d=lerp(a0,a1,i/n),[x,z]=bandPt(d,0.65),[ix,iz]=bandPt(d,1.1),y1=over(ix,y0,iz,Math.min(D.ROOF-.7,y0+8));
+    G.push([[x,y0,z],[x,Math.max(y0+.2,y1),z]]);}
+  sliced(gridSolid(G,(i,j,q)=>new THREE.Vector3(q.x,0,q.z).normalize().multiplyScalar(-.05))).forEach((g,k)=>add('glass',`${code}-${k}`,g));
+}
+CO.forEach((s,k)=>glazing(`G-C${k}`,s.th-44,s.th+44,s.y));
+glazing('G-FOYER',0,360,D.LOBBY);
+
+/* ---- the ground: the plaza at the lobby floor ---- */
+const base = prism([[-75, -70], [75, -70], [75, 75], [-75, 75]], [], -1.7, -T-0.04);
+
+/* ---- Route controls follow the constructed surfaces; floor detours are solved below. ---- */
+const r2=v=>Math.round(v*1000)/1000;
+const pt=(p,name)=>name?[...p.map(r2),name]:p.map(r2);
+// down the ramp's middle, from half a degree onto the landing above to half a degree onto the one below (so the line
+// crosses each ramp end mid-leg, not at a point on the seam)
+const along=R=>{const sg=Math.sign(R.a1-R.a0),P=Array.from({length:81},(_,i)=>{const u=i/80,d=lerp(R.a0,R.a1,u),[x,z]=bandPt(d,R.r(d));return[x,lerp(R.y0,R.y1,u),z];});
+  const end=(d,y)=>{const [x,z]=bandPt(d,R.r(d));return[x,y,z];};return[end(R.a0-0.5*sg,R.y0),...P.slice(1,-1),end(R.a1+0.5*sg,R.y1)];};
+/* ---- route completion and checking ----
+   The flat legs are solved in plan: a point is walkable when it lies on a flat plate at that level (FLAT, the same
+   shapes the slabs are extruded from), outside the cores, with 2.1 m clear over it. Rays are cast only for that
+   headroom, and only at the pieces whose box is over the point, so the builder opens in seconds (casting at every
+   piece for every grid cell kept it busy for minutes). */
+const meshOf=p=>{const m=new THREE.Mesh(p.geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));m.name=p.code;m.userData.group=p.group;m.geometry.computeBoundingBox();m.updateMatrixWorld();return m;};
+const floorMeshes=pieces.filter(p=>p.group==='floors').map(meshOf);
+const obstacles=pieces.filter(p=>p.group!=='glass').map(meshOf);          // floors, roof, columns, walls
+const walkRay=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),up=new THREE.Vector3(0,1,0);
+const boxesOver=(list,x,z,y0,y1)=>list.filter(m=>{const b=m.geometry.boundingBox;return x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z&&b.max.y>=y0&&b.min.y<=y1;});
+function surface(x,y,z,tolerance=.20){walkRay.set(new THREE.Vector3(x,y+tolerance,z),down);walkRay.far=tolerance*2;const h=walkRay.intersectObjects(boxesOver(floorMeshes,x,z,y-tolerance,y+tolerance),false)[0];return h&&Math.abs(h.point.y-y)<=tolerance?h:null;}
+const CLEAR=2.1;
+// what is over the walking surface within CLEAR, measured from the surface itself (not from 25 cm above it)
+function ceilingHit(x,y,z){walkRay.set(new THREE.Vector3(x,y+.02,z),up);walkRay.far=CLEAR-.02;return walkRay.intersectObjects(boxesOver(obstacles,x,z,y,y+CLEAR),false)[0]||null;}
+const headroom=(x,y,z)=>!ceilingHit(x,y,z);
+function inCore(x,z){const Q={X:Math.round(x*KM),Y:Math.round(z*KM)};return coreShapes.some(P=>CL.Clipper.PointInPolygon(Q,P)!==0);}
+// on a flat plate, or (at a stair's foot, where the twist begins at the gallery's level) on any floor surface at y
+const onFloor=(x,z,y)=>onPlate(x,z,y)||!!surface(x,y,z,.05);
+// with 15 cm of floor round the point, so a leg never shaves a floor's corner
+const M15=[[.15,0],[-.15,0],[0,.15],[0,-.15]];
+const walkable=(x,y,z)=>onFloor(x,z,y)&&M15.every(([dx,dz])=>onFloor(x+dx,z+dz,y))&&!inCore(x,z)&&headroom(x,y,z);
+const routeProblems=[];
+function floorDetour(a,b){
+  const H=.85, y=a[1],cache=new Map(),key=(i,j)=>`${i},${j}`;
+  const okay=(i,j)=>{const k=key(i,j);if(!cache.has(k))cache.set(k,walkable(i*H,y,j*H));return cache.get(k);};
+  const nearest=p=>{let best=null,dist=Infinity;for(let i=Math.round(p[0]/H)-4;i<=Math.round(p[0]/H)+4;i++)for(let j=Math.round(p[2]/H)-4;j<=Math.round(p[2]/H)+4;j++){const d=Math.hypot(i*H-p[0],j*H-p[2]);if(d<dist&&okay(i,j)){dist=d;best=[i,j];}}return best;};
+  const A=nearest(a),B=nearest(b);if(!A||!B){routeProblems.push({type:'endpoint',a,b});return [a,b];}
+  const goal=key(...B),start=key(...A),open=[{p:A,g:0,f:0}],cost=new Map([[start,0]]),parent=new Map(),closed=new Set();
+  let found=false;
+  while(open.length&&closed.size<14000){let min=0;for(let i=1;i<open.length;i++)if(open[i].f<open[min].f)min=i;const cur=open.splice(min,1)[0],k=key(...cur.p);if(closed.has(k))continue;if(k===goal){found=true;break;}closed.add(k);
+    for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const [i,j]=[cur.p[0]+di,cur.p[1]+dj],nk=key(i,j);if(Math.abs(i)>60||Math.abs(j)>60||closed.has(nk)||!okay(i,j))continue;if(di&&dj&&(!okay(i-di,j)||!okay(i,j-dj)))continue;if([.25,.5,.75].some(t=>!onFloor((i-di*t)*H,(j-dj*t)*H,y)))continue;const g=cur.g+Math.hypot(di,dj);if(g>=(cost.get(nk)??Infinity))continue;cost.set(nk,g);parent.set(nk,k);open.push({p:[i,j],g,f:g+Math.hypot(i-B[0],j-B[1])});}}
+  if(!found){routeProblems.push({type:'disconnected',a,b});return[a,b];}
+  const P=[];let k=goal;while(k){const [i,j]=k.split(',').map(Number);P.push([i*H,y,j*H]);k=parent.get(k);}P.reverse();
+  // Simplify only where the complete segment stays walkable.
+  const clear=(a,b)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[2]-a[2])/.12);for(let i=0;i<=n;i++){const t=i/n;if(!walkable(lerp(a[0],b[0],t),y,lerp(a[2],b[2],t)))return false;}return true;};
+  // the ends themselves are in the list, so the first and last jumps are checked too
+  const W=[a,...P,b],out=[a];let i=0;while(i<W.length-1){let j=W.length-1;while(j>i+1&&!clear(W[i],W[j]))j--;out.push(W[j]);i=j;}return out;
+}
+// a flat leg is detoured only when the straight line is not walkable all the way
+const straightOK=(a,b)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[2]-a[2])/.12);for(let i=0;i<=n;i++){const t=i/n;if(!walkable(lerp(a[0],b[0],t),a[1],lerp(a[2],b[2],t)))return false;}return true;};
+const complete=R=>{const out=[R[0]];for(let i=1;i<R.length;i++){const b=R[i];if(b==='gap'){out.push(b);continue;}const a=R[i-1];if(a!=='gap'&&Math.abs(a[1]-b[1])<.03&&Math.hypot(a[0]-b[0],a[2]-b[2])>4&&!straightOK(a,b))out.push(...floorDetour(a,b).slice(1,-1));out.push(b);}return out.filter((p,i)=>!i||p==='gap'||out[i-1]==='gap'||Math.hypot(p[0]-out[i-1][0],p[1]-out[i-1][1],p[2]-out[i-1][2])>.002||p[3]);};
+/* The museum's own order (the visitor guide): in at the entrance on the lobby's west side, up in a lift in the atrium to
+   level 8 (the preshow), then down one of the two tours, each ending in the shared Races and Records hall (level 2).
+   Stations stand in the middle of each room: the point of its floor farthest from any edge (so a heart-shaped floor
+   gets its station in the floor, not in the void its centroid falls in). The line on a ramp runs down its middle. */
+const plateOf=code=>FLAT.find(f=>f.code===code);
+function roomPoint(code,near=null,pull=0.25){const f=plateOf(code);if(!f)return null;
+  const xs=f.paths.flatMap(p=>p.map(q=>q.X/KM)),zs=f.paths.flatMap(p=>p.map(q=>q.Y/KM));let best=null,score=-1;
+  const edges=f.paths.flatMap(p=>p.map((q,i)=>[[q.X/KM,q.Y/KM],[p[(i+1)%p.length].X/KM,p[(i+1)%p.length].Y/KM]]));
+  const segD=(x,z,[[ax,az],[bx,bz]])=>{const dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-ax-dx*t,z-az-dz*t);};
+  for(let x=Math.min(...xs);x<=Math.max(...xs);x+=0.7)for(let z=Math.min(...zs);z<=Math.max(...zs);z+=0.7){
+    if(!onPlate(x,z,f.y)||!walkable(x,f.y,z))continue;let d=Infinity;for(const e of edges){d=Math.min(d,segD(x,z,e));if(d<score)break;}
+    if(near)d-=pull*Math.hypot(x-near[0],z-near[1]);if(d>score){score=d;best=[x,f.y,z];}}
+  return best;}
+// the nearest walkable point at level y to (x, z)
+function snap(x,y,z){for(let r=0;r<12;r+=0.35)for(let k=0;k<Math.max(1,Math.round(r*8));k++){const a=k/Math.max(1,Math.round(r*8))*Math.PI*2,px=x+r*Math.cos(a),pz=z+r*Math.sin(a);if(walkable(px,y,pz))return[px,y,pz];}return[x,y,z];}
+// the entrance: the lobby's west side (plan 1, "1"), just inside the glass
+const entrance=snap(...(([x,z])=>[x,D.LOBBY,z])(polar(180,F(180)-4)));
+/* The lift: one of the atrium's lifts, at the atrium's edge where level 8 reaches it and the lobby is open under it.
+   It rises 36 m through the atrium with no floor on the way: a 'gap' leg, drawn dashed. */
+const liftAt=(()=>{let best=null,bd=Infinity;const A=D.atrium;
+  A.forEach(([ax,az],i)=>{const [bx,bz]=A[(i+1)%A.length];for(let t=0;t<1;t+=0.25){const x0=ax+(bx-ax)*t,z0=az+(bz-az)*t,r0=Math.hypot(x0,z0);
+    for(let o=0.8;o<4;o+=0.4){const x=x0*(r0+o)/r0,z=z0*(r0+o)/r0;
+      if(walkable(x,D.TOP,z)&&walkable(x,D.LOBBY,z)){const d=Math.hypot(x+12,z);if(d<bd){bd=d;best=[x,z];}break;}}}});
+  return best||[0,0];})();
+const liftDown=[liftAt[0],D.LOBBY,liftAt[1]],liftUp=[liftAt[0],D.TOP,liftAt[1]];
+const preshow=roomPoint('F-T',liftAt,1);
+const mythos1=roomPoint('F-T',(([x,,z])=>[x,z])(along(RAMPS.mythos[0])[0]),0.3);
+const arrive=[pt(entrance,'Entrance · lobby'),pt(liftDown,'Lift · atrium'),'gap',pt(liftUp,'Level 8'),pt(preshow,'Preshow · level 8'),pt(mythos1,'Mythos 1')];
+const station=(s)=>roomPoint(`F-M${4-s.j}`)||floorPoint(s);
+const floorPoint=s=>{const [x,z]=polar(s.th,27);return[x,s.y,z];};
+const raceHall=roomPoint('F-M7');
+const mythosRoute=[...arrive];
+RAMPS.mythos.forEach((R,k)=>{const s=MY[k],last=k===RAMPS.mythos.length-1;
+  mythosRoute.push(...along(R).map(p=>pt(p)),pt(last?raceHall:station(s),last?'Races and Records · level 2':s.name));});
+const collRoute=[...arrive,...along(RAMPS.mythos[0]).map(p=>pt(p)),pt(station(MY[0]),'Mythos 2')];
+const collPoint=(s,k)=>roomPoint(`F-C${1-s.j}`)||floorPoint(s);
+collRoute.push(...TRANSFERS[0].path.map(p=>pt(p)),pt(collPoint(CO[0]),'Collection 1'));
+TW.forEach((t,k)=>collRoute.push(...t.stair.map(p=>pt(p)),pt(collPoint(CO[k+1]),`Collection ${k+2}`)));
+collRoute.push(...TRANSFERS.at(-1).path.slice().reverse().map(p=>pt(p)),pt(station(MY.at(-2)),'Crossing · Mythos 6'),...along(RAMPS.mythos.at(-1)).map(p=>pt(p)),pt(raceHall,'Races and Records · level 2'));
+const t0=performance.now();
+window.routes={mythos:complete(mythosRoute),collection:complete(collRoute)};
+window.routeProblems=routeProblems;
+const routeMs=Math.round(performance.now()-t0);
+/* The audit walks each route every 15 cm: is there floor under it (within 26 cm), is anything over it within 2.1 m
+   (floors, ramps, roof, columns, walls; a stair's own next tread is not counted, the line cuts the nosings), is it in
+   a core. */
+window.auditRoutes=()=>Object.fromEntries(Object.entries(window.routes).map(([name,R])=>{let unsupported=[],blocked=[],cores=[];for(let i=1;i<R.length;i++){const a=R[i-1],b=R[i];if(a==='gap'||b==='gap')continue;const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/.15));for(let k=0;k<=n;k++){const t=k/n,x=lerp(a[0],b[0],t),y=lerp(a[1],b[1],t),z=lerp(a[2],b[2],t);if(!surface(x,y,z,.26))unsupported.push([i,+x.toFixed(2),+y.toFixed(2),+z.toFixed(2)]);const h=ceilingHit(x,y,z);if(h&&!(/^ST-/.test(h.object.name)&&h.point.y-y<.4))blocked.push([i,+x.toFixed(2),+y.toFixed(2),+z.toFixed(2),h.object.name,+(h.point.y-y).toFixed(2)]);if(inCore(x,z))cores.push([i,x,y,z]);}}return[name,{unsupported,blocked,cores}];}));
+/* The solid check: rays straight down over the whole plan (every `step` m). Along each ray every piece is an interval
+   (top, bottom); two pieces whose intervals overlap by more than 6 cm are a clash, and a piece with something else
+   within 2.1 m over its top has low headroom. Joins that are meant (a stair's treads on its twist, a twist or a
+   bridge meeting the floor it comes from) are listed apart as `joins`. */
+const JOIN=[/^F-TW(\d+) x ST-C\1$/, /^F-STlanding\d+ x RA-X/, /^F-C\d+ x F-TW/, /^F-C\d+ x RA-X/, /^F-M\d+ x RA-X/, /^F-STlanding.* x ST-C/, /^F-TW\d+ x RA-X/, /^F-C\d+ x ST-C/, /^F-STlanding.* x F-TW/];
+const mbClash = (step = 1) => {
+  const solids = obstacles.filter(m => m.userData.group === 'floors' || m.userData.group === 'roof'), rc = new THREE.Raycaster(); rc.far = 60;
+  const tag = c => c.replace(/-\d+$/, '').replace(/^ST-C(\d+).*/, 'ST-C$1').replace(/^F-STlanding(\d+).*/, 'F-STlanding$1').replace(/^F-TW(\d+).*/, 'F-TW$1').replace(/^(RA-[MX]\d+)-.*/, '$1');
+  const clash = {}, joins = {}, low = {};
+  for (let x = -48; x <= 48; x += step) for (let z = -48; z <= 48; z += step) {
+    rc.set(new THREE.Vector3(x, 52, z), down); const per = new Map();
+    rc.intersectObjects(solids, false).forEach(h => { if (!per.has(h.object)) per.set(h.object, []); per.get(h.object).push(h.point.y); });
+    const iv = []; per.forEach((ys, o) => { ys.sort((a, b) => b - a); for (let i = 0; i + 1 < ys.length; i += 2) iv.push({ top: ys[i], bot: ys[i + 1], c: tag(o.name) }); });
+    for (let i = 0; i < iv.length; i++) for (let j = i + 1; j < iv.length; j++) { const A = iv[i], B = iv[j]; const ov = Math.min(A.top, B.top) - Math.max(A.bot, B.bot);
+      if (ov > 0.06 && A.c !== B.c) { const k = [A.c, B.c].sort().join(' x '), bin = JOIN.some(r => r.test(k)) ? joins : clash; bin[k] = bin[k] || { n: 0, max: 0, at: null }; bin[k].n++; if (ov > bin[k].max) { bin[k].max = +ov.toFixed(2); bin[k].at = [x, z, +Math.min(A.top, B.top).toFixed(2)]; } } }
+    for (const B of iv) { let gap = Infinity, above = null; for (const A of iv) if (A !== B && A.bot >= B.top - 0.01 && A.bot - B.top < gap) { gap = A.bot - B.top; above = A.c; }
+      if (gap > 0.06 && gap < CLEAR) { const k = B.c + ' under ' + above; low[k] = low[k] || { n: 0, min: 9, at: null }; low[k].n++; if (gap < low[k].min) { low[k].min = +gap.toFixed(2); low[k].at = [x, z, +B.top.toFixed(2)]; } } }
+  }
+  return { clash, joins, low };
+};
+
+/* ---- view ---- */
+const canvas = document.getElementById('c'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 900); camera.position.set(150, 140, 170);
+const controls = new OrbitControls(camera, canvas); controls.target.set(0, 25, 0); controls.update();
+const COL = { floors: 0xffffff, roof: 0xffffff, columns: 0xffffff, walls: 0xf0f0f0, glass: 0xdfe8ee };
+pieces.forEach(p => {
+  p.lines = new THREE.EdgesGeometry(p.geo, 20);
+  p.mesh = new THREE.Mesh(p.geo, new THREE.MeshBasicMaterial({ color: COL[p.group], side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: p.group === 'glass', opacity: p.group === 'glass' ? 0.35 : 1 }));
+  p.edge = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial({ color: 0x7d8285 }));
+  scene.add(p.mesh, p.edge);
+});
+scene.add(new THREE.Mesh(base, new THREE.MeshBasicMaterial({ color: 0xd9dbdc })));
+const routeLine = (R, col) => { const g = new THREE.BufferGeometry().setFromPoints(R.filter(p => p !== "gap").map(p => new THREE.Vector3(p[0], p[1] + 0.3, p[2]))); scene.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, depthTest: false }))); };
+routeLine(window.routes.mythos, 0xe02a1f); routeLine(window.routes.collection, 0x2060e0);
+function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+const show = groups => pieces.forEach(p => { p.mesh.visible = p.edge.visible = groups.includes(p.group); });
+say(`${pieces.length} pieces: ` + Object.entries(pieces.reduce((o, p) => (o[p.group] = (o[p.group] || 0) + 1, o), {})).map(e => e.join(' ')).join(', '));
+
+/* ---- export ---- */
+function exportGLB() {
+  return new Promise((res, rej) => {
+    const out = new THREE.Scene(), mat = new THREE.MeshBasicMaterial();
+    pieces.forEach(p => {
+      const g = new THREE.BufferGeometry().setAttribute('position', p.geo.attributes.position.clone());
+      const m = new THREE.Mesh(mergeVertices(g, 1e-4), mat); m.name = `${p.group}|${p.code}`; out.add(m);
+      const l = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l);
+    });
+    const b = new THREE.Mesh(mergeVertices(base, 1e-4), mat); b.name = 'ground|B-1'; out.add(b);
+    new GLTFExporter().parse(out, buf => fetch('/save/' + D.out, { method: 'POST', body: buf }).then(r => r.text()).then(async t => {
+      await fetch('/shot/routes.json', { method: 'POST', body: JSON.stringify(window.routes) }); say(t); res(t); }, rej), rej, { binary: true });
+  });
+}
+document.getElementById('export').addEventListener('click', () => exportGLB());
+window.mb = { THREE, pieces, scene, camera, controls, exportGLB, show, routes: window.routes, MY, CO, RAMPS, TW, TRANSFERS, over, F, atrium: atrium.map(fromCL), LINKS, walkable, onPlate, surface, headroom };
+mb.auditRoutes=window.auditRoutes;mb.routeProblems=window.routeProblems;mb.clash=mbClash;mb.skipped=skipped;mb.routeMs=routeMs;mb.FLAT=FLAT;
+mb.band = (y0, y1, groups = ['floors', 'columns']) => pieces.forEach(p => { p.geo.computeBoundingBox(); const b = p.geo.boundingBox; p.mesh.visible = p.edge.visible = groups.includes(p.group) && b.max.y > y0 && b.min.y < y1; });
+mb.look = (pos, tgt) => { camera.position.set(...pos); controls.target.set(...tgt); controls.update(); };
+/* The route audit uses downward support rays, upward clearance rays and core footprints.
+   It deliberately does not use underside triangle centroids as proxy walking positions. */
+if (new URLSearchParams(location.search).has('export')) exportGLB();
+</script>
+</body>
+</html>
