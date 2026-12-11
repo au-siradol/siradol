@@ -20,7 +20,9 @@
                 lies on the highest top it finds from 0.4 m over that height to 0.7 m under it (a beam or a parapet higher up
                 is passed under), so a ramp needs only its two ends. The string
                 'gap' before a point says the model has no stair or ramp on the way to it: that leg is drawn dashed
-                and straight. */
+                and straight.
+     routes     instead of route, several promenades through the same building: [{ name, route }, ...]. The page's
+                buttons in #routes (data-r = the number in the list) switch between them; the first is shown. */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -356,14 +358,14 @@ export function promenade(C) {
   // the same line, faint, through whatever hides it, so the whole route reads in the solid model too
   const ghostMat = new THREE.MeshBasicMaterial({ color: RED, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
   const stations = [];
-  let line = null, caps = [], dots = [];
+  let line = null, caps = [], dots = [], routeNo = 0;               // routeNo: which of C.routes is drawn
   const STEP = 0.25;                                                 // the line is laid on the floor every 25 cm
 
   function buildRoute() {
     // the points as given; a leg the model has no stair or ramp for is marked on the point it leads to
     const pts = [], names = [], faces = [], gapTo = [];
     let gapNext = false;
-    for (const e of C.route) {
+    for (const e of (C.routes ? C.routes[routeNo].route : C.route)) {
       if (e === 'gap') { gapNext = true; continue; }
       pts.push(new THREE.Vector3(e[0], e[1], e[2])); names.push(e[3] || null); faces.push(e[4] && e[4].face || null); gapTo.push(gapNext); gapNext = false;
     }
@@ -516,10 +518,12 @@ export function promenade(C) {
   function axoInto(end) {
     const H = 2 * end.pos.distanceTo(end.tgt) * Math.tan(end.fov / 2 * Math.PI / 180);
     flyTo({ pos: end.pos, tgt: end.tgt, zoom: 2 / H, ortho: true, persp: end });
+    ghostMat.visible = false;                                        // flying in is walking already: no faint line, no numbers (placeDots)
   }
   // back to the overview: from a station, it turns axonometric where it stands, then flies out
   function toOverview() {
     if (camera !== ortho) { camAnim = null; setOrtho({ pos: camera.position.clone(), tgt: controls.target.clone(), zoom: 2 / perspH() }); }
+    ghostMat.visible = true;
     flyTo(overview());
   }
   const EYE = 1.6, LOOK = C.look || 6;
@@ -675,6 +679,20 @@ export function promenade(C) {
     routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
     box.hidden = !routeG.visible; updateSteps(); need();
   });
+  /* several promenades (C.routes): a button each in #routes; choosing one goes back to the overview, draws that route
+     with its own stations, and shows the promenade if it was hidden */
+  const routeBtns = [...document.querySelectorAll('#routes button')];
+  function setRoute(i) {
+    if (!line || i === routeNo) return;
+    goOverview();
+    routeG.children.slice().forEach(o => { routeG.remove(o); if (o.geometry !== capGeo) o.geometry.dispose(); });
+    stations.length = 0; SEQ.length = 0; caps = []; box.replaceChildren(); dots = []; line = null; occ = [];
+    routeNo = i; buildRoute();
+    routeBtns.forEach(b => b.classList.toggle('active', +b.dataset.r === i));
+    if (!routeG.visible) routeBtn.click();
+    updateSteps(); need();
+  }
+  routeBtns.forEach(b => { b.classList.toggle('active', +b.dataset.r === routeNo); b.addEventListener('click', () => setRoute(+b.dataset.r)); });
   // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
   const wallsBtn = document.getElementById('tWalls');
   function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach((g, i) => { g.visible = !on || (i > 0 && C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
@@ -718,9 +736,10 @@ export function promenade(C) {
   function placeDots() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     updateOcclusion(performance.now());
+    const flyingIn = !!(camAnim && camAnim.to && camAnim.to.persp);  // on the way in from the axonometric to a station
     stations.forEach((s, n) => {
       v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
-      const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n];
+      const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n] || flyingIn;
       dots[n].hidden = away;
       if (!away) dots[n].style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
     });

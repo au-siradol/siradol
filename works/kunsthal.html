@@ -465,10 +465,12 @@ const perspH = () => 2 * camera.position.distanceTo(controls.target) * Math.tan(
 function axoInto(end) {
   const H = 2 * end.pos.distanceTo(end.tgt) * Math.tan(end.fov / 2 * Math.PI / 180);
   flyTo({ pos: end.pos, tgt: end.tgt, zoom: 2 / H, ortho: true, persp: end });
+  ghostMat.visible = false;                                        // flying in is walking already: no faint line, no numbers (placeDots)
 }
 // back to the overview: from a station, it turns axonometric where it stands, then flies out
 function toOverview() {
   if (camera !== ortho) { camAnim = null; setOrtho({ pos: camera.position.clone(), tgt: controls.target.clone(), zoom: 2 / perspH() }); }
+  ghostMat.visible = true;
   flyTo(overview());
 }
 const EYE = 1.6;
@@ -642,9 +644,10 @@ function updateOcclusion(now) {
 function placeDots() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   updateOcclusion(performance.now());
+  const flyingIn = !!(camAnim && camAnim.to && camAnim.to.persp);    // on the way in from the axonometric to a station
   stations.forEach((s, n) => {
     v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
-    const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n];
+    const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n] || flyingIn;
     dots[n].hidden = away;
     if (!away) dots[n].style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px)`;
   });

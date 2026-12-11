@@ -72,8 +72,8 @@ const sAtZ = (P, z) => {                       // how far along a path it first 
 /* the gallery's high windows, matched to two photographs of the gallery today with the model's camera set on them
    (outputs/laroche/photomatch.html, not kept here): both sills at 6.22 (6.19-6.27 off the two), the heads at the
    ceiling (the photographs put it at 7.15-7.4, the model's roof at 7.50: left as it is). In the curved wall a pane
-   every 0.5 and one dark pier, 0.3 wide, 3.55 from the library's edge; in the straight wall a round post at each of
-   the light shelf's two brackets, 2.95 and 6.25 from the block. */
+   every 0.5 and one dark pier, 0.3 wide, 3.55 from the library's edge; the straight wall's window runs unbroken (the
+   two round posts read off the photographs at the light shelf's brackets, 2.95 and 6.25 from the block, are left out). */
 const HS = 6.22, HH = 7.45;
 const sPier = sAtZ(curveC, -3.55), sEnd = sAtZ(curveC, -9.75);
 const upper = [[11.9, 7.17], [-5.2, 7.17], [-5.2, -0.96], [2.1, -0.96], [2.1, 1.0], [7.25, 1.0], [7.25, -0.96], ...curve, [11.9, -10.0]];
@@ -105,15 +105,15 @@ export const curvedRamps = [{
 }];
 
 /* columns [x, z, y0, y1, radius or half width, shape]: the square post the ground plan draws by the hall (7.85, -1.1);
-   the round piloti under the middle of the curve (the SketchUp model's: the plans draw none, not checked); the hall's
+   the round piloti under the middle of the curve (the SketchUp model's, at 7.5, -5.4: the Fondation's educational guide
+   on the house, FLC, draws its dot on the ground plan, p. 5, at about 7.6, -5.1, and shows it, p. 6); the hall's
    corner. The wing's back stands on the party wall (below), not on a column: the round post the SketchUp model had at
    its near corner (11.77, -0.87), which no plan draws, is gone */
 export const columnR = 0.125;
 export const columns = [
   [7.85, -1.1, G, FU, 0.15, 'square'],
   [7.5, -5.4, G, FU, 0.125],
-  [2.27, 1.15, G, RLU, 0.125],
-  [11.775, -2.95, HS, HH, 0.08], [11.775, -6.25, HS, HH, 0.08]   // the round posts in the gallery's straight window
+  [2.27, 1.15, G, RLU, 0.125]
 ];
 
 /* walls: outer 0.25, inner 0.20; a wall stood in bands storey by storey where it has windows one over another */
