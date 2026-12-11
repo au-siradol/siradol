@@ -723,7 +723,8 @@ export function promenade(C) {
     if (camera === ortho) { occ = []; return; }
     if (camAnim && now - occAt < 150) return;
     occAt = now;
-    if (!occMeshes) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && o.material !== MAT.glass) occMeshes.push(o); })); }
+    // gathered once the building is in (a list gathered before it was would stay empty, and no number would hide)
+    if (!occMeshes || !occMeshes.length) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && o.material !== MAT.glass) occMeshes.push(o); })); }
     const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };   // hidden walls do not hide it
     const list = occMeshes.filter(shown);
     occ = stations.map(s => {

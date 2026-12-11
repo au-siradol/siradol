@@ -252,6 +252,7 @@ window.khGlb.then(buf => new GLTFLoader().parse(buf, '', gltf => {
   }
   routeLevels();
   pickable.length = 0;                                               // only needed to place the route; let them go
+  occMeshes = null;                                                  // the pieces to hide the station numbers behind: gathered afresh
   // the page opens on the building alone, in axonometric; the promenade comes with the Promenade button
   document.querySelector('.panels').style.visibility = ''; updateSteps();
   if (current < 0 && !touched) setOrtho(axoFit(exTo));
@@ -632,7 +633,10 @@ function updateOcclusion(now) {
   if (camAnim && now - occAt < 150) return;
   if (!camAnim && occ.stopped && now - occAt < 1000) return;      // standing still: the answer stands
   occAt = now;
-  if (!occMeshes) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh) occMeshes.push(o); })); }
+  // the building's pieces, gathered once they are in: the page opens in perspective while the model loads, and a list
+  // gathered then was empty for good, so no number was ever hidden
+  if (!occMeshes || !occMeshes.length) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh) occMeshes.push(o); })); }
+  if (!occMeshes.length) { occ = []; return; }
   occ = stations.map(s => {
     w3.copy(s.p).setY(s.p.y + off(s.L) + LIFT).sub(camera.position);
     const d = w3.length(); if (d < 0.5) return false;
