@@ -68,6 +68,8 @@ html body.study-page .seg button { color: #999; }
 html body.study-page .seg button.active { color: #111; background: none; text-decoration: underline; text-underline-offset: 4px; }
 html body.study-page #steps button { color: #111; font-size: 16px !important; padding: 0 8px; } /* the arrows: site-typography.css sets every button size with !important */
 html body.study-page #steps button:disabled { color: #ccc; }
+html body.study-page #tAxo { color: #999; }                         /* back to the axonometric: shown only while at a station */
+html body.study-page #tAxo[hidden] { display: none; }
 html body.study-page #overview { left: 0; top: 0; color: #999; }
 </style>
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
@@ -96,6 +98,7 @@ html body.study-page #overview { left: 0; top: 0; color: #999; }
         <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
         <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
       </div>
+      <button type="button" class="tog" id="tAxo" title="Back to the axonometric of the whole building (Esc)" hidden>Axonometric</button>
     </div>
     <div class="seg" id="looks">
       <button type="button" data-l="solid" class="active">Solid</button>
@@ -578,14 +581,19 @@ function goStation(n, d = 1, k) {
   updateSteps();
   dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
   nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+  axoBtn.hidden = false;
 }
 function goOverview() {
   current = -1; facing = 1; step = -1; toOverview(); updateSteps();
   dots.forEach(d => d.classList.remove('on'));
-  nameEl.hidden = true;
+  nameEl.hidden = true; axoBtn.hidden = true;
 }
 const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
-// no Overview button: ‹ at the first station, or the dot of the station stood at, goes back to the overview
+/* back to the overview: the word Axonometric in the bar, shown only while at a station, or Esc; also ‹ at the first
+   station, or the dot of the station stood at (as works/corbusier/viewer.js) */
+const axoBtn = document.getElementById('tAxo');
+axoBtn.addEventListener('click', goOverview);
+addEventListener('keydown', e => { if (e.key === 'Escape' && current >= 0) goOverview(); });
 const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
 function updateSteps() {
   const on = routeG.visible;
