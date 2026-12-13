@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Villa VPRO: build from numbers</title>
+<style>
+body { margin: 0; font: 12px/1.4 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; height: 100vh; display: flex; flex-direction: column; }
+#bar { padding: 8px 12px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; background: #fff; }
+#bar button { font: inherit; padding: 3px 10px; }
+#say { color: #666; }
+canvas { flex: 1; display: block; }
+</style>
+</head>
+<body>
+<!-- Villa VPRO (MVRDV) from vpro-data.js: floors with their voids, the curled (raked) floor, the garage's fold, the
+     stepped floor, columns on the 7.2 m grid, and the ground. Export writes works/corbusier/villa-vpro.glb
+     (needs the scratchpad serve.py, which takes POST /save/). ?export=1 exports on load. -->
+<div id="bar"><b>Villa VPRO</b> <button id="export">Export GLB</button> <span id="say"></span></div>
+<canvas id="c"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+const D = await import('./vpro-data.js?v=' + Date.now());
+const say = t => { document.getElementById('say').textContent = t; };
+
+/* ---- plan shapes (Clipper, mm) ---- */
+const CL = ClipperLib, KM = 1000;
+const toCL = P => P.map(p => ({ X: Math.round(p[0] * KM), Y: Math.round(p[1] * KM) }));
+const fromCL = P => P.map(q => [q.X / KM, q.Y / KM]);
+const clip = (a, b, type) => { const c = new CL.Clipper(), o = new CL.Paths(); c.AddPaths(a, CL.PolyType.ptSubject, true); if (b && b.length) c.AddPaths(b, CL.PolyType.ptClip, true);
+  c.Execute(type, o, CL.PolyFillType.pftNonZero, CL.PolyFillType.pftNonZero); return o; };
+const minus = (outline, holes) => CL.Clipper.CleanPolygons(clip([toCL(outline)], holes.map(toCL), CL.ClipType.ctDifference), 0.01 * KM)
+  .filter(p => Math.abs(CL.Clipper.Area(p)) > 0.5 * KM * KM);
+const inside = (paths, x, z) => { const pt = { X: Math.round(x * KM), Y: Math.round(z * KM) }; let n = 0;
+  paths.forEach(p => { if (CL.Clipper.PointInPolygon(pt, p) !== 0) n += CL.Clipper.Orientation(p) ? 1 : -1; }); return n > 0; };
+
+/* ---- solids ---- */
+const toY = y0 => new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, y0, 0, 1, 0, 0, 0, 0, 0, 1);
+function plain(g) { const o = new THREE.BufferGeometry().setAttribute('position', g.attributes.position.clone()); if (g.index) o.setIndex(g.index.clone()); return o.index ? o.toNonIndexed() : o; }
+function prism(outer, holes, y0, y1) {
+  const sh = new THREE.Shape(outer.map(p => new THREE.Vector2(p[0], p[1])));
+  (holes || []).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1])))));
+  const g = plain(new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 }).applyMatrix4(toY(y0)));
+  const a = g.attributes.position.array;                  // the y-z swap mirrors: turn the triangles back
+  for (let i = 0; i < a.length; i += 9) for (let k = 0; k < 3; k++) { const v = a[i + 3 + k]; a[i + 3 + k] = a[i + 6 + k]; a[i + 6 + k] = v; }
+  g.computeVertexNormals(); return g;
+}
+function region(paths, y0, y1) {                         // Clipper paths (outers and holes) -> one prism each outer
+  const outers = paths.filter(p => CL.Clipper.Orientation(p)), holes = paths.filter(p => !CL.Clipper.Orientation(p));
+  return mergeGeometries(outers.map(o => prism(fromCL(o), holes.filter(h => CL.Clipper.PointInPolygon(h[0], o) !== 0).map(fromCL), y0, y1)));
+}
+/* a closed solid from a grid of points on one face (rows i, columns j) and a second skin offset by off(i, j) */
+function gridSolid(G, off) {
+  const n = G.length, m = G[0].length, A = G.map(r => r.map(p => new THREE.Vector3(...p))), B = A.map((r, i) => r.map((p, j) => p.clone().add(off(i, j, p))));
+  const pos = [], tri = (a, b, c) => pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) { quad(A[i][j], A[i + 1][j], A[i + 1][j + 1], A[i][j + 1]); quad(B[i][j], B[i][j + 1], B[i + 1][j + 1], B[i + 1][j]); }
+  for (let i = 0; i < n - 1; i++) { quad(A[i][0], B[i][0], B[i + 1][0], A[i + 1][0]); quad(A[i][m - 1], A[i + 1][m - 1], B[i + 1][m - 1], B[i][m - 1]); }
+  for (let j = 0; j < m - 1; j++) { quad(A[0][j], A[0][j + 1], B[0][j + 1], B[0][j]); quad(A[n - 1][j], B[n - 1][j], B[n - 1][j + 1], A[n - 1][j + 1]); }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals(); return g;
+}
+
+const pieces = [];
+const add = (group, code, geo) => { pieces.push({ group, code, geo }); return geo; };
+
+/* ---- the floors: each level's outline less its voids ---- */
+const PLAN = {};                                          // level -> Clipper paths, for the columns
+for (const [k, f] of Object.entries(D.floors)) {
+  const paths = minus(f.outline, f.holes), t = f.thick || D.SLAB;
+  PLAN[k] = { y: f.y, t, paths };
+  add(k === 'R' ? 'roof' : 'floors', `F-${k}`, region(paths, f.y - t, f.y));
+}
+
+/* a slab whose top follows hf(x, z), over a plan region (Clipper paths): cut into cells of `cell` m, each cell clipped to
+   the region and lifted; side faces round the region's edges, in steps of at most `cell` */
+function heightField(paths, hf, T, cell = 0.5) {
+  const pos = [], v = (x, z, d = 0) => [x, hf(x, z) - d, z];
+  const tri = (a, b, c) => pos.push(...a, ...b, ...c);
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  paths.forEach(p => p.forEach(q => { x0 = Math.min(x0, q.X / KM); x1 = Math.max(x1, q.X / KM); z0 = Math.min(z0, q.Y / KM); z1 = Math.max(z1, q.Y / KM); }));
+  for (let x = Math.floor(x0 / cell) * cell; x < x1; x += cell) for (let z = Math.floor(z0 / cell) * cell; z < z1; z += cell) {
+    const sq = [toCL([[x, z], [x + cell, z], [x + cell, z + cell], [x, z + cell]])];
+    const parts = clip(paths, sq, CL.ClipType.ctIntersection);
+    const outers = parts.filter(p => CL.Clipper.Orientation(p)), holes = parts.filter(p => !CL.Clipper.Orientation(p));
+    outers.forEach(o => {
+      const O = fromCL(o), H = holes.filter(h => CL.Clipper.PointInPolygon(h[0], o) !== 0).map(fromCL);
+      const all = [O, ...H].flat(), tris = THREE.ShapeUtils.triangulateShape(O.map(p => new THREE.Vector2(...p)), H.map(h => h.map(p => new THREE.Vector2(...p))));
+      tris.forEach(([a, b, c]) => {
+        const A = all[a], B = all[b], C = all[c], up = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) < 0;
+        const [p, q, r] = up ? [A, B, C] : [A, C, B];               // top faces up (+y)
+        tri(v(...p), v(...q), v(...r)); tri(v(...p, T), v(...r, T), v(...q, T));
+      });
+    });
+  }
+  paths.forEach(p => { const P = fromCL(p), n = P.length, ccw = CL.Clipper.Orientation(p);
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / cell));
+      for (let j = 0; j < k; j++) { const s = [a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k], e = [a[0] + (b[0] - a[0]) * (j + 1) / k, a[1] + (b[1] - a[1]) * (j + 1) / k];
+        const [s2, e2] = ccw ? [s, e] : [e, s];
+        tri(v(...s2), v(...s2, T), v(...e2, T)); tri(v(...s2), v(...e2, T), v(...e2)); } } });
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals(); return g;
+}
+
+/* ---- the curl: the reception floor raked up to the south-west corner, over plan 2's quarter-ellipse, less the porch
+   stair's opening ---- */
+const CURL_PATHS = minus(D.curlOutline, [D.porchStairHole]);
+add('floors', 'F-CURL', heightField(CURL_PATHS, D.curlY, D.SLAB, 0.5));
+/* where the curl meets level 2 (its outer edge) and level 3 (the edge of its level-3 part) the floors are one surface:
+   those edges draw no line, on either piece */
+const onSeam = (x, z) => { const r = D.curlRho(x, z); return x > -D.EDGE + 0.05 && z < D.EDGE - 0.05 && (Math.abs(r - D.CURL.rEdge) < 0.05 || Math.abs(r - D.CURL.rTop) < 0.05); };
+const SEAMED = { 'F-CURL': 1, 'F-L2': 1, 'F-L3': 1 };
+
+/* ---- the porch stair: two flights of 11 steps and a landing, from the porch (4.56) up onto the curl ---- */
+{
+  const S = D.PORCH_STAIR, yTop = D.curlY(S.x1, (S.zm + S.z1) / 2), y0 = D.LV.L1, yMid = (y0 + yTop) / 2, n = 11;
+  const xL = S.x0 + S.land;                                   // the landing's east edge
+  const flight = (xa, xb, ya, yb, za, zb) => {              // steps from (xa, ya) to (xb, yb), across z za..zb
+    const P = [[xa, ya - 0.3]]; let x = xa, y = ya;
+    for (let i = 0; i < n; i++) { y = ya + (yb - ya) * (i + 1) / n; P.push([x, y]); x = xa + (xb - xa) * (i + 1) / n; P.push([x, y]); }
+    P.push([xb, yb - 0.3]);
+    const g = plain(new THREE.ExtrudeGeometry(new THREE.Shape(P.map(p => new THREE.Vector2(...p))), { depth: zb - za, bevelEnabled: false }).translate(0, 0, za));
+    g.computeVertexNormals(); return g;
+  };
+  add('floors', 'F-STAIR-1', flight(S.x1, xL, y0, yMid, S.z0, S.zm));
+  add('floors', 'F-STAIR-2', flight(xL, S.x1, yMid, yTop, S.zm, S.z1));
+  add('floors', 'F-STAIR-L', region(minus(D.rect ? D.rect([S.x0, S.z0], [xL, S.z1]) : [[S.x0, S.z0], [xL, S.z0], [xL, S.z1], [S.x0, S.z1]], []), yMid - 0.3, yMid));
+}
+
+/* ---- the fold: the garage floor (4.56) turns over into the floor above (7.60), half a ring bulging out at x 4.2 ---- */
+{
+  const yc = (D.LV.L1 - D.SLAB + D.LV.L2) / 2, rIn = yc - D.LV.L1, NF = 32, NZ = 2, G = [];
+  for (let i = 0; i <= NF; i++) { const a = -Math.PI / 2 + Math.PI * i / NF, row = [];
+    for (let j = 0; j <= NZ; j++) { const z = D.FOLD.z0 + (D.FOLD.z1 - D.FOLD.z0) * j / NZ; row.push([D.FOLD.x + rIn * Math.cos(a), yc + rIn * Math.sin(a), z]); }
+    G.push(row); }
+  add('floors', 'F-FOLD', gridSolid(G, (i) => { const a = -Math.PI / 2 + Math.PI * i / NF; return new THREE.Vector3(Math.cos(a), Math.sin(a), 0).multiplyScalar(D.SLAB); }));
+}
+
+/* ---- the stepped floor: one section (stepped top, the same stepped line 0.6 m under, set back 0.35) drawn across the band ---- */
+{
+  const S = D.STEPS, T = S.treads, top = [[S.foot, D.LV.L3]], bot = [];
+  T.forEach(([a, b, h]) => { top.push([a, h], [b, h]); });
+  const end = T.at(-1)[1];
+  T.slice().reverse().forEach(([a, b, h], k) => { bot.push([Math.min(end, b + 0.35), h - S.thick], [Math.min(end, a + 0.35), h - S.thick]); });
+  bot.push([S.foot + 0.35, D.LV.L3]);
+  const P = [...top, ...bot], sh = new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = plain(new THREE.ExtrudeGeometry(sh, { depth: S.z1 - S.z0, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, S.z0));
+  g.computeVertexNormals();
+  add('floors', 'F-STEPS', g);
+}
+
+/* ---- columns: at each grid point, one between every two floors that are there (standing on the lower's top, under
+   the upper's underside); none over the top floor at that point ---- */
+{
+  const sur = (x, z) => {
+    const s = [];
+    for (const k of ['L0', 'L1', 'L2', 'L3', 'L4', 'R']) if (inside(PLAN[k].paths, x, z)) s.push({ top: PLAN[k].y, bot: PLAN[k].y - PLAN[k].t, k });
+    if (inside(CURL_PATHS, x, z)) { const y = D.curlY(x, z); s.push({ top: y, bot: y - D.SLAB, k: 'CURL' }); }
+    if (x >= D.STEPS.foot && x <= D.STEPS.treads.at(-1)[1] && z >= D.STEPS.z0 && z <= D.STEPS.z1) { const y = D.stepY(x); if (y != null) s.push({ top: y, bot: y - D.STEPS.thick, k: 'STEPS' }); }
+    if (x > D.FOLD.x - 0.3 && x < D.FOLD.x + 2 && z >= D.FOLD.z0 && z <= D.FOLD.z1) return null;
+    return s.sort((a, b) => a.top - b.top);
+  };
+  const geos = [];
+  let n = 0;
+  for (const x of D.GRID) for (const z of D.GRID) {
+    const s = sur(x, z); if (!s || s.length < 2) continue;
+    for (let i = 0; i + 1 < s.length; i++) {
+      const y0 = s[i].top, y1 = s[i + 1].bot; if (y1 - y0 < 1.5) continue;
+      const g = new THREE.CylinderGeometry(D.COL_R, D.COL_R, y1 - y0, 24, 1).toNonIndexed().translate(x, (y0 + y1) / 2, z);
+      add('columns', `C-${++n}`, g);
+    }
+  }
+}
+
+/* ---- the ground: the entrance level round the building, the forecourt's middle sunk to the basement ---- */
+const G0 = D.GROUND, gs = G0.size;
+const groundPaths = minus([[-gs, -gs], [gs, -gs], [gs, gs], [-gs, gs]], [[[-D.EDGE, -D.EDGE], [D.EDGE, -D.EDGE], [D.EDGE, D.EDGE], [-D.EDGE, D.EDGE]], D.FORECOURT]);
+const fcPaths = minus(D.FORECOURT, []);
+const base = mergeGeometries([region(groundPaths, -0.3, G0.y), region(fcPaths, -0.3, 0)]);
+
+/* ---- view ---- */
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 900); camera.position.set(-90, 80, 100);
+const controls = new OrbitControls(camera, canvas); controls.target.set(0, 8, 0);
+const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+addEventListener('resize', resize); resize();
+const mat = { floors: 0xffffff, roof: 0xffffff, columns: 0xffffff };
+pieces.forEach(p => {
+  p.lines = new THREE.EdgesGeometry(p.geo, 20);
+  if (SEAMED[p.code]) {                                      // drop the lines along a flush seam (both ends on it)
+    const a = p.lines.attributes.position.array, keep = [];
+    for (let i = 0; i < a.length; i += 6) if (!(onSeam(a[i], a[i + 2]) && onSeam(a[i + 3], a[i + 5]))) keep.push(...a.subarray(i, i + 6));
+    p.lines = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  }
+  p.mesh = new THREE.Mesh(p.geo, new THREE.MeshBasicMaterial({ color: mat[p.group] ?? 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  p.edge = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial({ color: 0x555555 }));
+  scene.add(p.mesh, p.edge);
+});
+scene.add(new THREE.Mesh(base, new THREE.MeshBasicMaterial({ color: 0xd8dadb, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 })));
+scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(base, 20), new THREE.LineBasicMaterial({ color: 0x999999 })));
+const routeLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(D.route.filter(p => p !== 'gap').map(p => new THREE.Vector3(p[0], p[1] + 0.05, p[2]))), new THREE.LineBasicMaterial({ color: 0xd0021b }));
+scene.add(routeLine);
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+say(`${pieces.length} pieces: ` + Object.entries(pieces.reduce((o, p) => (o[p.group] = (o[p.group] || 0) + 1, o), {})).map(e => e.join(' ')).join(', '));
+
+/* ---- checks: is there floor under each route point, and headroom over it ---- */
+const rc = new THREE.Raycaster();
+const solids = () => pieces.filter(p => p.group !== 'columns').map(p => p.mesh);
+function auditRoute() {
+  const bad = [], R = D.route;
+  for (let i = 1; i < R.length; i++) {
+    const a = R[i - 1], b = R[i]; if (a === 'gap' || b === 'gap') continue;
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.25));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t;
+      rc.set(new THREE.Vector3(x, y + 0.45, z), new THREE.Vector3(0, -1, 0)); rc.far = 1.2;
+      const down = rc.intersectObjects([...solids(), groundMesh])[0];
+      rc.set(new THREE.Vector3(x, (down ? down.point.y : y) + 0.05, z), new THREE.Vector3(0, 1, 0)); rc.far = 2.1;
+      const upHit = rc.intersectObjects(pieces.map(p => p.mesh))[0];
+      if (!down || upHit) bad.push({ leg: i, x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), floor: down ? +(down.point.y).toFixed(2) : null, head: upHit ? [upHit.object.userData.code, +(upHit.point.y - y).toFixed(2)] : null });
+    }
+  }
+  return bad;
+}
+/* the curl's seams: along its outer edge (with level 2) and the edge of its level-3 part (with level 3), the top just
+   inside and just outside, each found by a ray down; returns the worst height step (m) and where */
+function seams() {
+  const piece = c => pieces.find(p => p.code === c).mesh, top = (m, x, z, y) => { rc.set(new THREE.Vector3(x, y + 0.5, z), new THREE.Vector3(0, -1, 0)); rc.far = 1.0; const h = rc.intersectObject(m)[0]; return h ? h.point.y : null; };
+  const out = {};
+  for (const [name, rho, other, y] of [['level 2', D.CURL.rEdge, 'F-L2', D.LV.L2], ['level 3', D.CURL.rTop, 'F-L3', D.LV.L3]]) {
+    let worst = 0, at = null, n = 0, open = 0;
+    for (let i = 1; i < 90; i++) { const a = Math.PI / 2 * i / 90, d = 0.06;
+      const P = r => [D.CURL.corner[0] + r * Math.cos(a), D.CURL.corner[1] - D.CURL.k * r * Math.sin(a)];
+      const [xi, zi] = P(rho - d), [xo, zo] = P(rho + d); if (Math.abs(xo) > D.EDGE || Math.abs(zo) > D.EDGE) continue;
+      const hi = top(piece('F-CURL'), xi, zi, y), ho = top(piece(other), xo, zo, y);
+      if (hi == null || ho == null) { open++; continue; }
+      n++; const s = Math.abs(hi - ho); if (s > worst) { worst = s; at = [+xi.toFixed(2), +zi.toFixed(2)]; } }
+    out[name] = { samples: n, notJoined: open, worstStep: +worst.toFixed(3), at };
+  }
+  return out;
+}
+const groundMesh = new THREE.Mesh(base, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+pieces.forEach(p => { p.mesh.userData.code = p.code; p.mesh.updateMatrixWorld(); });
+groundMesh.updateMatrixWorld();
+
+/* ---- export ---- */
+function exportGLB() {
+  return new Promise((res, rej) => {
+    const out = new THREE.Scene(), m0 = new THREE.MeshBasicMaterial();
+    pieces.forEach(p => {
+      const g = new THREE.BufferGeometry().setAttribute('position', p.geo.attributes.position.clone());
+      const m = new THREE.Mesh(mergeVertices(g, 1e-4), m0); m.name = `${p.group}|${p.code}`; out.add(m);
+      const l = new THREE.LineSegments(p.lines, new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l);
+    });
+    const b = new THREE.Mesh(mergeVertices(new THREE.BufferGeometry().setAttribute('position', base.attributes.position.clone()), 1e-4), m0); b.name = 'ground|B-1'; out.add(b);
+    new GLTFExporter().parse(out, buf => fetch('/save/' + D.out, { method: 'POST', body: buf }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
+  });
+}
+document.getElementById('export').addEventListener('click', () => exportGLB());
+window.vp = { THREE, D, pieces, scene, camera, controls, exportGLB, auditRoute, seams, PLAN, renderer,
+  look: (pos, tgt) => { camera.position.set(...pos); controls.target.set(...tgt); controls.update(); },
+  shot: async name => { renderer.render(scene, camera); const b = await new Promise(r => canvas.toBlob(r)); return (await fetch('/shot/' + name, { method: 'POST', body: b })).text(); } };
+if (new URLSearchParams(location.search).has('export')) exportGLB();
+</script>
+</body>
+</html>

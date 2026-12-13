@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Villa VPRO: the Folded Floors</title>
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261211">
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+<!-- everything the model needs starts loading at once, rather than one after another -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" href="corbusier/villa-vpro.glb?v=20261213b" as="fetch" crossorigin>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
+<link rel="modulepreload" href="corbusier/viewer.js?v=20261211-line1">
+</head>
+<body class="study-page page-corbusier">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">19</span>
+    <span class="titleline"><b>The Folded Floors</b><span class="sep">&mdash;</span><span class="sub">MVRDV, Villa VPRO, Hilversum 1993&ndash;1997 &middot; one walk from the forecourt to the roof</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of Villa VPRO's floors, the raked floor, the garage's fold and the stepped floor, with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations"></div>
+  <div id="stnName" hidden></div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+      <button type="button" class="tog" id="tAxo" title="Back to the axonometric of the whole building (Esc)" hidden>Axonometric</button>
+    </div>
+    <div class="pro">
+      <div class="seg" id="looks">
+        <button type="button" data-l="solid" class="active">Solid</button>
+        <button type="button" data-l="explode">Exploded</button>
+      </div>
+      <button type="button" class="tog" id="tLine" title="The white model with grey lines (again for black)">Line</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { promenade } from './corbusier/viewer.js?v=20261211-line1';
+import { route } from './corbusier/vpro-data.js?v=20261213b';
+
+/* Villa VPRO (MVRDV, 1997), drawn from numbers (corbusier/vpro-data.js, built by corbusier/build-vpro.html).
+   Sources: MVRDV's plans and sections as published by ArchEyes (2020) and Guus Vreeburg's walk through the building
+   in Archis (May 1997). From the drawings: the 7.2 m column grid (8 x 8), the 53.8 m square slab, the floor tops
+   0 / 4.56 / 7.60 / 11.02 / 14.44 / 17.15, the 72 cm floors, the voids each plan crosses out, the garage floor turning
+   over into the floor above, the reception floor raked up to the south-west corner, the floor that climbs in steps
+   over three storeys. My readings: where the stepped floor lies in plan and which way it rises, how far the raked floor
+   reaches, which voids are open to the sky. No walls, glass, stairs or roof garden. The route is Archis's walk:
+   forecourt, under the curled floor to the porch, the lift up (dashed), uphill to the corner landing, the steps, the roof. */
+promenade({
+  glb: 'corbusier/villa-vpro.glb?v=20261213b',
+  breaks: [2.3, 6.2, 9.3, 12.6, 15.8], gap: 10, top: 20,
+  routeWidth: 0.05,                                        // the red line 5 cm wide, as on every promenade page
+  overview: { pos: [-90, 75, 95], tgt: [0, 8, 0], fov: 30 },
+  overviewEx: { pos: [-110, 115, 120], tgt: [0, 28, 0], fov: 30 },
+  look: 8,
+  route,
+});
+</script>
+</body>
+</html>
