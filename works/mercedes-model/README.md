@@ -116,7 +116,8 @@ is now 4 cm off (16.24) because its outline moved with the smoothing.
 Facts read from the plans:
 
 - **Lift pulpits** ('Preshow Aufzugskanzel', glass front 1.50 m high): one U on each core's atrium
-  side, drawn as the same curve on pp. 35–43 (not on p. 34). Each is joined to its core.
+  side, drawn as the same curve on pp. 35–43 (not on p. 34). They are lifts, not core walls, and
+  are not modelled (the user, 2026-12-14).
 - **Stair A** in the round void: from ±0.00 in the void (its north-west end) to Level 1 (+5.62, its
   south-east end, where p. 35 marks +5.62). Three flights of 11 nosings 0.30 m apart, landings at
   +1.80 and +3.60 (marks p. 34); 2.45 m over the strings.
@@ -128,20 +129,30 @@ Facts read from the plans:
 
 Readings:
 
-- **Cores**: on every plan, solid. The edge follows the core's cut walls (grey fills inside its
-  rectangle, joined to the largest wall within 1 m). Door gaps are bridged straight, and gaps and
-  channels under about 3–4 m are filled. The lift pulpit's U runs from its round end straight back
-  to the core's face, out to the glass line. Errors left: on p. 34 and p. 40 the north-west core
-  takes in a little of a neighbouring wall, and on p. 39 and p. 41 the south core does the same.
+- **Cores**: on every plan, solid, with straight edges: the convex outline round the core's own
+  cut walls (grey fills that reach 0.6 m inside its rectangle, clipped to it). A neighbouring wall
+  that only runs along or past the rectangle is left out. Small jogs in the outer wall are not
+  kept: the outline runs straight across them (the user asked for a straight-edged core).
 - **Level 2** is flat at +11.34 (the user's choice). Its own levels (trough +10.24, bank to +13.50,
   offices +10.62, landing +11.52, the slot to Level 1) are kept as **Level 2L** (`l2l` in the data),
   shown with the +14.22 mezzanine (its lines from p. 37). They are kept apart so each floor joining
   Level 2 to Level 3 can be made in turn. The main model page also gets the flat Level 2.
+- **Level 2's edge** is read from p. 36 itself, as Level 1's from p. 35: on every ray from the
+  centre, the outermost line of 0.34 pt or more, inside the outline. Shapes under 16 pt (the
+  facade fins, columns, room numbers) are left out, and a ray through a gap takes the line on
+  either side. Both the flat Level 2 and 2L stop there, not at the outermost outline.
+- **Offices (+10.62)**: one piece between Fascination of Technology's ring wall, the facade line and
+  the end walls of the zone. Its outline is the room fill of p. 36 with its notches (doors,
+  furniture, partitions) closed and its spikes cut (2 m and 0.5 m rounds), the cores' band taken
+  out, and widened up to the facade line where it lies within 1.5 m of it. **Landing (+11.52)** is
+  a piece of its own, smoothed the same way (1 m and 0.3 m).
+- **Mezzanine (+14.22)**: the room fill of p. 37 smoothed the same way (1.5 m and 0.5 m), less the
+  cores, inside Level 2's edge.
 - The stairs: every flight rises evenly between its two marks. Treads have a 0.25 m waist and
   landings are 0.30 m thick.
 - The plans page no longer draws the Legend rooms' sloped edge or closed wall read from p. 56
   (the user: wrong).
 
-Level marks: 41 of 49 with Level 2L, as before. With Level 2 flat it is 36: the five Level 2 marks
-at other heights (+10.24, +10.62 twice, +11.52, and +5.62 seen through the slot) belong to 2L.
+Level marks: 41 of 49 with Level 2L, as before. With Level 2 flat it is 37: the four Level 2 marks
+at other heights (+10.24, +10.62 twice, +11.52) belong to 2L.
 
