@@ -117,7 +117,10 @@ Facts read from the plans:
 
 - **Lift pulpits** ('Preshow Aufzugskanzel', glass front 1.50 m high): one U on each core's atrium
   side, drawn as the same curve on pp. 35–43 (not on p. 34). They are lifts, not core walls, and
-  are not modelled (the user, 2026-12-14).
+  are not modelled (the user, 2026-12-14): their U (the round end, with its legs run straight back
+  to the core's outline) is cut out of every floor, Level 1 to 8 and 2L. Level 1 has an opening
+  where each lift comes down to the atrium floor; sloped pieces that are cut keep the heights of
+  their old corners.
 - **Stair A** in the round void: from ±0.00 in the void (its north-west end) to Level 1 (+5.62, its
   south-east end, where p. 35 marks +5.62). Three flights of 11 nosings 0.30 m apart, landings at
   +1.80 and +3.60 (marks p. 34); 2.45 m over the strings.

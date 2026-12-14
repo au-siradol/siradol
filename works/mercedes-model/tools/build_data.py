@@ -517,6 +517,54 @@ def l1_walls(data, edge):
         out.append(dict(name=name, pts=m, top=[top(x, n) for x, n in m]))
     return out
 
+def lift_pulpits(page, cores_pt):
+    """the glass lifts ('Preshow Aufzugskanzel'), a U on each core's atrium side (pt): the round
+    end is one drawn block, the same 143-point curve on pp.35-43; its legs run straight back,
+    square to the round end's chord, to the core's outline (and 0.3 m into it)"""
+    out = []
+    for d in doc[page - 1].get_drawings():
+        w = d.get('width') or 0
+        if d['type'] == 'f' or not (140 <= len(d['items']) <= 146) or not (0.35 < w < 0.41): continue
+        if not 4 < max(d['rect'].width, d['rect'].height) < 10: continue
+        P = np.array([q for poly in flat(d) for q in poly]); a, b = P[0], P[-1]; m = (a + b) / 2
+        core = min(cores_pt, key=lambda c: c.distance(Point(*m)))
+        ch = (b - a) / np.linalg.norm(b - a); ax = np.array([-ch[1], ch[0]])
+        if np.dot(np.array(core.centroid.coords[0]) - m, ax) < 0: ax = -ax
+        ends = []
+        for p0 in (b, a):
+            x = LineString([p0, p0 + ax * 30]).intersection(core)
+            t = min(np.dot(np.array(c) - p0, ax) for g in getattr(x, 'geoms', [x]) for c in g.coords) if not x.is_empty else 2.0
+            ends.append(tuple(p0 + ax * (t + 0.3 * PT_PER_M)))
+        out.append(Polygon([tuple(q) for q in P] + ends).buffer(0))
+    return out
+
+def cut_lifts(data):
+    """the lifts are not modelled (the user, 2026-12-14): their U is cut out of every floor, Level 1 to 8"""
+    cut = {}
+    for k, cfg in PLANS.items():
+        G = grey_walls(cfg['page'])
+        cores_pt = [c for c in (core_outline(G, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
+                                for r in data['cores'].values()) if c is not None]
+        cut[k] = unary_union(lift_pulpits(cfg['page'], cores_pt))
+        if cut[k].is_empty: continue
+        parts = []
+        for p in data['floors'][k]['parts']:
+            g0 = Polygon(*_pt(dict(p, holes=p.get('holes', [])))).buffer(0)
+            if not g0.intersects(cut[k]): parts.append(p); continue
+            g = g0.difference(cut[k])
+            for q in getattr(g, 'geoms', [g]):
+                if q.geom_type != 'Polygon' or q.area <= 20: continue
+                n = dict(p, outer=to_m(list(q.exterior.coords)), holes=[to_m(list(i.coords)) for i in q.interiors])
+                if 'zs' in p:                       # a sloped piece: heights at the new corners from the old ones
+                    from scipy.interpolate import LinearNDInterpolator
+                    P0, Z0 = np.array(p['outer']), np.array(p['zs']); P1 = np.array(n['outer'])
+                    z = LinearNDInterpolator(P0, Z0)(P1[:, 0], P1[:, 1]); bad = np.isnan(z)
+                    if bad.any(): z[bad] = Z0[((P1[bad, None, :] - P0[None]) ** 2).sum(2).argmin(1)]
+                    n['zs'] = [round(float(v), 3) for v in z]
+                parts.append(n)
+        data['floors'][k]['parts'] = parts
+    return cut
+
 def core_outline(G, rect):
     """one core on one plan (pt), solid: the convex outline round its cut walls (grey fills),
     clipped to the core's rectangle.  A wall piece counts when it reaches 0.6 m inside the
@@ -688,6 +736,8 @@ def main():
     level1(data, env)
     data['core_levels'] = core_levels(data['cores'])
     data['drum_stairs'] = drum_stairs()
+    lifts = cut_lifts(data)
+    l2_flat = l2_flat.difference(lifts['L2'])
     data['l2l'] = dict(source_page=36, parts=data['floors']['L2']['parts'])
     data['floors']['L2']['parts'] = [dict(z=LEVELS['E2'], outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
                                      for g in getattr(l2_flat, 'geoms', [l2_flat]) if g.geom_type == 'Polygon' and g.area > 20]
