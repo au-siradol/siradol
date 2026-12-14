@@ -52,7 +52,6 @@ canvas#view:focus { outline: none; }
     </div>
     <span>
       <button type="button" class="tog" id="tRoof" title="Show or hide the roof (+45.26 to +46.51, p. 56); the atrium glass roof stays open">Roof</button>
-      <button type="button" class="tog active" id="tCols" title="Show or hide the leaning facade columns">Columns</button>
     </span>
   </div>
   <p class="note">Floors traced from the plans (PDF pp. 34&ndash;43), levels and scale from the main-axis section (p. 56), facade profile from the sections. No glass, as in the white study model.</p>
@@ -75,16 +74,13 @@ const ROOF_TOP = D.roof.top, ROOF_BOT = D.roof.bottom;
    u = distance in from the outline, z = height                                      */
 const SLAB = 0.7;            // floor slab, E6 edge on p.56
 const WALL = 0.5;            // closed Legend wall: 123.3 -> 126.7 pt
-const BEND_IN = 6.0;         // sloped Legend edge meets the floor 6 m in (same value as build_data.py)
-const BEND_UP = 2.3;         // ... and the wall 2.3 m above that floor
-const BEND_T = 0.45;         // its thickness
-const COL_BASE_U = 0.2, COL_TOP_U = 1.3;   // leaning columns: 45.26 m at the slab, 44.15 m higher up
-const COL_STEP = 7.0;        // reading: facade column pairs on plan L6 sit about 6-7.5 m apart
-const COL_SPLAY = 1.6;       // reading: half the gap between the two tops of a V
-const COL_W = 0.4;
+// the Legend floor's edge at the closed wall, Legend 2 at lobe A (floor +37.08):
+// top: flat ledge at +38.66 from the wall to 3.5 m in, then down to the floor 6.2 m in;
+// underside: +37.78 at the facade, +36.95 1.65 m in, the slab underside 6.2 m in
+const EDGE = [[0, 1.58], [3.5, 1.58], [6.2, 0], [6.2, -SLAB], [1.65, -0.13], [0, 0.70]];
 
 const legendTop = { L2: L.E4, L3: L.E5, L4: L.E6, L5: L.E7, L6: L.E8, L7: ROOF_TOP, L8: ROOF_TOP };
-const levelZ = k => L[D.floors[k].z];
+const levelZ = k => D.legend_z[k];          // Legend floor levels read on the plans
 
 /* ---------- outline as a function of angle ---------- */
 const R = D.radius;
@@ -133,56 +129,26 @@ const clean = g => { g.deleteAttribute('uv'); return g; };
 /* ---------- the parts ---------- */
 const solid = [];
 const env = { outer: D.envelope, holes: [] };
-solid.push(slab(env, L.E0, L.E1));                                   // plinth: Level 0 up to the Level 1 floor
+for (const part of D.floors.L1.parts) solid.push(slab(part, L.E0, L.E1));   // plinth: Level 0 up to the Level 1 floor, drum open to +-0.00
 for (const [k, f] of Object.entries(D.floors)) {
   if (k === 'L1') continue;                                          // the plinth top is the Level 1 floor
-  const z = L[f.z];
-  for (const part of f.parts) solid.push(slab(part, z - SLAB, z));
+  for (const part of f.parts) solid.push(slab(part, part.z - SLAB, part.z));   // each part at its plan level
 }
 // roof: the outline less the atrium (glass roof left open, as the model) and the L8 terrace
 const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
 const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
 // cores: the three, Level 0 to the roof
 for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
-// Legend rooms: sloped edge at the floor, closed wall up to the floor two levels higher (or the roof)
-const closed = [];        // [a0, a1, zFrom, zTo] for the column pass
+// Legend rooms: sloped edge at the Legend floor, closed wall up to the floor two levels higher (or the roof)
 for (const [k, spans] of Object.entries(D.spans)) {
   if (k === 'terrace') continue;
   const z0 = levelZ(k), zt = legendTop[k];
   for (const [a0, a1] of spans) {
-    solid.push(sweep([[0, z0 + BEND_UP], [BEND_IN, z0], [BEND_IN, z0 - BEND_T], [0, z0 + BEND_UP - BEND_T]], a0, a1));
-    solid.push(sweep([[0, z0 + BEND_UP - BEND_T], [WALL, z0 + BEND_UP - BEND_T], [WALL, zt], [0, zt]], a0, a1));
-    closed.push([a0, a1, z0, zt]);
+    solid.push(sweep(EDGE.map(([u, z]) => [u, z0 + z]), a0, a1));
+    solid.push(sweep([[0, z0 + EDGE[0][1]], [WALL, z0 + EDGE[0][1]], [WALL, zt], [0, zt]], a0, a1));
   }
 }
 const model = mergeGeometries(solid.map(clean), false);
-
-/* ---------- leaning columns, V pairs, in every storey's open facade ---------- */
-const storeys = [['E1', 'E2'], ['E2', 'E3'], ['E3', 'E4'], ['E4', 'E5'], ['E5', 'E6'], ['E6', 'E7'], ['E7', 'E8'], ['E8', null]];
-const inSpan = (a, a0, a1) => { a = ((a - a0) % 360 + 360) % 360; return a <= a1 - a0; };
-const terrace = D.spans.terrace;
-// arc length table round the outline
-const arc = [[0, 0]];
-for (let a = 0.25; a <= 360; a += 0.25) arc.push([a, arc[arc.length - 1][1] + P(a).distanceTo(P(a - 0.25))]);
-const total = arc[arc.length - 1][1];
-const angleAt = s => { let i = arc.findIndex(e => e[1] >= s); if (i < 1) i = 1; const [a0, s0] = arc[i - 1], [a1, s1] = arc[i]; return a0 + (a1 - a0) * (s - s0) / (s1 - s0); };
-const members = [], topMembers = [];     // topMembers: Level 8 up to the roof, shown with the roof
-for (const [lo, hi] of storeys) {
-  const zb = L[lo], zh = hi ? L[hi] : ROOF_BOT;
-  const count = Math.floor(total / COL_STEP);
-  for (let i = 0; i < count; i++) {
-    const a = angleAt((i + 0.5) * total / count);
-    const covered = closed.some(([a0, a1, z0, zt]) => inSpan(a, a0 - 2, a1 + 2) && zb >= z0 - 0.01 && zb < zt - 0.01);
-    if (covered) continue;
-    if (!hi && terrace.some(([a0, a1]) => inSpan(a, a0 - 2, a1 + 2))) continue;      // the roof terrace has no facade
-    // top: under the sloped edge of a Legend floor above, else under the slab
-    const bend = hi && closed.some(([a0, a1, z0]) => Math.abs(z0 - zh) < 0.01 && inSpan(a, a0, a1));
-    const zt = bend ? zh + BEND_UP - BEND_T - COL_TOP_U * (BEND_UP / BEND_IN) : (hi ? zh - SLAB : zh);
-    const p = P(a), q = inward(a), t = new THREE.Vector2(-q.y, q.x);
-    const base = W3(p.clone().addScaledVector(q, COL_BASE_U), zb);
-    for (const sgn of [-1, 1]) (hi ? members : topMembers).push([base,W3(p.clone().addScaledVector(q, COL_TOP_U).addScaledVector(t, sgn * COL_SPLAY), zt)]);
-  }
-}
 
 /* ---------- scene ---------- */
 const canvas = document.getElementById('view');
@@ -223,22 +189,6 @@ const roof = new THREE.Mesh(roofGeo, white);
 roof.castShadow = roof.receiveShadow = true; roof.visible = false;
 scene.add(roof);
 
-const box = new THREE.BoxGeometry(COL_W, 1, COL_W); box.translate(0, 0.5, 0);
-const m4 = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
-function columnMesh(list) {
-  const im = new THREE.InstancedMesh(box, white, list.length);
-  list.forEach(([a, b], i) => {
-    const d = b.clone().sub(a), len = d.length();
-    const qn = new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize());
-    m4.compose(a, qn, new THREE.Vector3(1, len, 1)); im.setMatrixAt(i, m4);
-  });
-  im.castShadow = im.receiveShadow = true;
-  scene.add(im);
-  return im;
-}
-const cols = columnMesh(members), topCols = columnMesh(topMembers);
-topCols.visible = false;
-
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.ShadowMaterial({ opacity: 0.55 }));
 ground.rotation.x = -Math.PI / 2; ground.position.y = L.E0 - 0.01; ground.receiveShadow = true;
 scene.add(ground);
@@ -270,14 +220,12 @@ function setView(v) {
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.v === v));
 }
 document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
-const show = { roof: false, cols: true };
+const show = { roof: false };
 function apply() {
-  roof.visible = show.roof; cols.visible = show.cols; topCols.visible = show.roof && show.cols;
+  roof.visible = show.roof;
   document.getElementById('tRoof').classList.toggle('active', show.roof);
-  document.getElementById('tCols').classList.toggle('active', show.cols);
 }
 document.getElementById('tRoof').addEventListener('click', () => { show.roof = !show.roof; apply(); });
-document.getElementById('tCols').addEventListener('click', () => { show.cols = !show.cols; apply(); });
 
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -289,7 +237,7 @@ if (qs.get('roof') === '1') show.roof = true;
 apply();
 resize(); setView(VIEWS[qs.get('view')] ? qs.get('view') : 'axo');
 document.getElementById('status').textContent = '';
-window.mbm = { scene, camera, controls, setView, members: members.length, renderer };
+window.mbm = { scene, camera, controls, setView, renderer };
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 </script>
 </body>

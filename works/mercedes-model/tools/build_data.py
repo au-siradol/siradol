@@ -43,15 +43,35 @@ ROOF_TOP, ROOF_BOTTOM = 46.51, 45.26   # p.56: OKRD +46.51, UKFD +45.26 (1250 di
 PLANS = {
     'L1': dict(page=35, z='E1', holes={}),
     'L2': dict(page=36, z='E2', holes={'atrium': (245, 330)}),
-    'L3': dict(page=38, z='E3', holes={'atrium': (245, 330), 'void': (236, 455)}),
+    # L3 void: the race hall's void ('Luftraum Rennen & Rekorde +11.34') is closed by the hall's
+    # heavy curved wall; thinner lines (exhibit outlines) cross it, so it is filled on lines >= 0.36 pt
+    'L3': dict(page=38, z='E3', holes={'atrium': (245, 330), 'void': (236, 455)}, heavy={'void': (0.36, 6)},
+               extra={'void_outer': (236, 455)}),   # the hall's outer part only: its facade span
     'L4': dict(page=39, z='E4', holes={'atrium': (245, 330), 'void': (335, 275)}),
     'L5': dict(page=40, z='E5', holes={'atrium': (245, 330), 'void': (135, 270)}),
     'L6': dict(page=41, z='E6', holes={'atrium': (245, 330), 'void': (243, 445)}),
     'L7': dict(page=42, z='E7', holes={'atrium': (245, 330), 'void': (344, 270)}),
     'L8': dict(page=43, z='E8', holes={'void': (131, 280)}, extra={'terrace': (243, 470), 'legend1': (330, 335)}),
 }
-# Fascination of Technology drum (circle path on p.35: bbox 311.5,202 - 387,277.5)
-DRUM = dict(c=((311.5 + 387) / 2, (202 + 277.5) / 2), r=(387 - 311.5) / 2)
+# Legend rooms: finished floor level read on the plans (level marks; the 'void above
+# legend' mark on the next plan gives the same value).  The open Collection floors
+# keep the p.56 levels; every Legend room sits 1.08 m higher (Legend 1: 0.90 m).
+LEGEND_Z = {
+    'L2': 11.34,   # Legend 7 Race & Records: marks p.36 and p.38 (void), room tag E2_006 OKFFB 11.34
+    'L3': 18.36,   # Legend 6: mark p.38, void p.39
+    'L4': 23.04,   # Legend 5: void p.40
+    'L5': 27.72,   # Legend 4: void p.41
+    'L6': 32.40,   # Legend 3: mark p.41, void p.42
+    'L7': 37.08,   # Legend 2: mark p.42, void p.43
+    'L8': 41.58,   # Legend 1: mark p.43
+}
+TERRACE_Z = 42.04  # roof terrace: mark p.43
+
+# Fascination of Technology drum, a void down to +-0.00 (mark 'Luftraum +0.00' on pp.35, 36).
+# Level 1: the inner ring (circle path, p.35, c 349.2/239.8, r 38.1 pt); the floor between it
+# and the drum wall is Level 1 (+5.62).  Level 2: open to the drum wall (heavy arc, pp.35-36,
+# c 346.0/248.5, r 48.0 pt), with the Level 1 ring seen below ('+5.62' inside it on p.36).
+DRUM = {'L1': dict(c=(349.2, 239.8), r=38.1), 'L2': dict(c=(346.0, 248.5), r=48.0)}
 
 def contour(mask):
     cs = measure.find_contours(mask.astype(float), 0.5)
@@ -66,7 +86,11 @@ def trace(name, cfg):
     fp = lab == (np.argmax(ndimage.sum(fp, lab, range(1, n + 1))) + 1)
     masks = {'footprint': fp}
     for k, seed in {**cfg['holes'], **cfg.get('extra', {})}.items():
-        masks[k] = ndimage.binary_fill_holes(region(bar, seed, 3))
+        if k in cfg.get('heavy', {}):
+            w, close = cfg['heavy'][k]
+            masks[k] = ndimage.binary_fill_holes(region(barrier(cfg['page'], minw=w), seed, close))
+        else:
+            masks[k] = ndimage.binary_fill_holes(region(bar, seed, 3))
     polys = {k: contour(m) for k, m in masks.items()}
     # check image
     rgb = np.stack([(~bar) * 255] * 3, -1).astype(np.uint8)
@@ -104,7 +128,7 @@ def contact_span(env, poly, tol_m=2.5):
         iv[0][0] = iv[-1][0] - 360; iv.pop()
     return [[a, b + 1] for a, b in iv]
 
-BEND_IN = 6.0   # m: p.56 top strip, the sloped edge meets the E7 floor 5.9-6.7 m in
+BEND_IN = 6.2   # m: p.56 top strip, Legend 2: the sloped edge leaves the +37.08 floor 6.2 m in
 
 def wedge(a, b):
     pts = [(CX, CY)] + [(CX + 400 * math.cos(math.radians(t)), CY - 400 * math.sin(math.radians(t)))
@@ -139,16 +163,15 @@ def cores():
 def main():
     traced = {k: trace(k, c) for k, c in PLANS.items()}
     env = traced['L5']['footprint']          # the outline is the same on every plan
-    drum = Point(*DRUM['c']).buffer(DRUM['r'], 64)
     data = dict(
         source='Buy me a Mercedes-Benz (Desktop PDF pages): plans 34-43, sections 44-49, levels/scale 56-57',
         scale=dict(pt_per_m=PT_PER_M, centre_pt=[CX, CY], section_pt_per_m=SEC_PT_PER_M),
         levels=LEVELS, roof=dict(top=ROOF_TOP, bottom=ROOF_BOTTOM),
         envelope=to_m(list(env.exterior.coords)),
-        floors={}, spans={}, cores={}, drum=dict(c=to_m([DRUM['c']])[0], r=round(DRUM['r'] / PT_PER_M, 3)))
+        floors={}, spans={}, cores={}, drum={k: dict(c=to_m([v['c']])[0], r=round(v['r'] / PT_PER_M, 3)) for k, v in DRUM.items()})
     for k, polys in traced.items():
         holes = [v for h, v in polys.items() if h in PLANS[k]['holes']]
-        if k in ('L1', 'L2'): holes.append(drum)
+        if k in DRUM: holes.append(Point(*DRUM[k]['c']).buffer(DRUM[k]['r'], 64))
         plate = env.difference(unary_union(holes)) if holes else env
         geoms = list(plate.geoms) if isinstance(plate, MultiPolygon) else [plate]
         data['floors'][k] = dict(z=PLANS[k]['z'], parts=[
@@ -161,30 +184,51 @@ def main():
     # on the next plan) meets the outline; Legend 1 on L8 is its own room.
     legend_floor = {'L2': 'L3', 'L3': 'L4', 'L4': 'L5', 'L5': 'L6', 'L6': 'L7', 'L7': 'L8'}
     for lf, up in legend_floor.items():
-        data['spans'][lf] = contact_span(env, traced[up]['void'])
+        data['spans'][lf] = contact_span(env, traced[up].get('void_outer', traced[up]['void']))
     # Legend 1 is a band from the east lobe round to the west; its own facade is the
     # east lobe (label '1' at 347,318 pt = -7 deg), so keep the span that holds it.
     data['spans']['L8'] = [iv for iv in contact_span(env, traced['L8']['legend1']) if iv[0] <= -7 <= iv[1]]
     data['spans']['terrace'] = contact_span(env, traced['L8']['terrace'])
     data['cores'] = cores()
-    # Legend floors: the flat slab stops BEND_IN m short of the outline, where the
-    # sloped 'bending edge' rises to the closed wall (p.56 top strip, lobe A).
+    # Legend floors: the Legend room on plan k is the 'void above legend' on plan k+1
+    # (its upper half) plus the facade band in front of it, inside its closed-wall span;
+    # it is raised to LEGEND_Z.  Within the span the slab stops BEND_IN m short of the
+    # outline, where the sloped edge rises to the closed wall (p.56 top strip).
     rim = env.difference(env.buffer(-BEND_IN * PT_PER_M))
-    for k, spans in data['spans'].items():
-        if k not in data['floors']: continue
-        cut = unary_union([rim.intersection(wedge(a, b)) for a, b in spans])
-        f = data['floors'][k]
-        plate = unary_union([Polygon(*_pt(p)) for p in f['parts']]).difference(cut)
-        geoms = list(plate.geoms) if isinstance(plate, MultiPolygon) else [plate]
-        f['parts'] = [dict(outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
-                      for g in geoms if g.area > 20]
+    up = {'L2': 'L3', 'L3': 'L4', 'L4': 'L5', 'L5': 'L6', 'L6': 'L7', 'L7': 'L8'}
+    for k, f in data['floors'].items():
+        z0 = LEVELS[PLANS[k]['z']]
+        plate = unary_union([Polygon(*_pt(p)) for p in f['parts']])
+        pieces = []                                   # (polygon, top level)
+        spans = data['spans'].get(k, [])
+        sector = unary_union([wedge(a, b) for a, b in spans]) if spans else None
+        if k in up:
+            void = traced[up[k]]['void']
+            band = env.difference(env.buffer(-(void.distance(env.exterior) + 1.0 * PT_PER_M))).intersection(sector)
+            leg = plate.intersection(unary_union([void, band]))
+        elif k == 'L8':
+            leg = plate.intersection(traced['L8']['legend1'])
+            ter = plate.intersection(traced['L8']['terrace']).difference(leg)
+            pieces.append((ter, TERRACE_Z)); plate = plate.difference(ter)
+        else:
+            leg = None
+        if leg is not None and not leg.is_empty:
+            pieces.append((leg.difference(rim.intersection(sector)), LEGEND_Z[k]))
+            plate = plate.difference(leg)
+        pieces.append((plate, z0))
+        f['parts'] = []
+        for poly, z in pieces:
+            geoms = list(poly.geoms) if hasattr(poly, 'geoms') else [poly]
+            f['parts'] += [dict(z=z, outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
+                           for g in geoms if g.geom_type == 'Polygon' and g.area > 20]
+    data['legend_z'] = LEGEND_Z
     # outline radius every degree (m), for the facade pieces
     data['radius'] = [round(radius_at(env, a) / PT_PER_M, 3) for a in range(360)]
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:
         f.write('// generated by tools/build_data.py from the book; do not edit by hand\n')
         f.write('window.MBM = ' + json.dumps(data, separators=(',', ':')) + ';\n')
     print('spans', json.dumps(data['spans']))
-    print({k: len(v['parts']) for k, v in data['floors'].items()})
+    print({k: sorted({p['z'] for p in v['parts']}) for k, v in data['floors'].items()})
 
 if __name__ == '__main__':
     main()
