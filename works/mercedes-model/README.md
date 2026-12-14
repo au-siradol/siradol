@@ -18,15 +18,14 @@ Page numbers here are pages of the Desktop PDF; the printed page number is 64 hi
 | Legend room outline | the 'void above legend' on the next plan, plus the facade band in front of it | pp. 38–43 |
 | Race hall void | 'Luftraum Rennen & Rekorde +11.34', closed by the hall's heavy curved wall | p. 38 |
 | Fascination of Technology drum | open to ±0.00 through Level 1 (inner ring r 38.1 pt = 8.8 m) and Level 2 (drum wall r 48.0 pt = 11.1 m) | pp. 35–36, marks +0.00 and +5.62 inside |
-| Level 2 race hall band (121–184°), walls | rays from the centre across the grey cut walls: hall wall at 27.9–28.4 m, middle wall at 31.05–31.86 m, outer wall, facade | p. 36 |
-| Level 2 race hall band, levels | the bank runs up from the hall floor +11.34 to about +12.6 at the middle wall and about +14.0 at the outer wall | p. 56 bottom strip, cut at 140°, read off its own E1/E2/Z2 level lines (±0.3 m) |
-| Level 2 control gallery | 'Regiegang', floor +13.50, from the outer wall to the facade; under it a sloped soffit and a space open to Level 1 | p. 56 bottom strip; p. 37 (mezzanine) |
+| Level 2 race hall band (121–184°) | rays from the centre across the grey cut walls: hall wall at 27.9–28.4 m, a trough at +10.24 out to a middle wall at 31.05–31.86 m, an outer wall, then a slot open to Level 1 | p. 36; marks +10.24 and +5.62 |
+| Level 2 control gallery | 'Regiegang +13.50' at the outer wall of the band | p. 37 (mezzanine) |
 | Level 2 offices, stair landing | +10.62 (the 'Offices' crescent round the drum) and +11.52 | p. 36 |
 | Level 3 racing tribune | from +17.64 by the core to +16.20 at the stair down | p. 38 |
 | Facade profile | closed wall 0.5 m. Legend floor edge (Legend 2, floor +37.08): top flat at +38.66 to 3.5 m in, then down to the floor 6.2 m in; underside +37.78 at the facade | p. 56 top strip, lobe A |
 | Section views | a 120° wedge between lines A (150°), B (30°) and C (270°) is taken away | key plans on pp. 45, 47, 49 |
 
-Page 56 is a collage of three strips at two scales. The top strip, which carries both the axes and the zero point, was measured for the plan scale. The bottom strip was read for Level 2 only, by its own level lines.
+Page 56 is a collage of three strips at two scales. Only the top strip, which carries both the axes and the zero point, was measured.
 
 ## Readings (not stated in the book)
 
@@ -34,7 +33,7 @@ Page 56 is a collage of three strips at two scales. The top strip, which carries
 - The outline is the outermost line of the plans. It is the same on every plan, so every floor uses it.
 - Floor slabs are 0.7 m thick.
 - There is no glass, as in the study model on p. 2.
-- The Level 2 bank is straight between the three levels read on p. 56, and the 140° cut is taken to hold over the whole band 121–184°. The hollow under the bank and the soffit under the control gallery are not modelled: the model shows top surfaces only.
+- The Level 2 bank rises outward in a straight slope from +10.24 at the middle wall to +13.50 at the outer wall. Over the mezzanine plan (p. 37) the bank is still floor and the trough is seen below it; the render on p. 44 shows the curve rising toward the facade. The two levels are marks; the straight slope between them is a reading.
 - The Level 3 tribune is a smooth slope (not steps) by angle round the race hall void, from the +17.64 mark to the +16.20 mark. Past the +16.20 mark the strip along the facade stays at +16.20.
 
 ## Not in the model
@@ -43,11 +42,10 @@ The facade columns, connecting ramps, twist girders and curved Legend soffits re
 
 ## Plan levels not followed
 
-Of 49 level marks on the plans (Levels 1–8), 37 match the model (sloped parts within 3 cm). The rest:
+Of 49 level marks on the plans (Levels 1–8), 39 match the model (sloped parts within 3 cm). The rest:
 
 - Level 1: the stair down to Level 0 (±0.00), the stepped hall at +2.72 / ±0.00 and a WC at +5.48 remain unmodelled; the fictitious solid plinth has been removed.
 - Level 1: the ground outside is at +5.62 on three sides and ±0.00 on the east. The model has no ground.
-- Level 2: +10.24 at 126° and +5.62 at 140° lie under the bank and under the control gallery. The plan is cut below the bank, so it shows the levels underneath; the model shows the surface (p. 56).
 - Level 2: a second +10.24 at 202°, where the walls round the race hall differ from the band at 121–184°; it is not modelled.
 - Level 3: the +17.64 mark sits at the core, 1.9 m past the traced edge of the tribune; the tribune's top edge is at +17.64.
 
