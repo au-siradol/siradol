@@ -3,13 +3,15 @@
 Reads the vector strokes of a floor plan from the book's PDF (text, drawn as filled
 glyphs, is left out), registers them with the plan scale used for the model, and drapes
 them on the top of that level's floor pieces (flat or sloped) in mbm-data.js, 2 cm up
-(on Level 1 also on the seating rows and escalator steps in its voids).
+(on Level 1 also on the seating rows and escalator steps in its voids, and on the round
+void's stair each plan draws whole).  Level 2L: p.36 on Level 2's own levels, p.37 on the
++14.22 mezzanine.
 Lines over no floor (voids, outside) are dropped.
 
 Writes outputs/mbm-ref/plans/plan-<level>.js.  These are the book's drawings: they stay
 out of git, and works/mercedes-plans.html shows them only where the files exist.
 
-    python tools/plan_lines.py L1 L2 L3
+    python tools/plan_lines.py L1 L2 2L L3
 """
 import json, math, os, sys
 import numpy as np
@@ -23,7 +25,7 @@ from plan_fill import doc, flat
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', '..', '..', 'outputs', 'mbm-ref', 'plans')
 PT_PER_M, CX, CY = 4.316, 240.8, 304.3            # as build_data.py
-PAGES = {'L1': 35, 'L2': 36, 'L3': 38, 'L4': 39, 'L5': 40, 'L6': 41, 'L7': 42, 'L8': 43}
+PAGES = {'L1': 35, 'L2': 36, '2L': 36, 'L3': 38, 'L4': 39, 'L5': 40, 'L6': 41, 'L7': 42, 'L8': 43}
 LIFT = 0.02          # m above the floor top
 STEP = 0.5           # m: longest piece of a draped line
 JUMP = 0.3           # m: a level change larger than this between two points breaks the line
@@ -33,10 +35,15 @@ def load_data():
     s = open(os.path.join(HERE, '..', 'mbm-data.js')).read()
     return json.loads(s[s.index('{'):s.rindex('}') + 1])
 
+def flat_tops(parts):
+    return [(Polygon(p['outer'], p.get('holes', [])).buffer(0), lambda x, y, z=p['z']: np.full(len(x), z)) for p in parts]
+
 def surfaces(data, k):
-    """[(polygon (m), z function of x, y arrays)] for the floor tops of level k"""
+    """[(polygon (m), z function of x, y arrays)] for the floor tops of level k (2L: Level 2's
+    own levels, data l2l; Level 2 itself is flat)"""
     out = []
-    for p in data['floors'][k]['parts']:
+    parts = data['l2l']['parts'] if k == '2L' else data['floors'][k]['parts']
+    for p in parts:
         g = Polygon(p['outer'], p.get('holes', [])).buffer(0)
         if 'zs' in p:
             f = LinearNDInterpolator(np.array(p['outer']), np.array(p['zs']))
@@ -52,8 +59,10 @@ def surfaces(data, k):
             zf = lambda x, y, z=p['z']: np.full(len(x), z)
         out.append((g, zf))
     if k == 'L1' and 'l1' in data:                    # the seating rows and escalator steps in Level 1's voids
-        for p in data['l1']['seats'] + data['l1']['escalator']:
-            out.append((Polygon(p['outer']).buffer(0), lambda x, y, z=p['z']: np.full(len(x), z)))
+        out += flat_tops(data['l1']['seats'] + data['l1']['escalator'])
+    stair = {'L1': 'A', 'L2': 'B', '2L': 'B'}.get(k)  # the round void's stair that this plan draws whole
+    if stair and 'drum_stairs' in data:
+        out += flat_tops(data['drum_stairs'][stair]['blocks'])
     return out
 
 def strokes(page):
@@ -92,14 +101,17 @@ def drape(polyline, surf):
     return pieces
 
 def build(k, data):
-    surf = surfaces(data, k)
+    jobs = [(PAGES[k], surfaces(data, k))]
+    if k == '2L':                                     # the +14.22 mezzanine with its own plan, p.37
+        jobs.append((37, flat_tops([dict(p, z=data['mezzanine']['z']) for p in data['mezzanine']['parts']])))
     segs = {'heavy': [], 'light': []}
-    for line, w in strokes(PAGES[k]):
-        for piece in drape(line, surf):
-            arr = segs['heavy' if w >= HEAVY else 'light']
-            for a, b in zip(piece, piece[1:]):
-                arr += [round(a[0], 2), round(a[1], 2), round(a[2] + LIFT, 3),
-                        round(b[0], 2), round(b[1], 2), round(b[2] + LIFT, 3)]
+    for page, surf in jobs:
+        for line, w in strokes(page):
+            for piece in drape(line, surf):
+                arr = segs['heavy' if w >= HEAVY else 'light']
+                for a, b in zip(piece, piece[1:]):
+                    arr += [round(a[0], 2), round(a[1], 2), round(a[2] + LIFT, 3),
+                            round(b[0], 2), round(b[1], 2), round(b[2] + LIFT, 3)]
     return dict(page=PAGES[k], lift=LIFT, **segs)
 
 def main(levels):
@@ -113,4 +125,4 @@ def main(levels):
         print(k, 'p.%d' % d['page'], 'heavy', len(d['heavy']) // 6, 'light', len(d['light']) // 6, 'segments')
 
 if __name__ == '__main__':
-    main(sys.argv[1:] or ['L1', 'L2', 'L3'])
+    main(sys.argv[1:] or ['L1', 'L2', '2L', 'L3'])

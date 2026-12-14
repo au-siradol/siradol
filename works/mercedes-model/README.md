@@ -104,12 +104,44 @@ Facts read on p. 35 (and p. 34 for the escalator's foot):
 Readings:
 
 - The rows' rise is the same for every row (only two marks are given: ±0.00 and +2.72).
-- The cores: on every plan (pp. 34–43, not the mezzanine p. 37), each core is the convex hull of its
-  cut walls (grey fills) inside its rectangle, from that plan's level to the next. A wall from
-  outside that only pokes into the rectangle is left out; a few corners still take in a piece of
-  a neighbouring wall.
+- The cores: replaced in the next section (they now follow their walls).
 - Floor edges traced from the plans' fills are blurred a little (2 px at 4 px/pt) before the edge is
   taken, so they are smooth lines and not pixel steps.
 
 Level marks after this change: 41 of 49 match. The +16.20 mark at the foot of the Level 3 tribune
 is now 4 cm off (16.24) because its outline moved with the smoothing.
+
+## Cores, Level 2 / 2L, the round void's stairs (plans page)
+
+Facts read from the plans:
+
+- **Lift pulpits** ('Preshow Aufzugskanzel', glass front 1.50 m high): one U on each core's atrium
+  side, drawn as the same curve on pp. 35–43 (not on p. 34). Each is joined to its core.
+- **Stair A** in the round void: from ±0.00 in the void (its north-west end) to Level 1 (+5.62, its
+  south-east end, where p. 35 marks +5.62). Three flights of 11 nosings 0.30 m apart, landings at
+  +1.80 and +3.60 (marks p. 34); 2.45 m over the strings.
+- **Stair B**: from Level 1 (+5.62, its east end, outside the Level 1 opening) up to Level 2
+  (+11.34, its west end). Five flights; landings at +6.86, +7.94, +9.02 and +10.10 (marks p. 36);
+  2.36 m over the strings.
+- The strip along the facade inside each Legend room's closed span stays open to the floor below:
+  p. 36 shows +5.62 through it at 270°.
+
+Readings:
+
+- **Cores**: on every plan, solid. The edge follows the core's cut walls (grey fills inside its
+  rectangle, joined to the largest wall within 1 m). Door gaps are bridged straight, and gaps and
+  channels under about 3–4 m are filled. The lift pulpit's U runs from its round end straight back
+  to the core's face, out to the glass line. Errors left: on p. 34 and p. 40 the north-west core
+  takes in a little of a neighbouring wall, and on p. 39 and p. 41 the south core does the same.
+- **Level 2** is flat at +11.34 (the user's choice). Its own levels (trough +10.24, bank to +13.50,
+  offices +10.62, landing +11.52, the slot to Level 1) are kept as **Level 2L** (`l2l` in the data),
+  shown with the +14.22 mezzanine (its lines from p. 37). They are kept apart so each floor joining
+  Level 2 to Level 3 can be made in turn. The main model page also gets the flat Level 2.
+- The stairs: every flight rises evenly between its two marks. Treads have a 0.25 m waist and
+  landings are 0.30 m thick.
+- The plans page no longer draws the Legend rooms' sloped edge or closed wall read from p. 56
+  (the user: wrong).
+
+Level marks: 41 of 49 with Level 2L, as before. With Level 2 flat it is 36: the five Level 2 marks
+at other heights (+10.24, +10.62 twice, +11.52, and +5.62 seen through the slot) belong to 2L.
+

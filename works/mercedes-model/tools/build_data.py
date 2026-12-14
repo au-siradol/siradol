@@ -459,26 +459,108 @@ def l1_walls(data, edge):
         out.append(dict(name=name, pts=m, top=[top(x, n) for x, n in m]))
     return out
 
+def pulpit_arcs(page):
+    """the round end of the 'Preshow Aufzugskanzel' (the glass lift pulpit, a U on the
+    core's atrium side): one drawn block, the same 143-point curve on pp.35-43"""
+    out = []
+    for d in doc[page - 1].get_drawings():
+        w = d.get('width') or 0
+        if d['type'] == 'f' or not (140 <= len(d['items']) <= 146) or not (0.35 < w < 0.41): continue
+        if 4 < max(d['rect'].width, d['rect'].height) < 10:
+            out.append(np.array([p for poly in flat(d) for p in poly]))
+    return out
+
+def core_outline(G, rect, arcs, ratio=0.15, close=2.0, fill=1.5):
+    """one core on one plan (pt): its cut walls (grey fills) inside the core's rectangle, a
+    wall from outside that only pokes in left out; the walls joined to the largest one
+    (gaps under 1 m); outlined by a concave hull (straight across the doors) joined with a
+    2 m closing, channels under 3 m filled; the lift pulpit's U added where it is drawn"""
+    import shapely
+    from shapely.geometry import MultiPoint
+    from shapely.ops import nearest_points
+    keep = []
+    for g in G:
+        if not g.intersects(rect): continue
+        q = g.intersection(rect)
+        if q.area < 0.02 * PT_PER_M ** 2 or q.area < 0.4 * g.area: continue
+        keep.append(g.intersection(rect.buffer(0.3 * PT_PER_M)))
+    if not keep: return None
+    parts = sorted(getattr(unary_union(keep), 'geoms', [unary_union(keep)]), key=lambda g: -g.area)
+    body, rest = parts[0], parts[1:]
+    while True:
+        near = [g for g in rest if g.distance(body) < 1.0 * PT_PER_M]
+        if not near: break
+        body = unary_union([body] + near); rest = [g for g in rest if g not in near]
+    pts = shapely.MultiPoint([q for g in getattr(body, 'geoms', [body]) for q in g.segmentize(0.5 * PT_PER_M).exterior.coords])
+    hull = shapely.concave_hull(pts, ratio=ratio)
+    clo = body.buffer(close * PT_PER_M, 16).buffer(-close * PT_PER_M, 16)
+    clo = unary_union([Polygon(g.exterior) for g in getattr(clo, 'geoms', [clo])])
+    sh = unary_union([hull, body, clo]).buffer(0.01)
+    sh = Polygon(max(getattr(sh, 'geoms', [sh]), key=lambda g: g.area).exterior)
+    sh = sh.buffer(fill * PT_PER_M, 16).buffer(-fill * PT_PER_M, 16)
+    sh = Polygon(max(getattr(sh, 'geoms', [sh]), key=lambda g: g.area).exterior)
+    for P in arcs:
+        e0, e1 = P[0], P[-1]; mid = (e0 + e1) / 2
+        if sh.distance(Point(*mid)) > 4 * PT_PER_M: continue
+        apex = P[np.argmax(np.linalg.norm(P - mid, axis=1))]
+        u = (mid - apex) / np.linalg.norm(mid - apex)          # from the round end back to the core
+        ends = []
+        for e in (e0, e1):                                     # the U's straight legs, to the core's face
+            x = LineString([tuple(e), tuple(e + u * 6 * PT_PER_M)]).intersection(sh)
+            ends.append(nearest_points(sh, Point(*e))[0].coords[0] if x.is_empty else
+                        min((q for g in getattr(x, 'geoms', [x]) for q in g.coords), key=lambda q: math.dist(q, e)))
+        pul = MultiPoint([tuple(p) for p in P] + ends).convex_hull.buffer(0.12 * PT_PER_M)   # out to the glass line
+        sh = unary_union([sh, pul.buffer(0.05)]).buffer(-0.05)
+        if sh.geom_type != 'Polygon': sh = max(sh.geoms, key=lambda g: g.area)
+    return sh.simplify(0.04 * PT_PER_M)
+
 def core_levels(rects):
-    """each core on each plan: the convex hull of its cut walls (grey fills) inside the core's
-    rectangle; a wall from outside that only pokes into the rectangle is left out"""
+    """each core on each plan, solid, its edge along its walls (core_outline), floor to floor"""
     pages = [(34, 'E0', 'E1'), (35, 'E1', 'E2'), (36, 'E2', 'E3'), (38, 'E3', 'E4'), (39, 'E4', 'E5'),
              (40, 'E5', 'E6'), (41, 'E6', 'E7'), (42, 'E7', 'E8'), (43, 'E8', None)]
     out = []
     for page, z0, z1 in pages:
-        G = grey_walls(page)
+        G = grey_walls(page); arcs = pulpit_arcs(page)
         for k, c in rects.items():
             rect = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in c])
-            keep = []
-            for g in G:
-                if not g.intersects(rect): continue
-                q = g.intersection(rect)
-                if q.area < 0.02 * PT_PER_M ** 2 or q.area < 0.4 * g.area: continue
-                keep.append(q)
-            if not keep: continue
-            hull = unary_union(keep).convex_hull
+            sh = core_outline(G, rect, arcs)
+            if sh is None: continue
             out.append(dict(core=k, page=page, z0=LEVELS[z0], z1=LEVELS[z1] if z1 else ROOF_TOP,
-                            outer=to_m(list(hull.exterior.coords))))
+                            outer=to_m(list(sh.exterior.coords))))
+    return out
+
+# ---- the two stairs in the round void (hall 4 on p.35, 'Luftraum Faszination Technik') ----
+# A: ±0.00 to Level 1 +5.62, landings +1.80 and +3.60 (marks p.34); flights read on p.35
+# B: Level 1 +5.62 to Level 2 +11.34, landings +6.86, +7.94, +9.02, +10.10 (marks p.36)
+# each: axis start/end (pt), width over the strings (m), flights (from, to along the axis in
+# pt, level at 'from', level at 'to', nosing lines), landings (from, to, level)
+DRUM_STAIRS = {
+    'A': dict(a=(339.15, 214.75), b=(354.5, 276.25), w=2.45, pages=(34, 35),
+              flights=[(10.21, 23.21, 0.00, 1.80, 11), (30.65, 43.65, 1.80, 3.60, 11), (51.08, 64.08, 3.60, 5.62, 11)],
+              landings=[(23.21, 30.65, 1.80), (43.65, 51.08, 3.60), (64.08, 67.5, 5.62)]),
+    'B': dict(a=(304.6, 219.4), b=(395.0, 251.5), w=2.36, pages=(35, 36),
+              flights=[(87.81, 77.13, 5.62, 6.86, 8), (67.44, 58.28, 6.86, 7.94, 7), (48.59, 39.43, 7.94, 9.02, 7),
+                       (29.75, 20.59, 9.02, 10.10, 7), (12.52, 3.36, 10.10, 11.34, 7)],
+              landings=[(-0.5, 3.36, 11.34), (12.52, 20.59, 10.10), (29.75, 39.43, 9.02), (48.59, 58.28, 7.94),
+                        (67.44, 77.13, 6.86), (87.81, 95.9, 5.62)]),
+}
+TREAD_WAIST = 0.25     # m under each tread
+LANDING_T = 0.3        # m
+
+def drum_stairs():
+    out = {}
+    for k, st in DRUM_STAIRS.items():
+        a, b = np.array(st['a']), np.array(st['b'])
+        u = (b - a) / np.linalg.norm(b - a); n = np.array([-u[1], u[0]]); hw = st['w'] / 2 * PT_PER_M
+        quad = lambda s0, s1: to_m([tuple(a + u * s0 + n * hw), tuple(a + u * s1 + n * hw), tuple(a + u * s1 - n * hw), tuple(a + u * s0 - n * hw)])
+        blocks = []
+        for s0, s1, z0, z1, m in st['flights']:
+            ds, dz = (s1 - s0) / m, (z1 - z0) / m
+            for i in range(m):
+                blocks.append(dict(outer=quad(s0 + i * ds, s0 + (i + 1) * ds), z=round(z0 + (i + 1) * dz, 3), t=round(abs(dz) + TREAD_WAIST, 3)))
+        for s0, s1, z in st['landings']:
+            blocks.append(dict(outer=quad(s0, s1), z=z, t=LANDING_T))
+        out[k] = dict(pages=st['pages'], blocks=blocks)
     return out
 
 def level1(data, env):
@@ -538,7 +620,8 @@ def main():
     # Legend floors: the Legend room on plan k is the 'void above legend' on plan k+1
     # (its upper half) plus the facade band in front of it, inside its closed-wall span;
     # it is raised to LEGEND_Z.  Within the span the slab stops BEND_IN m short of the
-    # outline, where the sloped edge rises to the closed wall (p.56 top strip).
+    # outline: the strip is open to the floor below (p.36 shows +5.62 through it at 270 deg).
+    # The sloped edge and closed wall read there from p.56 are not drawn on the plans page.
     rim = env.difference(env.buffer(-BEND_IN * PT_PER_M))
     up = {'L2': 'L3', 'L3': 'L4', 'L4': 'L5', 'L5': 'L6', 'L6': 'L7', 'L7': 'L8'}
     for k, f in data['floors'].items():
@@ -567,6 +650,9 @@ def main():
             f['parts'] += [dict(z=z, outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
                            for g in geoms if g.geom_type == 'Polygon' and g.area > 20]
     data['legend_z'] = LEGEND_Z
+    # Level 2 is shown flat at +11.34 (the user, 2026-12-14); the levels inside it (trough,
+    # bank, offices, landing, the slot to Level 1) are kept apart as Level 2L
+    l2_flat = unary_union([Polygon(*_pt(p)) for p in data['floors']['L2']['parts']])
     details(data, env, traced)
     # Office mezzanine traced independently from its own plan, PDF p.37.
     # Level +14.22: p.37 level mark and p.56 Z2 datum.
@@ -579,6 +665,10 @@ def main():
     # the Level 2 floors, which give the walls' tops); every core on every plan
     level1(data, env)
     data['core_levels'] = core_levels(data['cores'])
+    data['drum_stairs'] = drum_stairs()
+    data['l2l'] = dict(source_page=36, parts=data['floors']['L2']['parts'])
+    data['floors']['L2']['parts'] = [dict(z=LEVELS['E2'], outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
+                                     for g in getattr(l2_flat, 'geoms', [l2_flat]) if g.geom_type == 'Polygon' and g.area > 20]
     # outline radius every degree (m), for the facade pieces
     data['radius'] = [round(radius_at(env, a) / PT_PER_M, 3) for a in range(360)]
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:

@@ -45,7 +45,8 @@ canvas#view:focus { outline: none; }
   <div class="bar">
     <div class="seg" id="levels">
       <button type="button" data-k="L1" title="Level 1, plan PDF p. 35">Level 1</button>
-      <button type="button" data-k="L2" title="Level 2, plan PDF p. 36">Level 2</button>
+      <button type="button" data-k="L2" title="Level 2, plan PDF p. 36, flat at +11.34">Level 2</button>
+      <button type="button" data-k="2L" title="Level 2 with its own levels (+10.24 to +13.50) and the +14.22 mezzanine, plans PDF pp. 36-37">Level 2L</button>
       <button type="button" data-k="L3" title="Level 3, plan PDF p. 38">Level 3</button>
     </div>
     <div class="seg" id="views">
@@ -63,6 +64,7 @@ canvas#view:focus { outline: none; }
 <!-- the plans' lines come from the book: generated locally by tools/plan_lines.py, not in git -->
 <script src="../outputs/mbm-ref/plans/plan-L1.js" onerror="void 0"></script>
 <script src="../outputs/mbm-ref/plans/plan-L2.js" onerror="void 0"></script>
+<script src="../outputs/mbm-ref/plans/plan-2L.js" onerror="void 0"></script>
 <script src="../outputs/mbm-ref/plans/plan-L3.js" onerror="void 0"></script>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -76,51 +78,7 @@ const D = window.MBM;
 const L = D.levels;
 const ROOF_TOP = D.roof.top, ROOF_BOT = D.roof.bottom;
 
-/* ---------- readings from the p.56 top strip (lobe A profile), in metres ----------
-   u = distance in from the outline, z = height                                      */
-const SLAB = 0.7;            // floor slab, E6 edge on p.56
-const WALL = 0.5;            // closed Legend wall: 123.3 -> 126.7 pt
-// the Legend floor's edge at the closed wall, Legend 2 at lobe A (floor +37.08):
-// top: flat ledge at +38.66 from the wall to 3.5 m in, then down to the floor 6.2 m in;
-// underside: +37.78 at the facade, +36.95 1.65 m in, the slab underside 6.2 m in
-const EDGE = [[0, 1.58], [3.5, 1.58], [6.2, 0], [6.2, -SLAB], [1.65, -0.13], [0, 0.70]];
-
-const legendTop = { L2: L.E4, L3: L.E5, L4: L.E6, L5: L.E7, L6: L.E8, L7: ROOF_TOP, L8: ROOF_TOP };
-const levelZ = k => D.legend_z[k];          // Legend floor levels read on the plans
-
-/* ---------- outline as a function of angle ---------- */
-const R = D.radius;
-function rAt(a) { a = ((a % 360) + 360) % 360; const i = Math.floor(a), f = a - i; return R[i] * (1 - f) + R[(i + 1) % 360] * f; }
-function P(a) { const t = a * Math.PI / 180, r = rAt(a); return new THREE.Vector2(r * Math.cos(t), r * Math.sin(t)); }
-function inward(a) { const t = P(a + 0.25).sub(P(a - 0.25)).normalize(); return new THREE.Vector2(-t.y, t.x); }
-const W3 = (v2, z) => new THREE.Vector3(v2.x, z, -v2.y);      // plan (x, north) + height -> three.js
-
-/* a closed profile [(u, z) ...] swept along the outline from angle a0 to a1 */
-function sweep(profile, a0, a1, step = 0.5) {
-  // every profile edge gets its own row of vertices: smooth along the outline, sharp at the profile corners
-  const n = Math.max(2, Math.ceil((a1 - a0) / step) + 1), m = profile.length;
-  const rings = [];
-  for (let i = 0; i < n; i++) {
-    const a = a0 + (a1 - a0) * i / (n - 1), p = P(a), q = inward(a);
-    rings.push(profile.map(([u, z]) => W3(p.clone().addScaledVector(q, u), z)));
-  }
-  const pos = [], idx = [];
-  for (let j = 0; j < m; j++) {
-    const base = pos.length / 3;
-    for (let i = 0; i < n; i++) { const A = rings[i][j], B = rings[i][(j + 1) % m]; pos.push(A.x, A.y, A.z, B.x, B.y, B.z); }
-    for (let i = 0; i < n - 1; i++) { const a = base + 2 * i, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
-  }
-  for (const [i, flip] of [[0, true], [n - 1, false]]) {           // end caps, flat (faces point out of the solid)
-    const base = pos.length / 3;
-    for (const v of rings[i]) pos.push(v.x, v.y, v.z);
-    for (let j = 1; j < m - 1; j++) flip ? idx.push(base, base + j + 1, base + j) : idx.push(base, base + j, base + j + 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g.toNonIndexed();
-}
+const SLAB = 0.7;            // floor slab, as the model
 
 /* a plan polygon (with holes) extruded between two heights */
 function slab(part, z0, z1) {
@@ -196,11 +154,16 @@ if (D.l1) {
   for (const w of D.l1.walls) solid.push(wall(w.pts, D.l1.wall_t, L.E1, w.top));
 }
 const mezzSolid = D.mezzanine.parts.map(part => slab(part, D.mezzanine.z - SLAB, D.mezzanine.z));   // shown from Level 3 up
+const floorGeo = part => part.zs ? slopedSlab(part) : slab(part, part.z - SLAB, part.z);   // sloped parts follow their marks
 for (const [k, f] of Object.entries(D.floors)) {
-  if (k === 'L1') continue;                                          // the plinth top is the Level 1 floor
-  for (const part of f.parts)                                       // each part at its plan level; sloped parts follow their marks
-    solid.push(part.zs ? slopedSlab(part) : slab(part, part.z - SLAB, part.z));
+  if (k === 'L1' || k === 'L2') continue;                            // Level 1 above; Level 2 flat or as 2L, below
+  for (const part of f.parts) solid.push(floorGeo(part));
 }
+// Level 2: flat at +11.34 (Level 2 and up), or with its own levels (Level 2L: trough, bank, offices, landing, slot)
+const l2Flat = D.floors.L2.parts.map(floorGeo), l2Levels = (D.l2l ? D.l2l.parts : D.floors.L2.parts).map(floorGeo);
+// the two stairs in the round void (p.34-36): treads and landings
+if (D.drum_stairs) for (const st of Object.values(D.drum_stairs))
+  for (const b of st.blocks) solid.push(slab({ outer: b.outer, holes: [] }, b.z - b.t, b.z));
 // roof: the outline less the atrium (glass roof left open, as the model) and the L8 terrace
 const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
 const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
@@ -208,17 +171,10 @@ const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, RO
 // the three rectangles Level 0 to the roof where that is not in the data
 if (D.core_levels) for (const c of D.core_levels) solid.push(slab({ outer: c.outer, holes: [] }, c.z0, c.z1));
 else for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
-// Legend rooms: sloped edge at the Legend floor, closed wall up to the floor two levels higher (or the roof)
-for (const [k, spans] of Object.entries(D.spans)) {
-  if (k === 'terrace') continue;
-  const z0 = levelZ(k), zt = legendTop[k];
-  for (const [a0, a1] of spans) {
-    solid.push(sweep(EDGE.map(([u, z]) => [u, z0 + z]), a0, a1));
-    solid.push(sweep([[0, z0 + EDGE[0][1]], [WALL, z0 + EDGE[0][1]], [WALL, zt], [0, zt]], a0, a1));
-  }
-}
+// (the Legend rooms' sloped edge and closed wall read from p.56 are left out: the floors run to the outline)
 const model = mergeGeometries(solid.map(clean), false);
 const mezzGeo = mergeGeometries(mezzSolid.map(clean), false);
+const l2FlatGeo = mergeGeometries(l2Flat.map(clean), false), l2LevelsGeo = mergeGeometries(l2Levels.map(clean), false);
 
 /* ---------- scene ---------- */
 const canvas = document.getElementById('view');
@@ -255,6 +211,8 @@ scene.add(mesh);
 const mezz = new THREE.Mesh(mezzGeo, white);
 mezz.castShadow = mezz.receiveShadow = true;
 scene.add(mezz);
+const l2 = { flat: new THREE.Mesh(l2FlatGeo, white), levels: new THREE.Mesh(l2LevelsGeo, white) };
+for (const m of Object.values(l2)) { m.castShadow = m.receiveShadow = true; scene.add(m); }
 
 // the roof: off at first, as the study model on p. 2 is shown open
 const roof = new THREE.Mesh(roofGeo, white);
@@ -266,12 +224,13 @@ ground.rotation.x = -Math.PI / 2; ground.position.y = L.E0 - 0.01; ground.receiv
 scene.add(ground);
 
 /* ---------- levels and views ---------- */
-// cut height: just under the lowest underside of the next level up (Level 2 trough slab 9.54,
+// cut height: just under the lowest underside of the next level up (Level 2 trough slab 9.54 in 2L,
 // Level 3 tribune slab 15.50, Level 4 slab 21.26); the Z2 mezzanine (+14.22) shows from Level 3
 const LEVELS = {
-  L1: { z: L.E1, cut: 9.4, mezz: false },
-  L2: { z: L.E2, cut: 15.4, mezz: false },
-  L3: { z: L.E3, cut: 21.2, mezz: true },
+  L1: { z: L.E1, cut: 9.4, mezz: false, l2: 'flat' },
+  L2: { z: L.E2, cut: 15.4, mezz: false, l2: 'flat' },
+  '2L': { z: L.E2, cut: 15.4, mezz: true, l2: 'levels' },     // Level 2's own levels and the +14.22 mezzanine, to join the floors
+  L3: { z: L.E3, cut: 21.2, mezz: true, l2: 'flat' },
 };
 const PLAN = window.MBM_PLAN || {};
 const ink = { heavy: new THREE.LineBasicMaterial({ color: 0x1a1a1a }), light: new THREE.LineBasicMaterial({ color: 0x8a8a86 }) };
@@ -293,6 +252,7 @@ function apply() {
   const Lv = LEVELS[state.level];
   cut.constant = Lv.cut;
   mezz.visible = Lv.mezz;
+  for (const [k, m] of Object.entries(l2)) m.visible = Lv.l2 === k;
   for (const [k, g] of Object.entries(lines)) g.visible = false;
   const g = planLines(state.level);
   if (g) g.visible = state.lines;
