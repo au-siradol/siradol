@@ -90,9 +90,11 @@ TRIBUNE = dict(page=38, seed=(262, 372), minw=0.36, hi=((306.22, 372.18), 17.64)
 DRUM = {'L1': dict(c=(349.2, 239.8), r=38.1), 'L2': dict(c=(346.0, 248.5), r=48.0)}
 
 def contour(mask):
-    cs = measure.find_contours(mask.astype(float), 0.5)
+    # the fill is a raster (4 px/pt): blur it a little before taking the edge, so the
+    # edge is a smooth line through the pixels and not a staircase along them
+    cs = measure.find_contours(ndimage.gaussian_filter(mask.astype(float), 2.0), 0.5)
     c = max(cs, key=len)
-    return Polygon([(x / S, y / S) for y, x in c]).buffer(0).simplify(0.12)
+    return Polygon([(x / S, y / S) for y, x in c]).buffer(0).simplify(0.05)
 
 def trace(name, cfg):
     bar = barrier(cfg['page'], minw=0.2)
@@ -293,6 +295,216 @@ def details(data, env, traced):
         slopes += [sloped(g, trib_z) for g in getattr(t, 'geoms', [t]) if g.geom_type == 'Polygon' and g.area > 20]
     write('L3', parts, slopes)
 
+# ---- Level 1 from its own plan (p.35) -----------------------------------------
+SLAB = 0.7                    # as the pages: floor slab thickness
+L1_PAGE = 35
+SEAT_C = (351.3, 372.5)       # p.35: centre of the seating rows (arcs fitted, 0.01 pt)
+SEAT_ROW0, SEAT_PITCH = 218.90, 2.485   # p.35: first row at r 218.90 pt, rows every 2.485 pt (0.58 m)
+SEAT_MARK = 9                 # p.35: the +2.72 mark (205.1, 181.9 pt; r 240.2) is on the 9th row up; ±0.00 (221.5, 198.9; r 216.8) in front of the first
+ESC_U, ESC_N = (-0.648, 0.762), (0.762, 0.648)   # escalator axis (130.4 deg on the page) and across it
+ESC_S, ESC_T = (148.5, 214.0), (303.5, 317.7)    # its ends (p.35 top, p.34 foot) and sides, pt along / across
+ESC_STEPS = 28                # 5.62 m in steps of 0.20 m
+HALL5 = ((254.0, 432.45), 48.9)   # p.35: round hall 5, centre and mid-radius of its double wall line (48.4 / 49.4 pt)
+def _hall5_arc(p0, p1, n=24):
+    (cx, cy), r = HALL5
+    a0, a1 = (math.atan2(y - cy, x - cx) for x, y in (p0, p1))
+    if a1 - a0 > math.pi: a1 -= 2 * math.pi                 # the short way round
+    elif a1 - a0 < -math.pi: a1 += 2 * math.pi
+    return [(cx + r * math.cos(a0 + (a1 - a0) * i / n), cy + r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+L1_WALLS = {                  # walls marked on the model (Level 1), on p.35's lines (pt)
+    # glass line of the entrance hall round the revolving doors, then out to the facade (snapped)
+    'entrance glass': [(131, 172), (134, 186), (137, 201), (126, 222), (115, 240), (106, 260), (100, 275), (97, 281), (78, 284)],
+    # the wedge of rooms west of hall 5: its outer wall and its end wall (snapped)
+    'wedge west': [(152, 333), (152, 345), (153, 360), (155, 382), (158.6, 405), (166, 425), (180.7, 443.6)],
+    'wedge south': [(180.7, 443.6), (199, 454), (217.9, 464.3)],     # along the middle of its grey wall
+    # hall 5: its round wall (fitted circle), the line of its folding doors (0.26 pt line, as drawn)
+    # and the wall from there to the facade (0.64 pt)
+    'hall 5 west': _hall5_arc((217.9, 464.3), (233.1, 388.8)),
+    'hall 5 north': [(233.1, 388.8), (236.2, 387.7), (244.3, 385.3), (252.7, 384.3), (261.0, 384.8), (269.2, 386.7),
+                     (276.9, 390.1), (284.0, 394.7), (306.6, 413.0)],
+    'hall 5 to facade': [(306.6, 413.0), (325.4, 428.2), (333, 434)],
+    # from the east and south cores down to hall 5 (0.26 / 0.64 pt lines)
+    'east core to hall 5': [(306.0, 348), (306.4, 353.5), (307.4, 362.0), (308.0, 370.6), (308.5, 379.2), (308.6, 389.4),
+                            (308.2, 395.1), (307.6, 403.7), (307.0, 410.1), (306.6, 413.0)],
+    'south core to hall 5': [(232.9, 372.0), (232.9, 386.3), (233.1, 388.8)],
+}
+L1_SNAP = {'wedge west'}      # read by eye: snapped to the nearest line
+L1_ON_EDGE = {'entrance glass'}   # Level 1's edge runs along this glass line: the wall follows the edge
+WALL_T = 0.25                 # m
+
+def l1_outline(env, minw=0.34, step=0.25):
+    """Level 1's floor edge: on every ray from the centre, the outermost line of p.35 at or above
+    minw pt (dashed lines of the floors above are lighter and left out; so are the columns and
+    the room numbers: small closed shapes), no further out than the outline."""
+    from shapely import STRtree
+    segs = []
+    for d in doc[L1_PAGE - 1].get_drawings():
+        if d['type'] == 'f' or round(d.get('width') or 0, 2) < minw: continue
+        for poly in flat(d):
+            if len(poly) < 2: continue
+            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+            if math.dist(poly[0], poly[-1]) < 0.1 and max(max(xs) - min(xs), max(ys) - min(ys)) < 12: continue
+            segs.append(LineString(poly))
+    tree, A, R = STRtree(segs), np.arange(0, 360, step), []
+    for a in A:
+        t = math.radians(a)
+        ray = LineString([(CX, CY), (CX + 300 * math.cos(t), CY - 300 * math.sin(t))])
+        re, best = radius_at(env, a), np.nan
+        for i in tree.query(ray):
+            x = ray.intersection(segs[i])
+            for g in getattr(x, 'geoms', [x]):
+                if g.is_empty: continue
+                for px, py in g.coords:
+                    r = math.hypot(px - CX, py - CY)
+                    if r <= re + 1 and not r <= best: best = r
+        R.append(best)
+    R = np.array(R); bad = np.isnan(R)
+    R[bad] = np.interp(A[bad], A[~bad], R[~bad], period=360)
+    R = ndimage.median_filter(R, size=5, mode='wrap')         # a ray through a door to the line behind
+    return Polygon([(CX + r * math.cos(math.radians(a)), CY - r * math.sin(math.radians(a))) for a, r in zip(A, R)]).buffer(0).simplify(0.05)
+
+def l1_escalator():
+    P = lambda s, t: (s * ESC_U[0] + t * ESC_N[0], s * ESC_U[1] + t * ESC_N[1])
+    s0, s1 = ESC_S; t0, t1 = ESC_T
+    return P, Polygon([P(s0, t0), P(s1, t0), P(s1, t1), P(s0, t1)])
+
+def l1_voids():
+    """the two voids of p.35 the model shows: by the escalator (fills either side of it, with it)
+    and over the seating (fill on lines >= 0.39 pt: the rows are 0.34 pt)"""
+    bar = barrier(L1_PAGE, minw=0.34)
+    side = [contour(ndimage.binary_fill_holes(region(bar, seed, 2))) for seed in ((103, 320), (130, 372))]
+    _, esc = l1_escalator()
+    stair = unary_union(side)
+    stair = unary_union(side + [esc.intersection(stair.convex_hull)]).buffer(1).buffer(-1)
+    seats = contour(ndimage.binary_fill_holes(region(barrier(L1_PAGE, minw=0.39), (215, 205), 3)))
+    seats = seats.buffer(1.5).buffer(-1.5)     # the ±0.00 mark's leader line cuts a notch into the fill
+    for g, lo, hi in ((stair, 100, 170), (seats, 150, 260)):
+        assert lo < g.area / PT_PER_M ** 2 < hi, 'Level 1 void fill leaked'
+    return stair, seats
+
+def l1_seats(seats):
+    """the rows: rings round SEAT_C cut by the void; ±0.00 in front, a riser of 2.72/SEAT_MARK m a row,
+    up to Level 1 (+5.62) and no higher"""
+    rise, out, i = 2.72 / SEAT_MARK, [], 0
+    while True:
+        r0 = SEAT_ROW0 + i * SEAT_PITCH
+        ring_ = Point(SEAT_C).buffer(r0 + SEAT_PITCH, 256).difference(Point(SEAT_C).buffer(r0, 256))
+        if i > 40: break
+        top = Point(SEAT_C).buffer(400, 256).difference(Point(SEAT_C).buffer(r0, 256)) if (i + 1) * rise >= LEVELS['E1'] else ring_
+        g = seats.intersection(top)
+        z = round(min((i + 1) * rise, LEVELS['E1']), 3)
+        for q in getattr(g, 'geoms', [g]):
+            if q.geom_type == 'Polygon' and q.area > 0.05 * PT_PER_M ** 2:
+                out.append(dict(z=z, outer=to_m(list(q.exterior.coords))))
+        if (i + 1) * rise >= LEVELS['E1']: break
+        i += 1
+    return out
+
+def l1_escalator_steps():
+    P, _ = l1_escalator()
+    s0, s1 = ESC_S; t0, t1 = ESC_T; ds = (s1 - s0) / ESC_STEPS
+    out = []
+    for i in range(ESC_STEPS):                 # from the foot (s1, ±0.00) up to the top (s0, +5.62)
+        a, b = s1 - i * ds, s1 - (i + 1) * ds
+        out.append(dict(z=round((i + 1) * LEVELS['E1'] / ESC_STEPS, 3), outer=to_m([P(a, t0), P(b, t0), P(b, t1), P(a, t1)])))
+    return out
+
+def l1_walls(data, edge):
+    """the marked walls, snapped to the nearest line of p.35 (>= 0.34 pt, within 1.5 pt); from the
+    Level 1 floor up to the underside of whatever Level 2 floor is over each point"""
+    from shapely import STRtree
+    from shapely.ops import nearest_points
+    lines = []
+    for d in doc[L1_PAGE - 1].get_drawings():
+        if d['type'] == 'f' or round(d.get('width') or 0, 2) < 0.34: continue
+        for p in flat(d):
+            if len(p) < 2: continue
+            xs, ys = [q[0] for q in p], [q[1] for q in p]
+            if max(max(xs) - min(xs), max(ys) - min(ys)) < 14: continue     # doors, revolving doors, columns
+            lines.append(LineString(p))
+    tree = STRtree(lines)
+    over = []
+    for p in data['floors']['L2']['parts']:
+        g = Polygon(p['outer'], p.get('holes', [])).buffer(0)
+        over.append((g, p))
+    def top(x, n):
+        best = None
+        for g, p in over:
+            if g.contains(Point(x, n)):
+                if 'zs' in p:
+                    i = int(np.argmin([(x - a) ** 2 + (n - b) ** 2 for a, b in p['outer']])); z = p['zs'][i]
+                else: z = p['z']
+                best = z if best is None else min(best, z)
+        return round((best if best is not None else LEVELS['E2']) - SLAB, 3)
+    out = []
+    for name, route in L1_WALLS.items():
+        pts = list(LineString(route).segmentize(0.5).coords)
+        if name in L1_ON_EDGE:                  # the stretch of the edge between the route's ends, the short way
+            from shapely.ops import substring
+            ring = edge.exterior
+            d0, d1 = sorted(ring.project(Point(q)) for q in (route[0], route[-1]))
+            piece = substring(ring, d0, d1)
+            if piece.length > ring.length / 2:
+                piece = LineString(list(substring(ring, d1, ring.length).coords) + list(substring(ring, 0, d0).coords)[1:])
+            pts = list(piece.coords)
+        if name in L1_SNAP:
+            for j, q in enumerate(pts):
+                P = Point(q); near = [lines[i] for i in tree.query(P.buffer(1.5))]
+                if near:
+                    l = min(near, key=P.distance)
+                    if l.distance(P) < 1.5: pts[j] = nearest_points(l, P)[0].coords[0]
+        line = LineString(pts).simplify(0.1).intersection(edge.buffer(0.3))   # no further out than the floor's edge
+        line = max(getattr(line, 'geoms', [line]), key=lambda g: g.length)
+        m = to_m(list(line.coords))
+        out.append(dict(name=name, pts=m, top=[top(x, n) for x, n in m]))
+    return out
+
+def core_levels(rects):
+    """each core on each plan: the convex hull of its cut walls (grey fills) inside the core's
+    rectangle; a wall from outside that only pokes into the rectangle is left out"""
+    pages = [(34, 'E0', 'E1'), (35, 'E1', 'E2'), (36, 'E2', 'E3'), (38, 'E3', 'E4'), (39, 'E4', 'E5'),
+             (40, 'E5', 'E6'), (41, 'E6', 'E7'), (42, 'E7', 'E8'), (43, 'E8', None)]
+    out = []
+    for page, z0, z1 in pages:
+        G = grey_walls(page)
+        for k, c in rects.items():
+            rect = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in c])
+            keep = []
+            for g in G:
+                if not g.intersects(rect): continue
+                q = g.intersection(rect)
+                if q.area < 0.02 * PT_PER_M ** 2 or q.area < 0.4 * g.area: continue
+                keep.append(q)
+            if not keep: continue
+            hull = unary_union(keep).convex_hull
+            out.append(dict(core=k, page=page, z0=LEVELS[z0], z1=LEVELS[z1] if z1 else ROOF_TOP,
+                            outer=to_m(list(hull.exterior.coords))))
+    return out
+
+def level1(data, env):
+    edge = l1_outline(env)
+    # the covered entrance outside the glass line (room 1 on p.35, its floor +5.62 on p.36) is
+    # floor too, out to the outline of the floors above; the thin strip between the two
+    # outlines elsewhere is not (opened away, 2.5 m)
+    porch = env.difference(edge).buffer(-2.5 * PT_PER_M).buffer(2.5 * PT_PER_M).intersection(env)
+    porch = unary_union([g for g in getattr(porch, 'geoms', [porch]) if g.geom_type == 'Polygon' and g.area > 30 * PT_PER_M ** 2])
+    glass = edge
+    edge = unary_union([edge, porch]).buffer(0.2).buffer(-0.2)
+    stair, seats = l1_voids()
+    holes = [stair, seats] + ([Point(*DRUM['L1']['c']).buffer(DRUM['L1']['r'], 64)] if 'L1' in DRUM else [])
+    plate = edge.difference(unary_union(holes))
+    geoms = list(plate.geoms) if hasattr(plate, 'geoms') else [plate]
+    data['floors']['L1']['parts'] = [dict(z=LEVELS['E1'], outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
+                                     for g in geoms if g.geom_type == 'Polygon' and g.area > 20]
+    data['l1'] = dict(source_page=L1_PAGE, edge=to_m(list(edge.exterior.coords)),
+                      voids=dict(stair=to_m(list(stair.exterior.coords)), seats=to_m(list(seats.exterior.coords))),
+                      seats=l1_seats(seats), escalator=l1_escalator_steps(), wall_t=WALL_T)
+    data['l1']['walls'] = l1_walls(data, glass)
+    print('L1 porch %.0f m2,' % (porch.area / PT_PER_M ** 2), 'drum' if 'L1' in DRUM else 'no drum')
+    print('L1 edge %.0f m2, stair void %.0f m2, seat void %.0f m2, %d rows, %d walls' % (
+        edge.area / PT_PER_M ** 2, stair.area / PT_PER_M ** 2, seats.area / PT_PER_M ** 2,
+        len({p['z'] for p in data['l1']['seats']}), len(data['l1']['walls'])))
+
 def main():
     traced = {k: trace(k, c) for k, c in PLANS.items()}
     env = traced['L5']['footprint']          # the outline is the same on every plan
@@ -363,6 +575,10 @@ def main():
     data['mezzanine'] = dict(z=LEVELS['Z2'], source_page=37,
         parts=[dict(outer=to_m(list(mezz.exterior.coords)),
                     holes=[to_m(list(r.coords)) for r in mezz.interiors])])
+    # Level 1 from p.35: its own edge, the voids, seating, escalator and the marked walls (after
+    # the Level 2 floors, which give the walls' tops); every core on every plan
+    level1(data, env)
+    data['core_levels'] = core_levels(data['cores'])
     # outline radius every degree (m), for the facade pieces
     data['radius'] = [round(radius_at(env, a) / PT_PER_M, 3) for a in range(360)]
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:

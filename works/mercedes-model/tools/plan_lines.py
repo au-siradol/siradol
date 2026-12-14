@@ -2,7 +2,8 @@
 
 Reads the vector strokes of a floor plan from the book's PDF (text, drawn as filled
 glyphs, is left out), registers them with the plan scale used for the model, and drapes
-them on the top of that level's floor pieces (flat or sloped) in mbm-data.js, 2 cm up.
+them on the top of that level's floor pieces (flat or sloped) in mbm-data.js, 2 cm up
+(on Level 1 also on the seating rows and escalator steps in its voids).
 Lines over no floor (voids, outside) are dropped.
 
 Writes outputs/mbm-ref/plans/plan-<level>.js.  These are the book's drawings: they stay
@@ -50,6 +51,9 @@ def surfaces(data, k):
         else:
             zf = lambda x, y, z=p['z']: np.full(len(x), z)
         out.append((g, zf))
+    if k == 'L1' and 'l1' in data:                    # the seating rows and escalator steps in Level 1's voids
+        for p in data['l1']['seats'] + data['l1']['escalator']:
+            out.append((Polygon(p['outer']).buffer(0), lambda x, y, z=p['z']: np.full(len(x), z)))
     return out
 
 def strokes(page):

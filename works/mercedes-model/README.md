@@ -78,3 +78,38 @@ python tools/plan_lines.py L1 L2 L3
 ```
 
 This writes `outputs/mbm-ref/plans/plan-L*.js`. Without those files the page shows the model only.
+
+## Level 1 from its own plan (p. 35)
+
+Facts read on p. 35 (and p. 34 for the escalator's foot):
+
+- **Floor edge**: on every ray from the centre, the outermost line of p. 35 at 0.34 pt or heavier
+  (the dashed outlines of the floors above are lighter; columns and room numbers are left out).
+  The covered entrance outside the glass line (room 1; its floor +5.62 on p. 36) is floor too,
+  out to the outline of the floors above. The ground slab follows the same edge.
+- **Voids**: the void by the escalator (fills either side of it, with it) and the void over the
+  seating (fill on lines at 0.39 pt or heavier; the rows are 0.34 pt). Hall 4's round void as before.
+- **Seating**: the rows are arcs round one centre (351.3, 372.5 pt), 2.485 pt (0.58 m) apart from
+  r 218.90 pt. ±0.00 (r 216.8) is in front of the first row; +2.72 (r 240.2) is on the 9th row up,
+  so each row rises 0.302 m; the 18th row is +5.44, and the last strip meets Level 1 at +5.62.
+- **Escalator**: from its foot on p. 34 (±0.00) to its head on p. 35 (+5.62), 15.2 m along its axis,
+  3.3 m wide; drawn as 28 steps of 0.20 m. Its foot lies outside Level 1's edge, as on p. 34.
+- **Walls marked on the model**: the entrance glass line (it is Level 1's edge there), the wedge of
+  rooms west of hall 5, hall 5's round wall (circle fitted to its double line, c 254.0/432.45,
+  r 48.9 pt), the line of hall 5's folding doors, the wall from there to the facade, and the walls
+  from the east and south cores down to hall 5. All stand from +5.62 to the underside of the Level 2
+  floor over them: upright, as the entrance walls are in the sections pp. 44–49 (the leaning
+  pieces there are columns).
+
+Readings:
+
+- The rows' rise is the same for every row (only two marks are given: ±0.00 and +2.72).
+- The cores: on every plan (pp. 34–43, not the mezzanine p. 37), each core is the convex hull of its
+  cut walls (grey fills) inside its rectangle, from that plan's level to the next. A wall from
+  outside that only pokes into the rectangle is left out; a few corners still take in a piece of
+  a neighbouring wall.
+- Floor edges traced from the plans' fills are blurred a little (2 px at 4 px/pt) before the edge is
+  taken, so they are smooth lines and not pixel steps.
+
+Level marks after this change: 41 of 49 match. The +16.20 mark at the foot of the Level 3 tribune
+is now 4 cm off (16.24) because its outline moved with the smoothing.

@@ -159,13 +159,42 @@ function slopedSlab(part) {
   return g;
 }
 
+/* a wall along a plan polyline (m), t thick, from z0 up to a top given at every point */
+function wall(pts, t, z0, tops) {
+  const n = pts.length, V = pts.map(([x, y]) => new THREE.Vector2(x, y)), L = [], R = [];
+  for (let i = 0; i < n; i++) {
+    const a = V[Math.max(0, i - 1)], b = V[Math.min(n - 1, i + 1)];
+    const d = b.clone().sub(a).normalize(), q = new THREE.Vector2(-d.y, d.x);
+    L.push(V[i].clone().addScaledVector(q, t / 2)); R.push(V[i].clone().addScaledVector(q, -t / 2));
+  }
+  const pos = [], quad = (A, B, C, D) => pos.push(...A, ...B, ...C, ...A, ...C, ...D);
+  const at = (v, z) => [v.x, z, -v.y];
+  for (let i = 0; i < n - 1; i++) {
+    quad(at(L[i], z0), at(L[i + 1], z0), at(L[i + 1], tops[i + 1]), at(L[i], tops[i]));
+    quad(at(R[i + 1], z0), at(R[i], z0), at(R[i], tops[i]), at(R[i + 1], tops[i + 1]));
+    quad(at(L[i], tops[i]), at(L[i + 1], tops[i + 1]), at(R[i + 1], tops[i + 1]), at(R[i], tops[i]));
+  }
+  for (const i of [0, n - 1]) quad(at(L[i], z0), at(L[i], tops[i]), at(R[i], tops[i]), at(R[i], z0));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 /* ---------- the parts ---------- */
 const solid = [];
 const env = { outer: D.envelope, holes: [] };
 // The section pp.44–49 shows occupied space below the entrance floor.
 // Remove the previous fictitious solid plinth; retain the Level 1 plate.
-solid.push(slab(env, L.E0 - SLAB, L.E0));
+// the ground slab under Level 1's own edge (p.35), not the outline of the floors above
+solid.push(slab(D.l1 ? { outer: D.l1.edge, holes: [] } : env, L.E0 - SLAB, L.E0));
 for (const part of D.floors.L1.parts) solid.push(slab(part, L.E1 - SLAB, L.E1));
+if (D.l1) {
+  // Level 1 (p.35): seating rows and the escalator in the two voids, solid from the ground;
+  // the walls marked on it, up to the underside of the Level 2 floor over them
+  for (const p of [...D.l1.seats, ...D.l1.escalator]) solid.push(slab({ outer: p.outer, holes: [] }, L.E0, p.z));
+  for (const w of D.l1.walls) solid.push(wall(w.pts, D.l1.wall_t, L.E1, w.top));
+}
 const mezzSolid = D.mezzanine.parts.map(part => slab(part, D.mezzanine.z - SLAB, D.mezzanine.z));   // shown from Level 3 up
 for (const [k, f] of Object.entries(D.floors)) {
   if (k === 'L1') continue;                                          // the plinth top is the Level 1 floor
@@ -175,8 +204,10 @@ for (const [k, f] of Object.entries(D.floors)) {
 // roof: the outline less the atrium (glass roof left open, as the model) and the L8 terrace
 const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
 const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
-// cores: the three, Level 0 to the roof
-for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
+// cores: each core on each plan as its cut walls give it there (D.core_levels), floor to floor;
+// the three rectangles Level 0 to the roof where that is not in the data
+if (D.core_levels) for (const c of D.core_levels) solid.push(slab({ outer: c.outer, holes: [] }, c.z0, c.z1));
+else for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
 // Legend rooms: sloped edge at the Legend floor, closed wall up to the floor two levels higher (or the roof)
 for (const [k, spans] of Object.entries(D.spans)) {
   if (k === 'terrace') continue;
@@ -217,7 +248,7 @@ const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-90, 4
 // everything above the chosen level is cut away; faces pushed back a little so the plan lines stay on top
 const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
 const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ef, roughness: 0.92, metalness: 0, side: THREE.DoubleSide,
-  clippingPlanes: [cut], shadowSide: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  clippingPlanes: [cut], clipShadows: true, shadowSide: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const mesh = new THREE.Mesh(model, white);
 mesh.castShadow = mesh.receiveShadow = true;
 scene.add(mesh);
