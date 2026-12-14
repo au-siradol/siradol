@@ -38,13 +38,13 @@ Page 56 is a collage of three strips at two scales. Only the top strip, which ca
 
 ## Not in the model
 
-The facade columns, the Z2 mezzanine (offices), the ramps, the twist girders and the curved Legend soffits.
+The facade columns, connecting ramps, twist girders and curved Legend soffits remain absent. Z2 office mezzanine is now traced from p.37 at +14.22.
 
 ## Plan levels not followed
 
 Of 49 level marks on the plans (Levels 1–8), 39 match the model (sloped parts within 3 cm). The rest:
 
-- Level 1: the stair down to Level 0 (±0.00), the stepped hall at +2.72 / ±0.00 and a WC at +5.48 lie inside the plinth.
+- Level 1: the stair down to Level 0 (±0.00), the stepped hall at +2.72 / ±0.00 and a WC at +5.48 remain unmodelled; the fictitious solid plinth has been removed.
 - Level 1: the ground outside is at +5.62 on three sides and ±0.00 on the east. The model has no ground.
 - Level 2: a second +10.24 at 202°, where the walls round the race hall differ from the band at 121–184°; it is not modelled.
 - Level 3: the +17.64 mark sits at the core, 1.9 m past the traced edge of the tribune; the tribune's top edge is at +17.64.
@@ -56,3 +56,11 @@ python tools/build_data.py
 ```
 
 This needs pymupdf, numpy, scipy, scikit-image, shapely and pillow. It reads `~/Desktop/Buy_me.pdf`, or the path in `MBM_PDF`. It writes `mbm-data.js`.
+
+## Section correction, in progress
+
+The filled E0–E1 plinth has been replaced with separate ground and entrance plates. This restores the open volume seen in pp.44–49; partition walls and stairs still need reconstruction. Ground extent and slab thickness remain simplified.
+
+Z2 office mezzanine: independently flood-filled from p.37 at seed (334,320), not copied from L2. Its level is +14.22 (pp.37,56).
+
+Twist geometry is not yet corrected. pp.80–81 explicitly show variable-section surfaces. p.85 provides front/back profiles and p.86 formwork sections; these need digitising and registering before replacing the constant-section edge. Do not treat the current model as an exact reconstruction. The previous 39/49 mark result predates this revision and is not a section-accuracy score.

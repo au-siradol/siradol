@@ -156,7 +156,12 @@ function slopedSlab(part) {
 /* ---------- the parts ---------- */
 const solid = [];
 const env = { outer: D.envelope, holes: [] };
-for (const part of D.floors.L1.parts) solid.push(slab(part, L.E0, L.E1));   // plinth: Level 0 up to the Level 1 floor, drum open to +-0.00
+// The section pp.44–49 shows occupied space below the entrance floor.
+// Remove the previous fictitious solid plinth; retain the Level 1 plate.
+solid.push(slab(env, L.E0 - SLAB, L.E0));
+for (const part of D.floors.L1.parts) solid.push(slab(part, L.E1 - SLAB, L.E1));
+for (const part of D.mezzanine.parts)
+  solid.push(slab(part, D.mezzanine.z - SLAB, D.mezzanine.z));
 for (const [k, f] of Object.entries(D.floors)) {
   if (k === 'L1') continue;                                          // the plinth top is the Level 1 floor
   for (const part of f.parts)                                       // each part at its plan level; sloped parts follow their marks

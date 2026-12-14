@@ -356,6 +356,13 @@ def main():
                            for g in geoms if g.geom_type == 'Polygon' and g.area > 20]
     data['legend_z'] = LEGEND_Z
     details(data, env, traced)
+    # Office mezzanine traced independently from its own plan, PDF p.37.
+    # Level +14.22: p.37 level mark and p.56 Z2 datum.
+    mezz = fill_region(dict(page=37, seed=(334, 320), minw=0.3)).intersection(env)
+    assert 250 < mezz.area / PT_PER_M**2 < 450, 'Mezzanine fill leaked'
+    data['mezzanine'] = dict(z=LEVELS['Z2'], source_page=37,
+        parts=[dict(outer=to_m(list(mezz.exterior.coords)),
+                    holes=[to_m(list(r.coords)) for r in mezz.interiors])])
     # outline radius every degree (m), for the facade pieces
     data['radius'] = [round(radius_at(env, a) / PT_PER_M, 3) for a in range(360)]
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:
