@@ -64,3 +64,17 @@ The filled E0–E1 plinth has been replaced with separate ground and entrance pl
 Z2 office mezzanine: independently flood-filled from p.37 at seed (334,320), not copied from L2. Its level is +14.22 (pp.37,56).
 
 Twist geometry is not yet corrected. pp.80–81 explicitly show variable-section surfaces. p.85 provides front/back profiles and p.86 formwork sections; these need digitising and registering before replacing the constant-section edge. Do not treat the current model as an exact reconstruction. The previous 39/49 mark result predates this revision and is not a section-accuracy score.
+
+## Plans on the floors
+
+`works/mercedes-plans.html` is the same model cut away above one level, with that level's plan
+drawn on its floors (Levels 1–3 so far: PDF pp. 35, 36, 38). The lines are the plan's own vector
+strokes, registered with the plan scale above and laid on the floor tops, flat or sloped, 2 cm up;
+lines over voids are left out, and text is left out. They are the book's drawings, so they are
+made on this computer only and kept out of git:
+
+```
+python tools/plan_lines.py L1 L2 L3
+```
+
+This writes `outputs/mbm-ref/plans/plan-L*.js`. Without those files the page shows the model only.
