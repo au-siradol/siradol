@@ -68,15 +68,18 @@ LEGEND_Z = {
 TERRACE_Z = 42.04  # roof terrace: mark p.43
 
 # ---- Level 2 and Level 3 details ------------------------------------------------
-# Level 2, west lobe (121-184 deg): the race hall's banked curve, read off the grey cut walls
-# of p.36 along rays from the centre: hall wall | trough +10.24 (marks p.36) | middle wall |
-# bank | outer wall | slot open to Level 1 ('+5.62' on p.36).  Laid over the mezzanine plan
-# (p.37) the bank is floor there and ends at 'Regiegang +13.50'; the trough is seen below and
-# the slot is open.  So the bank rises outward (as the render p.44 shows) from the trough's
-# +10.24 at the middle wall to +13.50 at the outer wall: a reading between two marks.
+# Level 2, west lobe (121-184 deg): the race hall's banked curve.  Walls read off the grey cut
+# walls of p.36 along rays from the centre: hall wall | middle wall | outer wall | facade.
+# Levels from the main-axis section, p.56 bottom strip (its own scale, read off its E1/E2/Z2
+# level lines, +-0.3 m), cut at 140 deg: the bank surface runs up from the hall floor +11.34 to
+# about +12.6 at the middle wall and about +14.0 at the outer wall; from there to the facade is
+# the control gallery 'Regiegang', floor +13.50 (also marked on the mezzanine plan p.37), with a
+# sloped soffit under it and the space below open to Level 1.  The plan p.36 is cut below the
+# bank, so its marks +10.24 (a hollow under the bank) and +5.62 (Level 1 under the gallery) are
+# levels under the surface, not the surface.
 BAND_A = (121, 184)
 MID_WALL = (31.05, 31.86)      # m from the centre, constant on p.36
-TROUGH_Z, BANK_IN_Z, BANK_OUT_Z = 10.24, 10.24, 13.50
+HALL_Z, BANK_MID_Z, BANK_OUT_Z, GALLERY_Z = 11.34, 12.6, 14.0, 13.50
 OFFICES = dict(page=36, seed=(334, 320), minw=0.3, z=10.62)   # 'Offices' crescent: marks +10.62 (p.36)
 LANDING = dict(page=36, seed=(306, 169), minw=0.2, z=11.52)   # stair landing: mark +11.52 (p.36)
 # Level 3: the racing tribune ('Tribuene Rennen & Rekorde', p.38), the crescent round the race
@@ -250,27 +253,29 @@ def details(data, env, traced):
     # Level 2
     A, T = band_edges(env)
     n = len(A)
-    trough = ring(A, T[:, 0], [MID_WALL[0]] * n)
-    midw = ring(A, [MID_WALL[0]] * n, [MID_WALL[1]] * n)
-    bank = ring(A, [MID_WALL[1]] * n, T[:, 1])
-    outw = ring(A, T[:, 1], T[:, 2])
-    slot = ring(A, T[:, 2], T[:, 3] + 2)
+    mid = sum(MID_WALL) / 2
+    inner = ring(A, T[:, 0], [mid] * n)                  # hall wall to middle wall
+    outer = ring(A, [mid] * n, T[:, 1])                  # middle wall to outer wall
+    gallery = ring(A, T[:, 1], T[:, 3] + 2)              # outer wall to the facade
     # grown by the drawn line (0.3 m): the marks sit on the room edge
     offices = fill_region(OFFICES).buffer(0.3 * PT_PER_M); landing = fill_region(LANDING).buffer(0.3 * PT_PER_M)
-    special = unary_union([trough, midw, bank, outw, slot, offices, landing])
+    special = unary_union([inner, outer, gallery, offices, landing])
     parts = []
     for poly, z in plate_of('L2'):
         parts.append((poly.difference(special), z))
-        parts += [(poly.intersection(trough), TROUGH_Z), (poly.intersection(midw), BANK_IN_Z),
-                  (poly.intersection(outw), BANK_OUT_Z), (poly.intersection(offices).difference(landing), OFFICES['z']),
+        parts += [(poly.intersection(gallery), GALLERY_Z), (poly.intersection(offices).difference(landing), OFFICES['z']),
                   (poly.intersection(landing), LANDING['z'])]
-    out_lo = lambda a: np.interp(a, A, T[:, 1])
-    def bank_z(x, y):
-        r = math.hypot(x - CX, y - CY) / PT_PER_M; a = math.degrees(math.atan2(-(y - CY), x - CX)) % 360
-        f = (r - MID_WALL[1]) / (out_lo(a) - MID_WALL[1])
-        return BANK_IN_Z + (BANK_OUT_Z - BANK_IN_Z) * min(1, max(0, f))
-    bank_in = unary_union([p for p, z in plate_of('L2')]).intersection(bank)
-    slopes = [sloped(g, bank_z) for g in getattr(bank_in, 'geoms', [bank_in]) if g.area > 20]
+    polar = lambda x, y: (math.hypot(x - CX, y - CY) / PT_PER_M, math.degrees(math.atan2(-(y - CY), x - CX)) % 360)
+    lerp = lambda r, r0, r1, z0, z1: z0 + (z1 - z0) * min(1, max(0, (r - r0) / (r1 - r0)))
+    def inner_z(x, y):
+        r, a = polar(x, y); return lerp(r, np.interp(a, A, T[:, 0]), mid, HALL_Z, BANK_MID_Z)
+    def outer_z(x, y):
+        r, a = polar(x, y); return lerp(r, mid, np.interp(a, A, T[:, 1]), BANK_MID_Z, BANK_OUT_Z)
+    plate = unary_union([p for p, z in plate_of('L2')])
+    slopes = []
+    for region, zf in ((inner, inner_z), (outer, outer_z)):
+        g = plate.intersection(region)
+        slopes += [sloped(q, zf) for q in getattr(g, 'geoms', [g]) if q.geom_type == 'Polygon' and q.area > 20]
     write('L2', parts, slopes)
     data['band'] = dict(angles=[int(A[0]), int(A[-1])], hall=T[:, 0].round(2).tolist(), mid_wall=MID_WALL,
                         outer_wall=[T[:, 1].round(2).tolist(), T[:, 2].round(2).tolist()])
