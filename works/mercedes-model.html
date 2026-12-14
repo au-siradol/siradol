@@ -124,7 +124,34 @@ function slab(part, z0, z1) {
   g.rotateX(-Math.PI / 2); g.translate(0, z0, 0);
   return g.index ? g.toNonIndexed() : g;
 }
-const clean = g => { g.deleteAttribute('uv'); return g; };
+const clean = g => { if (g.getAttribute('uv')) g.deleteAttribute('uv'); return g; };
+
+/* a sloped plan polygon: a level at every corner (part.zs), a slab SLAB thick under it */
+function slopedSlab(part) {
+  let ring = part.outer.map(([x, n], i) => [x, n, part.zs[i]]);
+  let area = 0;
+  ring.forEach(([x, n], i) => { const [x2, n2] = ring[(i + 1) % ring.length]; area += x * n2 - x2 * n; });
+  if (area < 0) ring = ring.reverse();                                // counter-clockwise in plan
+  const tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, n]) => new THREE.Vector2(x, n)), []);
+  const pos = [];
+  const v = (i, dz = 0) => { const [x, n, z] = ring[i]; return [x, z + dz, -n]; };
+  const tri = (A, B, C, out) => {                                     // face pointing along `out`
+    const e1 = new THREE.Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]), e2 = new THREE.Vector3(C[0] - A[0], C[1] - A[1], C[2] - A[2]);
+    if (e1.cross(e2).dot(out) < 0) [B, C] = [C, B];
+    pos.push(...A, ...B, ...C);
+  };
+  const up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0);
+  for (const [a, b, c] of tris) { tri(v(a), v(b), v(c), up); tri(v(a, -SLAB), v(b, -SLAB), v(c, -SLAB), down); }
+  for (let i = 0; i < ring.length; i++) {
+    const j = (i + 1) % ring.length, [x, n] = ring[i], [x2, n2] = ring[j];
+    const out = new THREE.Vector3(n2 - n, 0, x2 - x);                 // right of the edge = outside
+    tri(v(i), v(i, -SLAB), v(j, -SLAB), out); tri(v(i), v(j, -SLAB), v(j), out);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 /* ---------- the parts ---------- */
 const solid = [];
@@ -132,7 +159,8 @@ const env = { outer: D.envelope, holes: [] };
 for (const part of D.floors.L1.parts) solid.push(slab(part, L.E0, L.E1));   // plinth: Level 0 up to the Level 1 floor, drum open to +-0.00
 for (const [k, f] of Object.entries(D.floors)) {
   if (k === 'L1') continue;                                          // the plinth top is the Level 1 floor
-  for (const part of f.parts) solid.push(slab(part, part.z - SLAB, part.z));   // each part at its plan level
+  for (const part of f.parts)                                       // each part at its plan level; sloped parts follow their marks
+    solid.push(part.zs ? slopedSlab(part) : slab(part, part.z - SLAB, part.z));
 }
 // roof: the outline less the atrium (glass roof left open, as the model) and the L8 terrace
 const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];

@@ -67,6 +67,22 @@ LEGEND_Z = {
 }
 TERRACE_Z = 42.04  # roof terrace: mark p.43
 
+# ---- Level 2 and Level 3 details ------------------------------------------------
+# Level 2, west lobe (121-184 deg): the race hall's banked curve, read off the grey cut walls
+# of p.36 along rays from the centre: hall wall | trough +10.24 (marks p.36) | middle wall |
+# bank | outer wall | slot open to Level 1 ('+5.62' on p.36).  Laid over the mezzanine plan
+# (p.37) the bank is floor there and ends at 'Regiegang +13.50'; the trough is seen below and
+# the slot is open.  So the bank rises outward (as the render p.44 shows) from the trough's
+# +10.24 at the middle wall to +13.50 at the outer wall: a reading between two marks.
+BAND_A = (121, 184)
+MID_WALL = (31.05, 31.86)      # m from the centre, constant on p.36
+TROUGH_Z, BANK_IN_Z, BANK_OUT_Z = 10.24, 10.24, 13.50
+OFFICES = dict(page=36, seed=(334, 320), minw=0.3, z=10.62)   # 'Offices' crescent: marks +10.62 (p.36)
+LANDING = dict(page=36, seed=(306, 169), minw=0.2, z=11.52)   # stair landing: mark +11.52 (p.36)
+# Level 3: the racing tribune ('Tribuene Rennen & Rekorde', p.38), the crescent round the race
+# hall's void, sloping from +17.64 by the core to +16.20 at the stair down (marks p.38)
+TRIBUNE = dict(page=38, seed=(262, 372), minw=0.36, hi=((306.22, 372.18), 17.64), lo=((303.61, 445.9), 16.20))
+
 # Fascination of Technology drum, a void down to +-0.00 (mark 'Luftraum +0.00' on pp.35, 36).
 # Level 1: the inner ring (circle path, p.35, c 349.2/239.8, r 38.1 pt); the floor between it
 # and the drum wall is Level 1 (+5.62).  Level 2: open to the drum wall (heavy arc, pp.35-36,
@@ -160,6 +176,123 @@ def cores():
                     if a < x < c and b < y < e: pts[k].append((x, y))
     return {k: to_m(list(MultiPoint(P).minimum_rotated_rectangle.exterior.coords)[:4]) for k, P in pts.items()}
 
+def grey_walls(page):
+    """the grey-filled cut walls of a plan, as polygons (pt)"""
+    out = []
+    for d in doc[page - 1].get_drawings():
+        f = d.get('fill')
+        if d['type'] == 'f' and f and max(f) < 0.85 and min(f) > 0.3:
+            for poly in flat(d):
+                if len(poly) >= 3:
+                    g = Polygon(poly).buffer(0)
+                    if g.area > 0.05: out.append(g)
+    return out
+
+def ray_walls(polys, a, gap=0.25):
+    """[[r0, r1] ...] (m) where the ray at angle a crosses grey walls, merged"""
+    t = math.radians(a)
+    ray = LineString([(CX, CY), (CX + 260 * math.cos(t), CY - 260 * math.sin(t))])
+    iv = []
+    for g in polys:
+        x = ray.intersection(g)
+        for seg in getattr(x, 'geoms', [x]):
+            if not seg.is_empty and seg.length > 0:
+                ds = [math.hypot(px - CX, py - CY) / PT_PER_M for px, py in seg.coords]
+                iv.append([min(ds), max(ds)])
+    iv.sort(); m = []
+    for lo, hi in iv:
+        if m and lo - m[-1][1] < gap: m[-1][1] = max(m[-1][1], hi)
+        else: m.append([lo, hi])
+    return [w for w in m if w[1] - w[0] > 0.2]
+
+def band_edges(env):
+    """per degree of BAND_A: hall wall outer face, outer wall inner/outer face, outline (m)"""
+    G = grey_walls(36); A = np.arange(BAND_A[0], BAND_A[1] + 1); rows = []
+    for a in A:
+        w = ray_walls(G, a); R = radius_at(env, a) / PT_PER_M
+        hall = [x for x in w if 24 < x[0] < 28.6 and x[1] - x[0] < 1.6]          # skip rays along a rib
+        out = [x for x in w if x[0] > 33 and x[1] - x[0] < 2.6 and x[1] < R - 1]
+        rows.append([hall[0][1] if hall else np.nan, out[-1][0] if out else np.nan, out[-1][1] if out else np.nan, R])
+    T = np.array(rows, float)
+    for j in range(3):
+        bad = np.isnan(T[:, j]); T[bad, j] = np.interp(A[bad], A[~bad], T[~bad, j])
+        T[:, j] = ndimage.median_filter(T[:, j], size=9, mode='nearest')   # rays that run along a facade fin
+    return A, T
+
+def ring(A, r_in, r_out):
+    """polygon (pt) between two radius lists over the angles A"""
+    P = lambda a, r: (CX + r * PT_PER_M * math.cos(math.radians(a)), CY - r * PT_PER_M * math.sin(math.radians(a)))
+    return Polygon([P(a, r) for a, r in zip(A, r_in)] + [P(a, r) for a, r in reversed(list(zip(A, r_out)))]).buffer(0)
+
+def fill_region(cfg):
+    from plan_fill import barrier, region
+    m = ndimage.binary_fill_holes(region(barrier(cfg['page'], minw=cfg['minw']), cfg['seed'], 3))
+    return contour(m)
+
+def sloped(poly, zfun):
+    """a sloped part: its outline (m), densified, with a level at every vertex"""
+    g = poly.simplify(0.1).segmentize(1.0 * PT_PER_M)
+    ring_pt = list(g.exterior.coords)[:-1]
+    if g.exterior.is_ccw is False: ring_pt = ring_pt[::-1]
+    return dict(outer=to_m(ring_pt), zs=[round(zfun(x, y), 3) for x, y in ring_pt])
+
+def details(data, env, traced):
+    """Level 2 band, slot, offices, landing; Level 3 tribune.  Replaces the plain parts there."""
+    def plate_of(k):
+        return [(Polygon(*_pt(p)), p['z']) for p in data['floors'][k]['parts'] if 'zs' not in p]
+    def write(k, flat_parts, slopes):
+        f = data['floors'][k]; f['parts'] = []
+        for poly, z in flat_parts:
+            for g in (poly.geoms if hasattr(poly, 'geoms') else [poly]):
+                if g.geom_type == 'Polygon' and g.area > 20:
+                    f['parts'].append(dict(z=z, outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors]))
+        f['parts'] += slopes
+    # Level 2
+    A, T = band_edges(env)
+    n = len(A)
+    trough = ring(A, T[:, 0], [MID_WALL[0]] * n)
+    midw = ring(A, [MID_WALL[0]] * n, [MID_WALL[1]] * n)
+    bank = ring(A, [MID_WALL[1]] * n, T[:, 1])
+    outw = ring(A, T[:, 1], T[:, 2])
+    slot = ring(A, T[:, 2], T[:, 3] + 2)
+    # grown by the drawn line (0.3 m): the marks sit on the room edge
+    offices = fill_region(OFFICES).buffer(0.3 * PT_PER_M); landing = fill_region(LANDING).buffer(0.3 * PT_PER_M)
+    special = unary_union([trough, midw, bank, outw, slot, offices, landing])
+    parts = []
+    for poly, z in plate_of('L2'):
+        parts.append((poly.difference(special), z))
+        parts += [(poly.intersection(trough), TROUGH_Z), (poly.intersection(midw), BANK_IN_Z),
+                  (poly.intersection(outw), BANK_OUT_Z), (poly.intersection(offices).difference(landing), OFFICES['z']),
+                  (poly.intersection(landing), LANDING['z'])]
+    out_lo = lambda a: np.interp(a, A, T[:, 1])
+    def bank_z(x, y):
+        r = math.hypot(x - CX, y - CY) / PT_PER_M; a = math.degrees(math.atan2(-(y - CY), x - CX)) % 360
+        f = (r - MID_WALL[1]) / (out_lo(a) - MID_WALL[1])
+        return BANK_IN_Z + (BANK_OUT_Z - BANK_IN_Z) * min(1, max(0, f))
+    bank_in = unary_union([p for p, z in plate_of('L2')]).intersection(bank)
+    slopes = [sloped(g, bank_z) for g in getattr(bank_in, 'geoms', [bank_in]) if g.area > 20]
+    write('L2', parts, slopes)
+    data['band'] = dict(angles=[int(A[0]), int(A[-1])], hall=T[:, 0].round(2).tolist(), mid_wall=MID_WALL,
+                        outer_wall=[T[:, 1].round(2).tolist(), T[:, 2].round(2).tolist()])
+    # Level 3 tribune: level by angle round the race hall void's centre, between the two marks
+    trib = fill_region(TRIBUNE)
+    c = traced['L3']['void'].centroid
+    ang = lambda x, y: math.degrees(math.atan2(-(y - c.y), x - c.x))
+    a_hi, a_lo = ang(*TRIBUNE['hi'][0]), ang(*TRIBUNE['lo'][0])
+    def trib_z(x, y):
+        a = ang(x, y)
+        # unwrap towards the span between the two marks
+        while a - a_hi > 180: a -= 360
+        while a - a_hi < -180: a += 360
+        f = (a - a_hi) / (a_lo - a_hi)
+        return TRIBUNE['hi'][1] + (TRIBUNE['lo'][1] - TRIBUNE['hi'][1]) * min(1, max(0, f))
+    parts = []; slopes = []
+    for poly, z in plate_of('L3'):
+        parts.append((poly.difference(trib), z))
+        t = poly.intersection(trib)
+        slopes += [sloped(g, trib_z) for g in getattr(t, 'geoms', [t]) if g.geom_type == 'Polygon' and g.area > 20]
+    write('L3', parts, slopes)
+
 def main():
     traced = {k: trace(k, c) for k, c in PLANS.items()}
     env = traced['L5']['footprint']          # the outline is the same on every plan
@@ -222,13 +355,14 @@ def main():
             f['parts'] += [dict(z=z, outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
                            for g in geoms if g.geom_type == 'Polygon' and g.area > 20]
     data['legend_z'] = LEGEND_Z
+    details(data, env, traced)
     # outline radius every degree (m), for the facade pieces
     data['radius'] = [round(radius_at(env, a) / PT_PER_M, 3) for a in range(360)]
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:
         f.write('// generated by tools/build_data.py from the book; do not edit by hand\n')
         f.write('window.MBM = ' + json.dumps(data, separators=(',', ':')) + ';\n')
     print('spans', json.dumps(data['spans']))
-    print({k: sorted({p['z'] for p in v['parts']}) for k, v in data['floors'].items()})
+    print({k: sorted({p.get('z', 'slope') for p in v['parts']}, key=str) for k, v in data['floors'].items()})
 
 if __name__ == '__main__':
     main()
