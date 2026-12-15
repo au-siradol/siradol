@@ -117,23 +117,29 @@ Facts read from the plans:
 
 - **Lift pulpits** ('Preshow Aufzugskanzel', glass front 1.50 m high): one U on each core's atrium
   side, drawn as the same curve on pp. 35–43 (not on p. 34). They are lifts, not core walls, and
-  are not modelled (the user, 2026-12-14), and no floor is cut for them: cut out of the 0.7 m
-  slabs, their U read as low walls round the lifts, so every floor is whole there (the user,
-  2026-12-15). Every level's U (the round end, with its legs run straight back to the core's
-  outline) is kept in the data (`lifts`), and the plan lines round the lifts (within 0.35 m of
-  the U, off the cores) are left out on every level (the user: no lift edges).
+  are not modelled (the user, 2026-12-14): their U (the round end, with its legs run straight
+  back to the core's outline) is cut out of every floor, Level 2 to 8 and 2L, the slab's own
+  faces showing round it (the user, 2026-12-15: 'ตัดรูป U ทั้งรูป'); sloped pieces that are cut
+  keep the heights of their old corners. Level 1's floor is whole there (the user, 2026-12-15).
+  Every level's U is kept in the data (`lifts`), and the plan lines round the lifts (within
+  0.35 m of the U, off the cores) are left out on every level (the user: no lift edges).
 - **Stair A** in the round void: from ±0.00 in the void (its north-west end) to Level 1 (+5.62, its
   south-east end, where p. 35 marks +5.62). Three flights of 11 nosings 0.30 m apart, landings at
   +1.80 and +3.60 (marks p. 34); 2.45 m over the strings.
 - **Stair B**: from Level 1 (+5.62, its east end, outside the Level 1 opening) up to Level 2
   (+11.34, its west end). Five flights; landings at +6.86, +7.94, +9.02 and +10.10 (marks p. 36);
   2.36 m over the strings.
+- **The central opening** (atrium) is p. 36's on every level, Level 2 to 7 (the user,
+  2026-12-15: one shape, no floor in or out; the plans' own traces differ by 0.1-0.4 m).
 - The strip along the facade inside each Legend room's closed span stays open to the floor below:
   p. 36 shows +5.62 through it at 270°.
 
 Readings:
 
-- **Cores**: on every plan, solid. The core's walls are the thick walls with a grey middle (the
+- **Cores**: solid, and the same on every level: Level 1's (p. 35, with the user's picks), from
+  Level 0 to the roof (the user, 2026-12-15: 'core wall ทุกชั้นเหมือนชั้น 1'; `CORE_PAGE`). The
+  east core is therefore 90.8 m² on every level (p. 35 has no drop), where p. 36's pick gave
+  78.0 m². The core's walls are the thick walls with a grey middle (the
   user: 'ผนัง core คือผนังหนาที่ตรงกลางเป็นสีเทา'); in the PDF their grey is thin grey and black
   hatch strips, merged here and kept where thicker than 0.2 m. The walls reaching 0.6 m inside the
   core's rectangle, and walls within 1 m of them, up to 0.8 m past the rectangle, are its walls.
@@ -144,7 +150,8 @@ Readings:
   kind (pen width, the grey wall pieces), on a page in `outputs/mbm-ref/pick/` (not in git), where
   the user picks what to use and saves `pick-<job>.json`. The picks go into `tools/picks.json`
   (a point inside each chosen wall piece, and any `drop` area the user ringed to leave out of a
-  piece); `core_on` then builds that core on that plan from the picked walls only. So far:
+  piece); `core_on` then builds that core from the picked walls only. So far (only p. 35's
+  are used now that every level takes Level 1's cores; p. 36's are kept):
   - p. 35 (Level 1), north-west core: two pieces, without the small room to its north (91.5 to
     78.3 m²);
   - p. 36 (Level 2), south core: two pieces, the same as the automatic reading (58.8 m²);
@@ -158,7 +165,11 @@ Readings:
 - **Level 2's edge** is read from p. 36 itself: on every ray from the centre, the outermost line
   at least 0.3 pt wide and 40 pt long (the glass line and the walls; fins, columns, numbers and
   furniture are shorter), inside the outline, with no filtering: the edge is the drawn lines (the
-  user chose this line all round). On the east and south it is the glass line; on the west and
+  user chose this line all round). At 125-135° and 169-187° (west and north-west) p. 36 draws the
+  glass line in short pieces (2-4 m) between the fins, so the long-line rule left two notches
+  3-4 m deep; there lines of 8 pt (1.9 m) and more count, and the edge follows the plan's glass
+  line across them (the user marked both and said to follow the plan's line, 2026-12-15;
+  `L2_SHORT_LINES`). On the east and south it is the glass line; on the west and
   north it runs out to the outer wall lines, with their steps. Both the flat Level 2 and 2L stop
   there. Level 2's Legend room no longer keeps the open strip along the facade, so the +5.62 seen
   through it at 270° (p. 36) is no longer met.

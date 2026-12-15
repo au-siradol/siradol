@@ -238,23 +238,32 @@ def sloped(poly, zfun):
     if g.exterior.is_ccw is False: ring_pt = ring_pt[::-1]
     return dict(outer=to_m(ring_pt), zs=[round(zfun(x, y), 3) for x, y in ring_pt])
 
-def floor_edge(env, page, minw=0.3, minlen=40, step=0.25):
+# Level 2's edge where p.36 draws the glass line in short pieces (2-4 m, at the facade fins): the
+# user (2026-12-15) marked the two notches the long-line rule left there and said to follow the
+# plan's line, so within these angles (deg) lines of 8 pt (1.9 m) and more count
+L2_SHORT_LINES = [(125, 135), (169, 187)]
+
+def floor_edge(env, page, minw=0.3, minlen=40, step=0.25, short=()):
     """a floor's edge from its own plan: on every ray from the centre, the outermost line of at
     least minw pt and minlen pt long (the glass line and the walls; facade fins, columns, room
     numbers and furniture are shorter), no further out than the outline.  No filtering: the
-    edge is the drawn lines themselves (the user, 2026-12-14: the red line all round)."""
+    edge is the drawn lines themselves (the user, 2026-12-14: the red line all round).  Within
+    the 'short' angle spans (deg) lines of 8 pt and more count."""
     from shapely import STRtree
     segs = []
     for d in doc[page - 1].get_drawings():
         if d['type'] == 'f' or (d.get('width') or 0) < minw: continue
         for poly in flat(d):
-            if len(poly) >= 2 and LineString(poly).length >= minlen: segs.append(LineString(poly))
+            if len(poly) >= 2 and LineString(poly).length >= (8 if short else minlen): segs.append(LineString(poly))
+    long_ = [g.length >= minlen for g in segs]
     tree, A, R = STRtree(segs), np.arange(0, 360, step), []
     for a in A:
         t = math.radians(a)
         ray = LineString([(CX, CY), (CX + 300 * math.cos(t), CY - 300 * math.sin(t))])
         re, best = radius_at(env, a), np.nan
+        any_len = any(a0 <= a <= a1 for a0, a1 in short)
         for i in tree.query(ray):
+            if not (long_[i] or any_len): continue
             x = ray.intersection(segs[i])
             for g in getattr(x, 'geoms', [x]):
                 if g.is_empty: continue
@@ -277,7 +286,7 @@ def level2_plan(env):
     """Level 2 from p.36: its edge (the facade line), the offices (+10.62) as one smooth piece
     between Fascination of Technology's ring wall, the facade and the end walls, less the cores'
     band, and the stair landing (+11.52)"""
-    ray = floor_edge(env, 36)
+    ray = floor_edge(env, 36, short=L2_SHORT_LINES)
     core_pt = unary_union(cores_on(36, cores()))
     off = smooth_region(fill_region(OFFICES).buffer(0.3 * PT_PER_M), 2.0, 0.5)
     off = off.difference(core_pt.buffer(0.1 * PT_PER_M)).intersection(env)
@@ -534,15 +543,36 @@ def lift_pulpits(page, cores_pt):
         out.append(Polygon([tuple(q) for q in P] + ends).buffer(0))
     return out
 
-def lift_outlines(data):
-    """the lifts are not modelled and no floor is cut for them (the user, 2026-12-15: the U cut
-    out of the 0.7 m slabs read as walls round the lifts, 'เอาออกทุกชั้น').  Every level's U is
-    kept in data['lifts'] (m), so that the plan lines round the lifts can be left out
-    (plan_lines.py)."""
+def cut_lifts(data):
+    """the lifts are not modelled (the user, 2026-12-14): their U, its legs run back to the core, is
+    cut out of every floor, Level 2 to 8 and 2L; Level 1's floor is whole there (the user,
+    2026-12-15: 'ตัดรูป U ทั้งรูป', the slab's U faces showing).  Every level's U is kept in
+    data['lifts'] (m), so that the plan lines round the lifts can be left out (plan_lines.py)"""
+    cut = {}
     data['lifts'] = {}
     for k, cfg in PLANS.items():
-        U = lift_pulpits(cfg['page'], cores_on(cfg['page'], data['cores']))
+        cores_pt = cores_on(cfg['page'], data['cores'])
+        U = lift_pulpits(cfg['page'], cores_pt)
         data['lifts'][k] = [to_m(list(u.exterior.coords)) for u in U]
+        cut[k] = unary_union(U) if k != 'L1' else Polygon()
+        if cut[k].is_empty: continue
+        parts = []
+        for p in data['floors'][k]['parts']:
+            g0 = Polygon(*_pt(dict(p, holes=p.get('holes', [])))).buffer(0)
+            if not g0.intersects(cut[k]): parts.append(p); continue
+            g = g0.difference(cut[k])
+            for q in getattr(g, 'geoms', [g]):
+                if q.geom_type != 'Polygon' or q.area <= 20: continue
+                n = dict(p, outer=to_m(list(q.exterior.coords)), holes=[to_m(list(i.coords)) for i in q.interiors])
+                if 'zs' in p:                       # a sloped piece: heights at the new corners from the old ones
+                    from scipy.interpolate import LinearNDInterpolator
+                    P0, Z0 = np.array(p['outer']), np.array(p['zs']); P1 = np.array(n['outer'])
+                    z = LinearNDInterpolator(P0, Z0)(P1[:, 0], P1[:, 1]); bad = np.isnan(z)
+                    if bad.any(): z[bad] = Z0[((P1[bad, None, :] - P0[None]) ** 2).sum(2).argmin(1)]
+                    n['zs'] = [round(float(v), 3) for v in z]
+                parts.append(n)
+        data['floors'][k]['parts'] = parts
+    return cut
 
 _WALL_MASS = {}
 def wall_mass(page, t=0.2):
@@ -601,8 +631,12 @@ def core_outline(W, rect, join=1.0, reach=0.8, door=3.0, share=0.3):
 # them.  Without a pick, core_outline finds them.
 PICKS = json.load(open(os.path.join(HERE, 'picks.json'))) if os.path.exists(os.path.join(HERE, 'picks.json')) else []
 
+CORE_PAGE = 35   # the user (2026-12-15): every level's cores are Level 1's (p.35, with the user's picks)
+
 def core_on(page, name, rect_m):
-    """one core on one plan (pt): from the user's picked walls if there is a pick, else as core_outline"""
+    """one core (pt): from the user's picked walls if there is a pick, else as core_outline.  The
+    core is read on p.35 whatever plan asks (CORE_PAGE): the same core on every level."""
+    page = CORE_PAGE
     rect = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in rect_m])
     W = wall_mass(page)
     for p in PICKS:
@@ -620,7 +654,7 @@ def cores_on(page, rects):
     return [c for c in (core_on(page, k, r) for k, r in rects.items()) if c is not None]
 
 def core_levels(rects):
-    """each core on each plan, solid, the outer face of its thick grey walls (core_outline), floor to floor"""
+    """each core on each plan, solid, floor to floor: Level 1's core (p.35) on every one (core_on)"""
     pages = [(34, 'E0', 'E1'), (35, 'E1', 'E2'), (36, 'E2', 'E3'), (38, 'E3', 'E4'), (39, 'E4', 'E5'),
              (40, 'E5', 'E6'), (41, 'E6', 'E7'), (42, 'E7', 'E8'), (43, 'E8', None)]
     out = []
@@ -692,6 +726,10 @@ def level1(data, env):
 
 def main():
     traced = {k: trace(k, c) for k, c in PLANS.items()}
+    # the central opening (atrium) is the same on every level: p.36's (the user, 2026-12-15; the
+    # plans differ by 0.1-0.4 m)
+    for k in traced:
+        if 'atrium' in traced[k]: traced[k]['atrium'] = traced['L2']['atrium']
     env = traced['L5']['footprint']          # the outline is the same on every plan
     data = dict(
         source='Buy me a Mercedes-Benz (Desktop PDF pages): plans 34-43, sections 44-49, levels/scale 56-57',
@@ -784,7 +822,8 @@ def main():
     level1(data, env)
     data['core_levels'] = core_levels(data['cores'])
     data['drum_stairs'] = drum_stairs()
-    lift_outlines(data)
+    lifts = cut_lifts(data)
+    l2_flat = l2_flat.difference(lifts['L2'])
     data['l2l'] = dict(source_page=36, parts=data['floors']['L2']['parts'])
     data['floors']['L2']['parts'] = [dict(z=LEVELS['E2'], outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
                                      for g in getattr(l2_flat, 'geoms', [l2_flat]) if g.geom_type == 'Polygon' and g.area > 20]
