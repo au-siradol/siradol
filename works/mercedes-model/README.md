@@ -132,30 +132,41 @@ Facts read from the plans:
 
 Readings:
 
-- **Cores**: on every plan, solid, with straight edges: the convex outline round the core's own
-  cut walls (grey fills that reach 0.6 m inside its rectangle, clipped to it). A neighbouring wall
-  that only runs along or past the rectangle is left out. Small jogs in the outer wall are not
-  kept: the outline runs straight across them (the user asked for a straight-edged core).
+- **Cores**: on every plan, solid. The core's walls are the thick walls with a grey middle (the
+  user: 'ผนัง core คือผนังหนาที่ตรงกลางเป็นสีเทา'); in the PDF their grey is thin grey and black
+  hatch strips, merged here and kept where thicker than 0.2 m. The walls reaching 0.6 m inside the
+  core's rectangle, and walls within 1 m of them, up to 0.8 m past the rectangle, are its walls.
+  The edge is their outer face as drawn, every jog kept; the rooms they enclose are core; an
+  opening up to 3 m is closed by a straight line from wall end to wall end. Known doubts: on p. 36
+  the south core's edge runs round its stair (the wall above it is thinner than 0.2 m) and the
+  east core takes in the WC walls below it; on p. 35 the north-west core takes in a small room to
+  its north.
 - **Level 2** is flat at +11.34 (the user's choice). Its own levels (trough +10.24, bank to +13.50,
   offices +10.62, landing +11.52, the slot to Level 1) are kept as **Level 2L** (`l2l` in the data),
   shown with the +14.22 mezzanine (its lines from p. 37). They are kept apart so each floor joining
   Level 2 to Level 3 can be made in turn. The main model page also gets the flat Level 2.
-- **Level 2's edge** is read from p. 36 itself, as Level 1's from p. 35: on every ray from the
-  centre, the outermost line of 0.34 pt or more, inside the outline. Shapes under 16 pt (the
-  facade fins, columns, room numbers) are left out, and a ray through a gap takes the line on
-  either side. Both the flat Level 2 and 2L stop there, not at the outermost outline.
+- **Level 2's edge** is read from p. 36 itself: on every ray from the centre, the outermost line
+  at least 0.3 pt wide and 40 pt long (the glass line and the walls; fins, columns, numbers and
+  furniture are shorter), inside the outline, with no filtering: the edge is the drawn lines (the
+  user chose this line all round). On the east and south it is the glass line; on the west and
+  north it runs out to the outer wall lines, with their steps. Both the flat Level 2 and 2L stop
+  there. Level 2's Legend room no longer keeps the open strip along the facade, so the +5.62 seen
+  through it at 270° (p. 36) is no longer met.
 - **Offices (+10.62)**: one piece between Fascination of Technology's ring wall, the facade line and
   the end walls of the zone. Its outline is the room fill of p. 36 with its notches (doors,
   furniture, partitions) closed and its spikes cut (2 m and 0.5 m rounds), the cores' band taken
-  out, and widened up to the facade line where it lies within 1.5 m of it. **Landing (+11.52)** is
+  out, and widened up to the facade line, within 3 m of it and inside its own sector (past the facade
+  columns). **Landing (+11.52)** is
   a piece of its own, smoothed the same way (1 m and 0.3 m).
 - **Mezzanine (+14.22)**: the room fill of p. 37 smoothed the same way (1.5 m and 0.5 m), less the
-  cores, inside Level 2's edge.
+  cores, run out to Level 2's glass line (p. 37's outermost lines are the slanted facade fins)
+  past the facade columns within its own sector, as the offices are (3 m).
 - The stairs: every flight rises evenly between its two marks. Treads have a 0.25 m waist and
   landings are 0.30 m thick.
 - The plans page no longer draws the Legend rooms' sloped edge or closed wall read from p. 56
   (the user: wrong).
 
-Level marks: 41 of 49 with Level 2L, as before. With Level 2 flat it is 37: the four Level 2 marks
-at other heights (+10.24, +10.62 twice, +11.52) belong to 2L.
+Level marks: 40 of 49 with Level 2L (the +5.62 through the closed strip is the one lost). With
+Level 2 flat it is 35: the four Level 2 marks at other heights (+10.24, +10.62 twice, +11.52)
+belong to 2L, and the +5.62 at 140° is now under the floor too.
 

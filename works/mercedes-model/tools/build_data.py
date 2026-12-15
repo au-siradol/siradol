@@ -238,20 +238,17 @@ def sloped(poly, zfun):
     if g.exterior.is_ccw is False: ring_pt = ring_pt[::-1]
     return dict(outer=to_m(ring_pt), zs=[round(zfun(x, y), 3) for x, y in ring_pt])
 
-def floor_edge(env, page, minw=0.34, step=0.25, small=16, win=9):
-    """a floor's edge from its own plan: on every ray from the centre, the outermost line at or
-    above minw pt, no further out than the outline; shapes smaller than `small` pt (facade fins,
-    columns, room numbers) are left out; a ray through a gap takes the line on either side
-    (largest over `win` rays, then the median)"""
+def floor_edge(env, page, minw=0.3, minlen=40, step=0.25):
+    """a floor's edge from its own plan: on every ray from the centre, the outermost line of at
+    least minw pt and minlen pt long (the glass line and the walls; facade fins, columns, room
+    numbers and furniture are shorter), no further out than the outline.  No filtering: the
+    edge is the drawn lines themselves (the user, 2026-12-14: the red line all round)."""
     from shapely import STRtree
     segs = []
     for d in doc[page - 1].get_drawings():
-        if d['type'] == 'f' or round(d.get('width') or 0, 2) < minw: continue
+        if d['type'] == 'f' or (d.get('width') or 0) < minw: continue
         for poly in flat(d):
-            if len(poly) < 2: continue
-            xs, ys = [q[0] for q in poly], [q[1] for q in poly]
-            if max(max(xs) - min(xs), max(ys) - min(ys)) < small: continue
-            segs.append(LineString(poly))
+            if len(poly) >= 2 and LineString(poly).length >= minlen: segs.append(LineString(poly))
     tree, A, R = STRtree(segs), np.arange(0, 360, step), []
     for a in A:
         t = math.radians(a)
@@ -267,31 +264,32 @@ def floor_edge(env, page, minw=0.34, step=0.25, small=16, win=9):
         R.append(best)
     R = np.array(R); bad = np.isnan(R)
     R[bad] = np.interp(A[bad], A[~bad], R[~bad], period=360)
-    R = ndimage.median_filter(ndimage.maximum_filter(R, size=win, mode='wrap'), size=win, mode='wrap')
-    return Polygon([(CX + r * math.cos(math.radians(a)), CY - r * math.sin(math.radians(a))) for a, r in zip(A, R)]).buffer(0).simplify(0.05)
+    return Polygon([(CX + r * math.cos(math.radians(a)), CY - r * math.sin(math.radians(a))) for a, r in zip(A, R)]).buffer(0)
 
 def smooth_region(g, close, open_):
     """a room fill with its notches (doors, furniture, partitions) closed and its spikes opened"""
     g = g.buffer(close * PT_PER_M, 16).buffer(-close * PT_PER_M, 16).buffer(-open_ * PT_PER_M, 16).buffer(open_ * PT_PER_M, 16)
     return Polygon(max(getattr(g, 'geoms', [g]), key=lambda q: q.area).exterior)
 
-L2_GROW = 1.5   # m: the offices reach out to the facade line where they are this close to it
+L2_GROW = 3.0   # m: the offices reach out to the facade line (past the facade columns) within their sector
 
 def level2_plan(env):
     """Level 2 from p.36: its edge (the facade line), the offices (+10.62) as one smooth piece
     between Fascination of Technology's ring wall, the facade and the end walls, less the cores'
     band, and the stair landing (+11.52)"""
     ray = floor_edge(env, 36)
-    G = grey_walls(36)
+    G = wall_mass(36)
     core_pt = unary_union([c for c in (core_outline(G, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
                                        for r in cores().values()) if c is not None])
     off = smooth_region(fill_region(OFFICES).buffer(0.3 * PT_PER_M), 2.0, 0.5)
     off = off.difference(core_pt.buffer(0.1 * PT_PER_M)).intersection(env)
     off = Polygon(max(getattr(off, 'geoms', [off]), key=lambda q: q.area).exterior)
+    ang = [math.degrees(math.atan2(-(y - CY), x - CX)) for x, y in off.exterior.coords]
+    span = wedge(min(ang), max(ang))                    # the offices' own sector (it does not cross 180)
     strip = ray.difference(ray.buffer(-L2_GROW * PT_PER_M))
-    off = unary_union([off, strip.intersection(off.buffer(L2_GROW * PT_PER_M))]).buffer(0.05).buffer(-0.05)
-    off = Polygon(max(getattr(off, 'geoms', [off]), key=lambda q: q.area).exterior).simplify(0.08 * PT_PER_M)
-    land = smooth_region(fill_region(LANDING).buffer(0.3 * PT_PER_M), 1.0, 0.3).difference(off).simplify(0.08 * PT_PER_M)
+    off = unary_union([off, strip.intersection(off.buffer(L2_GROW * PT_PER_M)).intersection(span)]).buffer(0.05).buffer(-0.05)
+    off = Polygon(max(getattr(off, 'geoms', [off]), key=lambda q: q.area).exterior).simplify(0.01 * PT_PER_M)
+    land = smooth_region(fill_region(LANDING).buffer(0.3 * PT_PER_M), 1.0, 0.3).difference(off).simplify(0.01 * PT_PER_M)
     edge = unary_union([ray, off, land]).buffer(0.05).buffer(-0.05)
     edge = Polygon(max(getattr(edge, 'geoms', [edge]), key=lambda q: q.area).exterior)
     return dict(edge=edge, offices=off, landing=land)
@@ -299,7 +297,7 @@ def level2_plan(env):
 def details(data, env, traced, l2):
     """Level 2 band, slot, offices, landing; Level 3 tribune.  Replaces the plain parts there."""
     def plate_of(k):
-        return [(Polygon(*_pt(p)), p['z']) for p in data['floors'][k]['parts'] if 'zs' not in p]
+        return [(Polygon(*_pt(p)).buffer(0), p['z']) for p in data['floors'][k]['parts'] if 'zs' not in p]
     def write(k, flat_parts, slopes):
         f = data['floors'][k]; f['parts'] = []
         for poly, z in flat_parts:
@@ -542,7 +540,7 @@ def cut_lifts(data):
     """the lifts are not modelled (the user, 2026-12-14): their U is cut out of every floor, Level 1 to 8"""
     cut = {}
     for k, cfg in PLANS.items():
-        G = grey_walls(cfg['page'])
+        G = wall_mass(cfg['page'])
         cores_pt = [c for c in (core_outline(G, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
                                 for r in data['cores'].values()) if c is not None]
         cut[k] = unary_union(lift_pulpits(cfg['page'], cores_pt))
@@ -565,24 +563,65 @@ def cut_lifts(data):
         data['floors'][k]['parts'] = parts
     return cut
 
-def core_outline(G, rect):
-    """one core on one plan (pt), solid: the convex outline round its cut walls (grey fills),
-    clipped to the core's rectangle.  A wall piece counts when it reaches 0.6 m inside the
-    rectangle (a wall that only runs along or past its edge is left out).  The glass lift
-    pulpit in front of the core is not part of it (the user, 2026-12-14)."""
-    inner = rect.buffer(-0.6 * PT_PER_M)
-    keep = [g.intersection(rect) for g in G if g.intersects(inner)]
-    keep = [q for q in keep if q.area >= 0.05 * PT_PER_M ** 2]
-    if not keep: return None
-    return unary_union(keep).convex_hull.simplify(0.1 * PT_PER_M)
+_WALL_MASS = {}
+def wall_mass(page, t=0.2):
+    """the thick walls with a grey middle (pt): in the PDF their grey is drawn as thin grey (0.7)
+    and black hatch strips; the strips are merged and a mass kept where it is thicker than t m"""
+    if page not in _WALL_MASS:
+        P = []
+        for d in doc[page - 1].get_drawings():
+            f = d.get('fill')
+            if d['type'] != 'f' or not f: continue
+            if not (max(f) < 0.05 or all(abs(v - 0.7) < 0.03 for v in f[:3])): continue
+            for poly in flat(d):
+                if len(poly) >= 3:
+                    g = Polygon(poly).buffer(0)
+                    if not g.is_empty: P.append(g.buffer(0.01 * PT_PER_M))
+        U = unary_union(P)
+        _WALL_MASS[page] = [q for q in getattr(U, 'geoms', [U]) if q.geom_type == 'Polygon'
+                            and q.area > 0.3 * PT_PER_M ** 2 and not q.buffer(-t / 2 * PT_PER_M).is_empty]
+    return _WALL_MASS[page]
+
+def _polys(g): return [q for q in getattr(g, 'geoms', [g]) if q.geom_type == 'Polygon' and not q.is_empty]
+
+def core_outline(W, rect, join=1.0, reach=0.8, door=3.0, share=0.3):
+    """one core on one plan (pt), solid, its edge the outer face of its thick grey walls (W from
+    wall_mass) as drawn (the user, 2026-12-14: 'ผนัง core คือผนังหนาที่ตรงกลางเป็นสีเทา').
+    The walls: those reaching 0.6 m inside the core's rectangle, and any within `join` m of them,
+    up to `reach` m outside the rectangle.  The rooms they enclose are core; an opening up to
+    `door` m wide is closed by a straight line from wall end to wall end; an outer corner of the
+    walls (a jog) stays as drawn.  The lift pulpit is not part of it."""
+    seed, zone = rect.buffer(-0.6 * PT_PER_M), rect.buffer(reach * PT_PER_M)
+    cand = [g for g in W if g.intersects(zone)]
+    body = [g for g in cand if g.intersects(seed)]
+    if not body: return None
+    rest = [g for g in cand if not g.intersects(seed)]
+    U = unary_union(body)
+    while True:
+        near = [g for g in rest if g.distance(U) < join * PT_PER_M]
+        if not near: break
+        U = unary_union([U] + near); rest = [g for g in rest if g not in near]
+    U = U.intersection(zone)
+    r = door / 2 * PT_PER_M
+    E = Polygon(max(_polys(U.buffer(r, 32).buffer(-r, 32)), key=lambda q: q.area).exterior)
+    fil = [q for q in _polys(E.difference(U)) if q.area > 0.005 * PT_PER_M ** 2 and
+           q.exterior.intersection(E.exterior.buffer(0.02 * PT_PER_M)).length / q.exterior.length >= share]
+    C = E.difference(unary_union(fil).buffer(0.002 * PT_PER_M)) if fil else E
+    C = Polygon(max(_polys(C), key=lambda q: q.area).exterior).segmentize(0.1 * PT_PER_M)
+    pts = list(C.exterior.coords)[:-1]; on = [U.distance(Point(q)) < 0.03 * PT_PER_M for q in pts]
+    if any(on):                          # off the walls = a bridged opening: straight, wall end to wall end
+        k = on.index(True); pts, on = pts[k:] + pts[:k], on[k:] + on[:k]
+        g = Polygon([q for q, o in zip(pts, on) if o]).buffer(0)
+        if not g.is_empty: C = Polygon(max(_polys(g), key=lambda q: q.area).exterior)
+    return C.simplify(0.02 * PT_PER_M)
 
 def core_levels(rects):
-    """each core on each plan, solid, the convex outline of its walls (core_outline), floor to floor"""
+    """each core on each plan, solid, the outer face of its thick grey walls (core_outline), floor to floor"""
     pages = [(34, 'E0', 'E1'), (35, 'E1', 'E2'), (36, 'E2', 'E3'), (38, 'E3', 'E4'), (39, 'E4', 'E5'),
              (40, 'E5', 'E6'), (41, 'E6', 'E7'), (42, 'E7', 'E8'), (43, 'E8', None)]
     out = []
     for page, z0, z1 in pages:
-        G = grey_walls(page)
+        G = wall_mass(page)
         for k, c in rects.items():
             rect = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in c])
             sh = core_outline(G, rect)
@@ -705,7 +744,8 @@ def main():
         else:
             leg = None
         if leg is not None and not leg.is_empty:
-            pieces.append((leg.difference(rim.intersection(sector)), LEGEND_Z[k]))
+            # Level 2 runs out to its own edge (the user, 2026-12-14): no open strip there
+            pieces.append((leg if k == 'L2' else leg.difference(rim.intersection(sector)), LEGEND_Z[k]))
             plate = plate.difference(leg)
         pieces.append((plate, z0))
         f['parts'] = []
@@ -716,18 +756,26 @@ def main():
     data['legend_z'] = LEGEND_Z
     # Level 2 is shown flat at +11.34 (the user, 2026-12-14); the levels inside it (trough,
     # bank, offices, landing, the slot to Level 1) are kept apart as Level 2L
-    l2_flat = unary_union([Polygon(*_pt(p)) for p in data['floors']['L2']['parts']])
+    l2_flat = unary_union([Polygon(*_pt(p)).buffer(0) for p in data['floors']['L2']['parts']])
     details(data, env, traced, l2)
     # Office mezzanine traced independently from its own plan, PDF p.37.
     # Level +14.22: p.37 level mark and p.56 Z2 datum.
     mezz = fill_region(dict(page=37, seed=(334, 320), minw=0.3)).intersection(env)
     assert 250 < mezz.area / PT_PER_M**2 < 450, 'Mezzanine fill leaked'
     # smooth edge along its walls: the room fill's notches closed, less the cores, inside Level 2's edge
-    G37 = grey_walls(37)
+    G37 = wall_mass(37)
     cores37 = unary_union([c for c in (core_outline(G37, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
                                        for r in data['cores'].values()) if c is not None])
     mezz = smooth_region(mezz, 1.5, 0.5).difference(cores37.buffer(0.1 * PT_PER_M)).intersection(l2['edge'])
-    mezz = Polygon(max(getattr(mezz, 'geoms', [mezz]), key=lambda q: q.area).exterior).simplify(0.08 * PT_PER_M)
+    mezz = Polygon(max(getattr(mezz, 'geoms', [mezz]), key=lambda q: q.area).exterior)
+    # out to Level 2's glass line (p.36; p.37's outermost lines are the slanted facade fins),
+    # past the facade columns, within its own sector
+    e37 = l2['edge']
+    ang = [math.degrees(math.atan2(-(y - CY), x - CX)) for x, y in mezz.exterior.coords]
+    strip = e37.difference(e37.buffer(-L2_GROW * PT_PER_M))
+    mezz = unary_union([mezz, strip.intersection(mezz.buffer(L2_GROW * PT_PER_M)).intersection(wedge(min(ang), max(ang)))])
+    mezz = mezz.buffer(0.05).buffer(-0.05).difference(cores37.buffer(0.1 * PT_PER_M))
+    mezz = Polygon(max(getattr(mezz, 'geoms', [mezz]), key=lambda q: q.area).exterior).simplify(0.01 * PT_PER_M)
     data['mezzanine'] = dict(z=LEVELS['Z2'], source_page=37,
         parts=[dict(outer=to_m(list(mezz.exterior.coords)),
                     holes=[to_m(list(r.coords)) for r in mezz.interiors])])
