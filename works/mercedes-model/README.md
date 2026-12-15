@@ -139,8 +139,13 @@ Readings:
   The edge is their outer face as drawn, every jog kept; the rooms they enclose are core; an
   opening up to 3 m is closed by a straight line from wall end to wall end. Known doubts: on p. 36
   the south core's edge runs round its stair (the wall above it is thinner than 0.2 m) and the
-  east core takes in the WC walls below it; on p. 35 the north-west core takes in a small room to
-  its north.
+  east core takes in the WC walls below it.
+- **The user's picks**: `tools/pick_lines.py` draws a spot of a plan with its own lines sorted by
+  kind (pen width, the grey wall pieces), on a page in `outputs/mbm-ref/pick/` (not in git), where
+  the user picks what to use and saves `pick-<job>.json`. The picks go into `tools/picks.json`
+  (a point inside each chosen wall piece); `core_on` then builds that core on that plan from the
+  picked walls only. So far: the north-west core on p. 35 (Level 1) from two pieces, without the
+  small room to its north (91.5 to 78.3 m²).
 - **Level 2** is flat at +11.34 (the user's choice). Its own levels (trough +10.24, bank to +13.50,
   offices +10.62, landing +11.52, the slot to Level 1) are kept as **Level 2L** (`l2l` in the data),
   shown with the +14.22 mezzanine (its lines from p. 37). They are kept apart so each floor joining

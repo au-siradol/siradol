@@ -278,9 +278,7 @@ def level2_plan(env):
     between Fascination of Technology's ring wall, the facade and the end walls, less the cores'
     band, and the stair landing (+11.52)"""
     ray = floor_edge(env, 36)
-    G = wall_mass(36)
-    core_pt = unary_union([c for c in (core_outline(G, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
-                                       for r in cores().values()) if c is not None])
+    core_pt = unary_union(cores_on(36, cores()))
     off = smooth_region(fill_region(OFFICES).buffer(0.3 * PT_PER_M), 2.0, 0.5)
     off = off.difference(core_pt.buffer(0.1 * PT_PER_M)).intersection(env)
     off = Polygon(max(getattr(off, 'geoms', [off]), key=lambda q: q.area).exterior)
@@ -540,9 +538,7 @@ def cut_lifts(data):
     """the lifts are not modelled (the user, 2026-12-14): their U is cut out of every floor, Level 1 to 8"""
     cut = {}
     for k, cfg in PLANS.items():
-        G = wall_mass(cfg['page'])
-        cores_pt = [c for c in (core_outline(G, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
-                                for r in data['cores'].values()) if c is not None]
+        cores_pt = cores_on(cfg['page'], data['cores'])
         cut[k] = unary_union(lift_pulpits(cfg['page'], cores_pt))
         if cut[k].is_empty: continue
         parts = []
@@ -615,16 +611,33 @@ def core_outline(W, rect, join=1.0, reach=0.8, door=3.0, share=0.3):
         if not g.is_empty: C = Polygon(max(_polys(g), key=lambda q: q.area).exterior)
     return C.simplify(0.02 * PT_PER_M)
 
+# the user's own picks (pick_lines.py page): for a core on a plan, the thick grey wall pieces
+# to use, each named by a point inside it (pt).  Without a pick, core_outline finds them.
+PICKS = json.load(open(os.path.join(HERE, 'picks.json'))) if os.path.exists(os.path.join(HERE, 'picks.json')) else []
+
+def core_on(page, name, rect_m):
+    """one core on one plan (pt): from the user's picked walls if there is a pick, else as core_outline"""
+    rect = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in rect_m])
+    W = wall_mass(page)
+    for p in PICKS:
+        if p['page'] == page and p['core'] == name:
+            pts = [Point(*q) for q in p['walls']]
+            chosen = [g for g in W if any(g.buffer(0.02 * PT_PER_M).contains(q) for q in pts)]
+            assert len(chosen) == len({id(g) for g in chosen}) and len(chosen) >= 1, ('pick not found', p['job'])
+            return core_outline(chosen, rect, join=1000)   # only the picked walls, all of them
+    return core_outline(W, rect)
+
+def cores_on(page, rects):
+    return [c for c in (core_on(page, k, r) for k, r in rects.items()) if c is not None]
+
 def core_levels(rects):
     """each core on each plan, solid, the outer face of its thick grey walls (core_outline), floor to floor"""
     pages = [(34, 'E0', 'E1'), (35, 'E1', 'E2'), (36, 'E2', 'E3'), (38, 'E3', 'E4'), (39, 'E4', 'E5'),
              (40, 'E5', 'E6'), (41, 'E6', 'E7'), (42, 'E7', 'E8'), (43, 'E8', None)]
     out = []
     for page, z0, z1 in pages:
-        G = wall_mass(page)
         for k, c in rects.items():
-            rect = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in c])
-            sh = core_outline(G, rect)
+            sh = core_on(page, k, c)
             if sh is None: continue
             out.append(dict(core=k, page=page, z0=LEVELS[z0], z1=LEVELS[z1] if z1 else ROOF_TOP,
                             outer=to_m(list(sh.exterior.coords))))
@@ -763,9 +776,7 @@ def main():
     mezz = fill_region(dict(page=37, seed=(334, 320), minw=0.3)).intersection(env)
     assert 250 < mezz.area / PT_PER_M**2 < 450, 'Mezzanine fill leaked'
     # smooth edge along its walls: the room fill's notches closed, less the cores, inside Level 2's edge
-    G37 = wall_mass(37)
-    cores37 = unary_union([c for c in (core_outline(G37, Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in r]))
-                                       for r in data['cores'].values()) if c is not None])
+    cores37 = unary_union(cores_on(37, data['cores']))
     mezz = smooth_region(mezz, 1.5, 0.5).difference(cores37.buffer(0.1 * PT_PER_M)).intersection(l2['edge'])
     mezz = Polygon(max(getattr(mezz, 'geoms', [mezz]), key=lambda q: q.area).exterior)
     # out to Level 2's glass line (p.36; p.37's outermost lines are the slanted facade fins),

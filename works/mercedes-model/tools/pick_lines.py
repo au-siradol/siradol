@@ -111,6 +111,12 @@ def extract(job, page, spot):
             near = [(j, q) for j, q in thick if j not in used and q.distance(U) < 1.0 * K]
             if not near: break
             used |= {j for j, q in near}; U = unary_union([U] + [q for j, q in near])
+    picks = [p for p in json.load(open(os.path.join(HERE, 'picks.json')))
+             if p['page'] == page and p['core'] == spot] if os.path.exists(os.path.join(HERE, 'picks.json')) else []
+    if picks:                                           # the user's own pick is the default
+        from shapely.geometry import Point
+        pp = [Point(*q) for q in picks[0]['walls']]
+        used = {j for j, (q, kd) in enumerate(pieces) if any(q.buffer(0.02 * K).contains(t) for t in pp)}
     for j, (q, kd) in enumerate(pieces):
         q = q.simplify(0.01 * K)
         items.append(dict(id='a%d' % j, kind=kd, type='area', area=round(q.area / K / K, 2),
