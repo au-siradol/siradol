@@ -534,35 +534,15 @@ def lift_pulpits(page, cores_pt):
         out.append(Polygon([tuple(q) for q in P] + ends).buffer(0))
     return out
 
-def cut_lifts(data):
-    """the lifts are not modelled (the user, 2026-12-14): their U is cut out of every floor, Level 2
-    to 8; Level 1's floor is whole there (the user, 2026-12-15).  Every level's U is kept in
-    data['lifts'] (m), so that the plan lines round the lifts can be left out (plan_lines.py)"""
-    cut = {}
+def lift_outlines(data):
+    """the lifts are not modelled and no floor is cut for them (the user, 2026-12-15: the U cut
+    out of the 0.7 m slabs read as walls round the lifts, 'เอาออกทุกชั้น').  Every level's U is
+    kept in data['lifts'] (m), so that the plan lines round the lifts can be left out
+    (plan_lines.py)."""
     data['lifts'] = {}
     for k, cfg in PLANS.items():
-        cores_pt = cores_on(cfg['page'], data['cores'])
-        U = lift_pulpits(cfg['page'], cores_pt)
+        U = lift_pulpits(cfg['page'], cores_on(cfg['page'], data['cores']))
         data['lifts'][k] = [to_m(list(u.exterior.coords)) for u in U]
-        cut[k] = unary_union(U) if k != 'L1' else Polygon()
-        if cut[k].is_empty: continue
-        parts = []
-        for p in data['floors'][k]['parts']:
-            g0 = Polygon(*_pt(dict(p, holes=p.get('holes', [])))).buffer(0)
-            if not g0.intersects(cut[k]): parts.append(p); continue
-            g = g0.difference(cut[k])
-            for q in getattr(g, 'geoms', [g]):
-                if q.geom_type != 'Polygon' or q.area <= 20: continue
-                n = dict(p, outer=to_m(list(q.exterior.coords)), holes=[to_m(list(i.coords)) for i in q.interiors])
-                if 'zs' in p:                       # a sloped piece: heights at the new corners from the old ones
-                    from scipy.interpolate import LinearNDInterpolator
-                    P0, Z0 = np.array(p['outer']), np.array(p['zs']); P1 = np.array(n['outer'])
-                    z = LinearNDInterpolator(P0, Z0)(P1[:, 0], P1[:, 1]); bad = np.isnan(z)
-                    if bad.any(): z[bad] = Z0[((P1[bad, None, :] - P0[None]) ** 2).sum(2).argmin(1)]
-                    n['zs'] = [round(float(v), 3) for v in z]
-                parts.append(n)
-        data['floors'][k]['parts'] = parts
-    return cut
 
 _WALL_MASS = {}
 def wall_mass(page, t=0.2):
@@ -804,8 +784,7 @@ def main():
     level1(data, env)
     data['core_levels'] = core_levels(data['cores'])
     data['drum_stairs'] = drum_stairs()
-    lifts = cut_lifts(data)
-    l2_flat = l2_flat.difference(lifts['L2'])
+    lift_outlines(data)
     data['l2l'] = dict(source_page=36, parts=data['floors']['L2']['parts'])
     data['floors']['L2']['parts'] = [dict(z=LEVELS['E2'], outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
                                      for g in getattr(l2_flat, 'geoms', [l2_flat]) if g.geom_type == 'Polygon' and g.area > 20]
