@@ -444,30 +444,6 @@ function ribRoofline(fp) {
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
     return { pts, cum, S: cum[cum.length - 1] || 1 };
 }
-// point + upward unit normal on the roofline at arc length s
-function roofAt(RL, s) {
-    const { pts, cum, S } = RL;
-    s = Math.max(0, Math.min(S, s));
-    let lo = 0, hi = pts.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] < s) lo = m; else hi = m; }
-    const t = (s - cum[lo]) / ((cum[hi] - cum[lo]) || 1);
-    const x = pts[lo].x + t * (pts[hi].x - pts[lo].x);
-    const y = pts[lo].y + t * (pts[hi].y - pts[lo].y);
-    let tx = pts[hi].x - pts[lo].x, ty = pts[hi].y - pts[lo].y;
-    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-    let nx = -ty, ny = tx;
-    if (ny < 0) { nx = -nx; ny = -ny; }            // keep it pointing up
-    return { x, y, nx, ny };
-}
-function arcAtX(RL, x) {
-    const { pts, cum, S } = RL;
-    if (x <= pts[0].x) return 0;
-    if (x >= pts[pts.length - 1].x) return S;
-    let lo = 0, hi = pts.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].x < x) lo = m; else hi = m; }
-    const t = (x - pts[lo].x) / ((pts[hi].x - pts[lo].x) || 1);
-    return cum[lo] + t * (cum[hi] - cum[lo]);
-}
 
 // ============================================================
 //  Roof-envelope masters — the three scoops and the wall→shell are the ACTUAL

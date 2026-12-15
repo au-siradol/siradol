@@ -1125,32 +1125,9 @@
     const diam = (d, zf) => Array.from({ length: 33 }, (_, i) => { const x = d[0] - d[2] + 2 * d[2] * i / 32, s = Math.abs(x - d[0]) / d[2]; return [x, zf(s)]; });
     // pressure that keeps every skin of a cushion taut under the design load (kN/m²)
     const cushionP = q => q + 0.3;
-    const rowDisks = (L, W) => { const n = Math.max(1, Math.floor(W / L)); return Array.from({ length: n }, (_, k) => [L / 2, (k + 0.5) * W / n, L / 2]); };
     const UV = (x, y, r) => [2 * (x - r[0]) / (r[2] - r[0]) - 1, 2 * (y - r[1]) / (r[3] - r[1]) - 1];
-    // depth of a buttress behind a masonry pier, from statics: horizontal thrust Hx at height z and vertical load V on a
-    // tp × tp pier; the least depth for which the resultant falls in the middle third of the base, so no joint opens (Heyman)
-    function buttressDepth(Hx, V, z, tp, bw, g = 20) {
-        const res = bd => { const Wp = g * tp * tp * z, Wb = g * bw * bd * z, N = Wp + Wb + V, B = tp + bd; return { B, e: (Wp * (bd + tp / 2) + Wb * bd / 2 + V * (bd + tp / 2) - Hx * z) / N }; };
-        let bd = 0; while (res(bd).e < res(bd).B / 3 && bd < 80) bd += 0.1;
-        return Object.assign({ bd: +bd.toFixed(1) }, res(bd));
-    }
     // how a system's thrust is taken, where it can be chosen (Engel p.113: buttressed, tied, continuous); d = the default
     const modeOf = (id, d) => (S.tm && S.tm[id]) || d;
-    // side rooms as buttresses (Engel p.113, 'continuous'; the side bays of the Basilica of Maxentius): beside the hall, every s,
-    // a cross wall from the hall's edge (wall or pier ti) to an outer wall a further out — each cross wall is a buttress as deep
-    // as the side room — and the rooms between them vaulted.
-    // trans: the room vaults span from cross wall to cross wall (semicircles, rise fr = s/2), so their thrusts meet each other and the outer
-    // wall carries only weight; otherwise a side vault spans from the hall's edge to the outer wall (rise fr = a/4).
-    // tc = the least cross wall for which the resultant of the thrust Hb (per cross wall, at the springing H), the main vault's
-    // Vb, the walls, the room vault with its fill and the cross wall's own weight falls inside the middle third of its base
-    // (masonry rule, J. Heyman, The Stone Skeleton, 1995). wi: weight of what stands on the hall's edge over one spacing s
-    function aisleButtress(Hb, Vb, H, ti, a, s_, q, wi, fr, trans, g = 20) {
-        // the outer wall stands to the springing; no fill over the room vaults is counted (on the safe side)
-        const hO = H, to = Math.max(0.4, Math.min(ti, a / 10)), B = ti + a + to, Wo = g * to * s_ * hO, Wa = q * a * s_;
-        const res = tc => { const Wc = g * tc * a * (trans ? H : H + 2 * fr / 3), N = Vb + wi + Wo + Wa + Wc; return { N, e: (Vb * B + wi * (B - ti / 2) + Wo * to / 2 + (Wa + Wc) * (to + a / 2) - Hb * H) / N }; };
-        let tc = 0.4; while (res(tc).e < B / 3 && tc < s_) tc += 0.05;
-        return Object.assign({ tc: +tc.toFixed(2), to, fa: fr, hO, B, s: s_ }, res(tc));
-    }
     // a way in: a door gap w wide and h high, sized for the clear height H and the gap it has to fit in
     const doorOf = (H, gap = 99) => ({ w: +Math.min(2.4, Math.max(1, gap - 0.6)).toFixed(2), h: +Math.min(3, Math.max(2.1, H - 1.5), H - 0.4).toFixed(2) });
     // a wall box [x0, x1, y0, y1, z0, z1] running along 'x' or 'y', split round its doors [[centre, w, h]]: full-height pieces
@@ -1161,49 +1138,6 @@
         for (const [c, w, h] of doors.slice().sort((p, q) => p[0] - q[0])) { const lo = Math.max(a, c - w / 2), hi = c + w / 2; if (lo > a + 1e-6) put(a, lo, box[4]); put(lo, hi, box[4] + h, { bottom: true, skip: along === 'y' ? ['y0', 'y1'] : ['x0', 'x1'] }); a = hi; }
         if (box[k + 1] > a + 1e-6) put(a, box[k + 1], box[4]);
         return out;
-    }
-    // a buttress against a wall tw thick, one every s along it, bw wide: bd = the least depth for which the resultant of the thrust
-    // Hb at the springing H, the vault's Vb (on the wall's inner edge), the wall's and the buttress's weight falls inside the
-    // middle third of the base tw + bd (masonry rule, J. Heyman, The Stone Skeleton, 1995)
-    function wallPier(Hb, Vb, H, tw, s_, bw, g = 20) {
-        const res = bd => { const B = tw + bd, Ww = g * tw * s_ * H, Wb = g * bw * bd * H, N = Vb + Ww + Wb; return { B, e: (Vb * B + Ww * (bd + tw / 2) + Wb * bd / 2 - Hb * H) / N }; };
-        let bd = 0; while (res(bd).e < res(bd).B / 3 && bd < 60) bd += 0.1;
-        return Object.assign({ bd: +bd.toFixed(1) }, res(bd));
-    }
-    // a cross wall under a side vault, from p0 (hall side) to p1 (outer side), tc thick, up to the springing (the vault covers
-    // the rest of its height); it goes in with the boxes, so plan and section show it
-    function crossWall(boxes, p0, p1, tc, H) {
-        // 2 cm short of the walls at both ends, so no face of it lies in the plane of theirs (the depth order cannot tell those apart)
-        const g_ = 0.02, dx = Math.sign(p1[0] - p0[0]), dy = Math.sign(p1[1] - p0[1]); p0 = [p0[0] + dx * g_, p0[1] + dy * g_]; p1 = [p1[0] - dx * g_, p1[1] - dy * g_];
-        const vx = p0[0] === p1[0], h = tc / 2;
-        boxes.push(vx ? [p0[0] - h, p0[0] + h, Math.min(p0[1], p1[1]), Math.max(p0[1], p1[1]), 0, H, { skip: ['y0', 'y1'] }] : [Math.min(p0[0], p1[0]), Math.max(p0[0], p1[0]), p0[1] - h, p0[1] + h, 0, H, { skip: ['x0', 'x1'] }]);
-    }
-    // the side vaults as modules of a surface: a strip along each edge given (rect), rising a/4 across its width
-    const aisleMod = (x0, y0, x1, y1, fa, H, across) => ({ rect: [x0, y0, x1, y1], kind: 'shellx', ni: across === 'x' ? 6 : Math.max(6, Math.round((x1 - x0) / 2)), nj: across === 'x' ? Math.max(6, Math.round((y1 - y0) / 2)) : 6,
-        z: (x, y) => H + fa * ell(across === 'x' ? (x - x0) / (x1 - x0) : (y - y0) / (y1 - y0)) });
-    const cornerMod = (x0, y0, x1, y1, fa, H) => ({ rect: [x0, y0, x1, y1], kind: 'shellx', ni: 6, nj: 6, z: (x, y) => H + fa * Math.max(ell((x - x0) / (x1 - x0)), ell((y - y0) / (y1 - y0))) });
-    // thrust arrows for a row of bays on piers: across the hall at an interior pier (both bays), diagonally at an end pier
-    function pierForces(L, H, rs, Hx1, Hy1) {
-        const ys = [...new Set(rs.flatMap(([, y0, , y1]) => [y0, y1]))], F = [];
-        if (ys.length > 2) { const y = ys[Math.floor(ys.length / 2)]; F.push({ p: [0, y, H], d: [-1, 0], v: 2 * Hx1, u: 'kN' }, { p: [L, y, H], d: [1, 0], v: 2 * Hx1, u: 'kN' }); }
-        const n = Math.hypot(Hx1, Hy1) || 1; F.push({ p: [0, ys[0], H], d: [-Hx1 / n, -Hy1 / n], v: n, u: 'kN' });
-        return F;
-    }
-    // piers with their buttresses for a row of vaulted bays L × b; thrust per corner from one bay: across Hx1, along Hy1; load per corner V1
-    function vaultPiers(L, H, rs, tp, Hx1, Hy1, V1) {
-        const ys = [...new Set(rs.flatMap(([, y0, , y1]) => [y0, y1]))], W_ = ys[ys.length - 1], bw = 2 * tp / 3, boxes = [], info = [];
-        for (const y of ys) {
-            const end = y === ys[0] || y === W_, nb = end ? 1 : 2, bx = buttressDepth(nb * Hx1, nb * V1, H, tp, bw), by = end ? buttressDepth(Hy1, V1, H, tp, bw) : null;
-            info.push({ y, bx, by });
-            for (const [x0, x1, dir] of [[-tp, 0, -1], [L, L + tp, 1]]) {
-                const at = bx.bd > 0 ? { [dir < 0 ? 'x0' : 'x1']: [y - bw / 2, y + bw / 2] } : {};
-                boxes.push([x0, x1, y - tp / 2, y + tp / 2, 0, H, at]);
-                if (bx.bd > 0) boxes.push(dir < 0 ? [x0 - bx.bd, x0, y - bw / 2, y + bw / 2, 0, H] : [x1, x1 + bx.bd, y - bw / 2, y + bw / 2, 0, H]);
-                if (by && by.bd > 0) { const xc = (x0 + x1) / 2, sgn = y === ys[0] ? -1 : 1; boxes.push([xc - bw / 2, xc + bw / 2, sgn < 0 ? y - tp / 2 - by.bd : y + tp / 2, sgn < 0 ? y - tp / 2 : y + tp / 2 + by.bd, 0, H]); }
-            }
-        }
-        const bxi = info.find(i => !i.by) || info[0], bye = info[0];
-        return { boxes, forces: pierForces(L, H, rs, Hx1, Hy1), note: `Buttresses from statics, not a rule of thumb: ${info.length > 2 ? `interior piers ${f1_(bxi.bx.bd)} m deep across the hall, ` : ''}end piers ${f1_(bye.bx.bd)} m across and ${f1_(bye.by.bd)} m along — the least depths that keep the resultant of thrust, vault load and masonry weight inside the middle third of each base (masonry rule, J. Heyman, The Stone Skeleton, 1995).` };
     }
     // polar parameter t over a w × h rectangle, piecewise so that t = 1/8, 3/8, 5/8, 7/8 fall exactly on its corners
     const angT = (t, w, h) => { const c = Math.atan2(h, w), K = [0, c, Math.PI / 2, Math.PI - c, Math.PI, Math.PI + c, 1.5 * Math.PI, 2 * Math.PI - c, 2 * Math.PI], u = ((t % 1) + 1) % 1 * 8, k = Math.min(7, Math.floor(u)); return K[k] + (K[k + 1] - K[k]) * (u - k) + (t >= 1 ? 2 * Math.PI : 0); };
@@ -2158,8 +2092,6 @@
     const foldYs = (W, b) => { const n = Math.max(2, Math.round(W / b / 2) * 2), bb = W / n; return { n, bb, ys: Array.from({ length: n + 1 }, (_, k) => k * bb) }; };
     const quad = (a, b, c, d, cl = 'solid') => ({ c: cl, pts: [a, b, c, d] });
     const tri = (a, b, c, cl = 'solid') => ({ c: cl, pts: [a, b, c] });
-    // the smallest span S of a parabolic arch of rise r·S that still clears H over the full hall
-    const archSpan = (L, H, r) => (H / r + Math.sqrt((H / r) ** 2 + 4 * L * L)) / 2;
     const withZone = (r, H) => Object.assign(r, { zone: r.topOverride - H });
     // ties that take the thrust of a vault or shell standing on columns (columns alone cannot):
     // across the hall between each pair of opposite eave columns …
@@ -3047,11 +2979,6 @@
     }
     // resample a polyline at roughly spacing a, keeping its corners
     const resamplePath = (P, a) => { const out = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const n = Math.max(1, Math.round(Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) / a)); for (let k = 1; k <= n; k++) out.push(lerp2(P[i], P[i + 1], k / n)); } return out; };
-    // a spherical cap over the hall's circle: base radius R at height H, rise f
-    function capOf(L, W, H, fr = 1 / 3) {
-        const d = hallDisk(L, W), R = d[2], f = R * fr, Rs = (R * R + f * f) / (2 * f), zc = H + f - Rs;
-        return { d, R, f, Rs, zc, P: (rho, th) => [d[0] + rho * Math.cos(th), d[1] + rho * Math.sin(th), zc + Math.sqrt(Math.max(0, Rs * Rs - rho * rho))] };
-    }
     // a spherical cap springing from the ground (Engel pp.152–155 draw truss domes standing on the ground): rise Ø/6 of its
     // base, the base widened until the dome stands H above the hall's corners (the half-diagonal Rh from the centre)
     function groundCap(L, W, H) {
@@ -3747,11 +3674,6 @@
         for (let k = 1; k < n; k++) E.push(Math.max(E[k - 1], (E[k - 1] + C) * D(k) / D(k - 1)));
         return E;
     }
-    // what the rows add up to: the steps, the rake at the front and at the back, and how many steps need a guard (> 0.50 m)
-    function rakeOf(Z, T) {
-        const st = Z.slice(1).map((z, k) => z - Z[k]), deg = x => Math.atan(x / T) * 180 / Math.PI;
-        return st.length ? { first: st[0], last: st[st.length - 1], degFirst: deg(st[0]), degLast: deg(st[st.length - 1]), guards: st.filter(x => x > 0.5 + 1e-9).length } : { first: 0, last: 0, degFirst: 0, degLast: 0, guards: 0 };
-    }
     const rakeWords = (rk, sg) => sg.linear ? `a linear rise of ${Math.round(rk.first * 100)} cm a row (${Math.round(rk.degFirst)}°)` : `a parabolic rise from ${Math.round(rk.first * 100)} cm (${Math.round(rk.degFirst)}°) to ${Math.round(rk.last * 100)} cm (${Math.round(rk.degLast)}°) a row`;
     const seatFace = (pts, c) => ({ pts, c });
     // rows of seats out from a front edge, as distances d from it and floor levels z: by sightlines (or a linear rise for a
@@ -3941,14 +3863,6 @@
         for (const r of results) { x0 = Math.min(x0, r.foot[0]); x1 = Math.max(x1, r.foot[1]); y1 = Math.max(y1, r.top); }
         return { x0, x1, y1 };
     }
-    function partsSVG(parts, sw, ghost = false) {
-        return parts.map(p => {
-            const d = p.pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(3)},${(-y).toFixed(3)}`).join('') + (p.t === 'poly' ? 'Z' : '');
-            const cls = ghost ? 's-ghost' : 's-' + p.c;
-            const w = p.c === 'thin' || p.c === 'cable' ? sw * 0.55 : p.c === 'tie' ? sw * 0.9 : sw * 0.9;
-            return `<path d="${d}" class="${cls}" stroke-width="${ghost ? sw * 1.1 : w}" vector-effect="none"/>`;
-        }).join('');
-    }
     function supportLocations(r) {
         const p=r.plan||{}, out=[...(p.posts||[]),...(p.supportPoints||[]),...(p.anchors||[])];
         if(p.colsX) for(const x of p.colsX) for(const y of ysOf(S.W,p.s)) out.push([x,y,0]);
@@ -4129,22 +4043,6 @@
         const labelY=-bottom+fs*(detail&&!r.sys.ref?3.4:1.6);
         const notes=labels.map((t,i)=>`<text x="${lo}" y="${labelY+fs*1.45*i}" font-size="${fs}" fill="#666">${esc(t)}</text>`).join('');
         return `<svg viewBox="${lo-pad} ${-top-pad} ${width} ${top-bottom+2*pad+extra}" role="img" aria-label="Section ${axis}–${axis}, ${location.label}, with visible structure beyond"><g class="section-beyond">${beyond.body}</g>${r.sys.ref?'':ec.svg}<line class="s-ground" x1="${lo-pad}" x2="${hi+pad}" y1="0" y2="0" stroke-width="${sw}"/><path class="section-cut" d="${path}" fill="none" stroke="#111" stroke-width="${sw*1.6}" stroke-linejoin="round"/>${dims}${notes}</svg>`;
-    }
-    function sectionSVG(r, box, opts = {}) {
-        const { big = false, ghost = null } = opts;
-        const span = box.x1 - box.x0, padX = big ? span * 0.24 + 3 : span * 0.04 + 1;
-        const vx0 = box.x0 - padX, vw = span + 2 * padX;
-        const sw = vw / (big ? 700 : 300), fs = vw / (big ? 62 : 30);
-        const padTop = big ? box.y1 * 0.16 + fs * 3 : box.y1 * 0.08 + 0.6, padBot = big ? fs * 4.6 : 0.8;
-        const vy0 = -(box.y1 + padTop), vh = box.y1 + padTop + padBot;
-        let s = `<svg viewBox="${vx0} ${vy0} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet">`;
-        if (r.foot[0] < -0.5 || r.foot[1] > S.L + 0.5) s += `<rect class="s-foot" x="${r.foot[0]}" y="0" width="${r.footW}" height="${padBot * 0.35}"/>`;
-        s += `<rect class="s-box" x="0" y="${-S.H}" width="${S.L}" height="${S.H}" stroke-width="${sw}"/>`;
-        s += `<line class="s-ground" x1="${vx0}" x2="${vx0 + vw}" y1="0" y2="0" stroke-width="${sw}"/>`;
-        if (ghost) s += partsSVG(ghost.parts, sw, true);
-        s += partsSVG(r.parts, sw);
-        if (big) s += dims(r, box, sw, fs, padBot);
-        return s + '</svg>';
     }
     function dimV(x, ya, yb, text, sw, fs, left) {
         const t = fs * 0.35;
@@ -4538,7 +4436,7 @@
         const L = S.L, W = S.W, env = envGeom(), fz = (x, y) => env ? env.floor(x, y) : 0, clear = 1;
         const x0 = env ? env.eye.x : L / 2, y0 = env ? env.eye.y : W / 4, z = fz(x0, y0) + 1.68;
         const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = a => Math.hypot(a[0], a[1], a[2]);
+        const len = a => Math.hypot(a[0], a[1], a[2]);
         const segD = (p, a, b) => { const ab = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1))); return len(sub(p, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t])); };
         // distance to a flat polygon: to its plane when the foot falls inside it (even–odd, so L- and Π-shaped outlines work), else to its edges
         const polyD = (p, P) => {

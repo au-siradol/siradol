@@ -1997,37 +1997,6 @@
            boundary from its far anchor back to its near one, once each way round.
            Taken to the wall's CENTRELINE, the ordinary convention for a party
            wall, so the two areas sum to the plate. */
-        function splitPlateByWall(verts, nodes) {
-            const n = verts.length;
-            if (n < 3 || nodes.length < 2) return null;
-            const edgeOf = q => {
-                let best = -1, bd = Infinity;
-                for (let i = 0; i < n; i++) {
-                    const d = pointToSegmentDistance(q, verts[i], verts[(i + 1) % n]);
-                    if (d < bd) { bd = d; best = i; }
-                }
-                return bd < 0.25 ? best : -1;
-            };
-            const A = nodes[0], B = nodes[nodes.length - 1];
-            const ea = edgeOf(A), eb = edgeOf(B);
-            if (ea < 0 || eb < 0 || ea === eb) return null;
-
-            const ring = (from, to, step) => {        // boundary vertices, in order
-                const out = [];
-                for (let k = 1; k <= n; k++) {
-                    const i = ((from + step * k) % n + n) % n;
-                    out.push(verts[i]);
-                    if (i === to) break;
-                }
-                return out;
-            };
-            const fwd = ring(eb, ea, 1);              // leaving B over vertex eb+1
-            const bwd = ring(eb + 1, (ea + 1) % n, -1);
-            const a1 = polygonArea(nodes.concat(fwd));
-            const a2 = polygonArea(nodes.concat(bwd));
-            if (!isFinite(a1) || !isFinite(a2)) return null;
-            return { a: a1, b: a2, firstVertex: fwd[0] };
-        }
 
         function polygonArea(poly) {
             let area = 0;
