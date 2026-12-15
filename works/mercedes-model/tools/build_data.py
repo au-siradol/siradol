@@ -535,11 +535,16 @@ def lift_pulpits(page, cores_pt):
     return out
 
 def cut_lifts(data):
-    """the lifts are not modelled (the user, 2026-12-14): their U is cut out of every floor, Level 1 to 8"""
+    """the lifts are not modelled (the user, 2026-12-14): their U is cut out of every floor, Level 2
+    to 8; Level 1's floor is whole there (the user, 2026-12-15).  Every level's U is kept in
+    data['lifts'] (m), so that the plan lines round the lifts can be left out (plan_lines.py)"""
     cut = {}
+    data['lifts'] = {}
     for k, cfg in PLANS.items():
         cores_pt = cores_on(cfg['page'], data['cores'])
-        cut[k] = unary_union(lift_pulpits(cfg['page'], cores_pt))
+        U = lift_pulpits(cfg['page'], cores_pt)
+        data['lifts'][k] = [to_m(list(u.exterior.coords)) for u in U]
+        cut[k] = unary_union(U) if k != 'L1' else Polygon()
         if cut[k].is_empty: continue
         parts = []
         for p in data['floors'][k]['parts']:

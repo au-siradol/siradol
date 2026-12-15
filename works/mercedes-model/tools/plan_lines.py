@@ -6,7 +6,7 @@ them on the top of that level's floor pieces (flat or sloped) in mbm-data.js, 2 
 (on Level 1 also on the seating rows and escalator steps in its voids, and on the round
 void's stair each plan draws whole).  Level 2L: p.36 on Level 2's own levels, p.37 on the
 +14.22 mezzanine.
-Lines over no floor (voids, outside) are dropped.
+Lines over no floor (voids, outside) are dropped, and so are those round the glass lifts.
 
 Writes outputs/mbm-ref/plans/plan-<level>.js.  These are the book's drawings: they stay
 out of git, and works/mercedes-plans.html shows them only where the files exist.
@@ -77,8 +77,17 @@ def strokes(page):
             out.append(([((x - CX) / PT_PER_M, -(y - CY) / PT_PER_M) for x, y in poly], w))
     return out
 
-def drape(polyline, surf):
-    """pieces [(x, y, z) ...] of the polyline lying on a floor"""
+def lift_zone(data, k):
+    """where the plan lines round the glass lifts lie (m): each lift's U, 0.35 m wider, less the
+    cores on that plan (their walls keep their lines).  The user (2026-12-15): no lift lines."""
+    key = {'2L': 'L2'}.get(k, k)
+    U = [Polygon(r).buffer(0.35) for r in data.get('lifts', {}).get(key, [])]
+    if not U: return None
+    cores = [Polygon(c['outer']).buffer(0) for c in data['core_levels'] if c['page'] == PAGES[k]]
+    return shapely.unary_union(U).difference(shapely.unary_union(cores)) if cores else shapely.unary_union(U)
+
+def drape(polyline, surf, skip=None):
+    """pieces [(x, y, z) ...] of the polyline lying on a floor (and not in skip)"""
     pts = []
     for (x0, y0), (x1, y1) in zip(polyline, polyline[1:]):
         n = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / STEP))
@@ -90,6 +99,8 @@ def drape(polyline, surf):
     for g, zf in surf:
         inside = shapely.contains_xy(g, P[:, 0], P[:, 1]) & np.isnan(z)
         if inside.any(): z[inside] = zf(P[inside, 0], P[inside, 1])
+    if skip is not None:
+        z[shapely.contains_xy(skip, P[:, 0], P[:, 1])] = np.nan
     pieces, cur = [], []
     for (x, y), zz in zip(P, z):
         if np.isnan(zz) or (cur and abs(zz - cur[-1][2]) > JUMP):
@@ -105,9 +116,10 @@ def build(k, data):
     if k == '2L':                                     # the +14.22 mezzanine with its own plan, p.37
         jobs.append((37, flat_tops([dict(p, z=data['mezzanine']['z']) for p in data['mezzanine']['parts']])))
     segs = {'heavy': [], 'light': []}
+    skip = lift_zone(data, k)
     for page, surf in jobs:
         for line, w in strokes(page):
-            for piece in drape(line, surf):
+            for piece in drape(line, surf, skip):
                 arr = segs['heavy' if w >= HEAVY else 'light']
                 for a, b in zip(piece, piece[1:]):
                     arr += [round(a[0], 2), round(a[1], 2), round(a[2] + LIFT, 3),
