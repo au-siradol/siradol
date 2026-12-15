@@ -612,7 +612,8 @@ def core_outline(W, rect, join=1.0, reach=0.8, door=3.0, share=0.3):
     return C.simplify(0.02 * PT_PER_M)
 
 # the user's own picks (pick_lines.py page): for a core on a plan, the thick grey wall pieces
-# to use, each named by a point inside it (pt).  Without a pick, core_outline finds them.
+# to use, each named by a point inside it (pt), less any 'drop' areas (pt) the user left out of
+# them.  Without a pick, core_outline finds them.
 PICKS = json.load(open(os.path.join(HERE, 'picks.json'))) if os.path.exists(os.path.join(HERE, 'picks.json')) else []
 
 def core_on(page, name, rect_m):
@@ -624,6 +625,9 @@ def core_on(page, name, rect_m):
             pts = [Point(*q) for q in p['walls']]
             chosen = [g for g in W if any(g.buffer(0.02 * PT_PER_M).contains(q) for q in pts)]
             assert len(chosen) == len({id(g) for g in chosen}) and len(chosen) >= 1, ('pick not found', p['job'])
+            if p.get('drop'):                              # parts of a picked piece the user left out
+                cut = unary_union([Polygon(d) for d in p['drop']])
+                chosen = [q for g in chosen for q in _polys(g.difference(cut)) if q.area > 0.05 * PT_PER_M ** 2]
             return core_outline(chosen, rect, join=1000)   # only the picked walls, all of them
     return core_outline(W, rect)
 

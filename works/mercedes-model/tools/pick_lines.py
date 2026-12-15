@@ -123,6 +123,7 @@ def extract(job, page, spot):
                           pts=rp(q.exterior.coords), holes=[rp(h.coords) for h in q.interiors],
                           sel=j in used))
     # -- the model's outline now (mbm-data.js)
+    drop = [d for p in picks for d in p.get('drop', [])] if rect is not None else []
     model = []
     if rect is not None:
         s = open(os.path.join(HERE, '..', 'mbm-data.js')).read()
@@ -137,7 +138,7 @@ def extract(job, page, spot):
     pix = doc[page - 1].get_pixmap(matrix=fitz.Matrix(ZOOM, ZOOM), clip=fitz.Rect(*bx))
     pix.save(os.path.join(OUT, job + '.png'))
     json.dump(dict(job=job, label=label, page=page, box=[round(v, 2) for v in bx], pt_per_m=K,
-                   centre=[CX, CY], top_pen=top, kinds=kinds, items=items, model=model),
+                   centre=[CX, CY], top_pen=top, kinds=kinds, items=items, model=model, drop=drop),
               open(os.path.join(OUT, job + '.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
     print(job, label, len(items), 'pieces,', len(used), 'used by the model now')
     return dict(job=job, label=label)
@@ -175,7 +176,7 @@ button:hover{border-color:#111}
 <div id="side">
   <div><h1 id="title">เลือกเส้นจากผัง</h1><div class="sub" id="label"></div></div>
   <div class="jobs" id="jobs"></div>
-  <div class="help">กดที่เส้นหรือพื้นที่เพื่อสลับ เอา / ไม่เอา · เส้นเข้ม = เอา · เส้นจาง = ไม่เอา · หมุนล้อเมาส์เพื่อซูม ลากเพื่อเลื่อน · เส้นประดำ = ขอบ core ในโมเดลตอนนี้</div>
+  <div class="help">กดที่เส้นหรือพื้นที่เพื่อสลับ เอา / ไม่เอา · เส้นเข้ม = เอา · เส้นจาง = ไม่เอา · หมุนล้อเมาส์เพื่อซูม ลากเพื่อเลื่อน · เส้นประดำ = ขอบ core ในโมเดลตอนนี้ · ลายขีดเทา = ส่วนที่ตัดทิ้ง</div>
   <div id="kinds"></div>
   <div id="info">ชี้ที่เส้นเพื่อดูว่าเป็นเส้นอะไร</div>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -222,6 +223,9 @@ fetch(job + '.json').then(r => r.json()).then(D => {
     g.addEventListener('mouseleave', () => { vis.setAttribute('stroke', k.color); });
     nodes[it.id] = {it, g, vis};
   }
+  const pat = el('pattern', {id: 'hatch', width: 1.2, height: 1.2, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)'}, svg.querySelector('defs'));
+  el('line', {x1: 0, y1: 0, x2: 0, y2: 1.2, stroke: '#555', 'stroke-width': .25}, pat);
+  for (const ring of D.drop || []) el('path', {d: 'M' + ring.map(p => p.join(',')).join('L') + 'Z', fill: 'url(#hatch)', stroke: '#555', 'stroke-width': .2, 'clip-path': 'url(#spot)'}, gM);
   for (const ring of D.model) el('path', {d: 'M' + ring.map(p => p.join(',')).join('L') + 'Z', fill: 'none', stroke: '#000', 'stroke-width': .35, 'stroke-dasharray': '1.2 .8'}, gM);
   function info(it) {
     const k = kinds[it.kind];

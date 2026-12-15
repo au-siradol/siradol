@@ -137,15 +137,19 @@ Readings:
   hatch strips, merged here and kept where thicker than 0.2 m. The walls reaching 0.6 m inside the
   core's rectangle, and walls within 1 m of them, up to 0.8 m past the rectangle, are its walls.
   The edge is their outer face as drawn, every jog kept; the rooms they enclose are core; an
-  opening up to 3 m is closed by a straight line from wall end to wall end. Known doubts: on p. 36
-  the south core's edge runs round its stair (the wall above it is thinner than 0.2 m) and the
-  east core takes in the WC walls below it.
+  opening up to 3 m is closed by a straight line from wall end to wall end. The doubts this
+  left on pp. 35-36 were settled by the user's picks (below).
 - **The user's picks**: `tools/pick_lines.py` draws a spot of a plan with its own lines sorted by
   kind (pen width, the grey wall pieces), on a page in `outputs/mbm-ref/pick/` (not in git), where
   the user picks what to use and saves `pick-<job>.json`. The picks go into `tools/picks.json`
-  (a point inside each chosen wall piece); `core_on` then builds that core on that plan from the
-  picked walls only. So far: the north-west core on p. 35 (Level 1) from two pieces, without the
-  small room to its north (91.5 to 78.3 m²).
+  (a point inside each chosen wall piece, and any `drop` area the user ringed to leave out of a
+  piece); `core_on` then builds that core on that plan from the picked walls only. So far:
+  - p. 35 (Level 1), north-west core: two pieces, without the small room to its north (91.5 to
+    78.3 m²);
+  - p. 36 (Level 2), south core: two pieces, the same as the automatic reading (58.8 m²);
+  - p. 36, east core: one piece, less the round void's curved wall (cut along the outer face of
+    the core's east wall) and the walls on by the WCs (cut along the lower face of the cross wall
+    under the lift), so the core ends at that cross wall (84.9 to 78.0 m²).
 - **Level 2** is flat at +11.34 (the user's choice). Its own levels (trough +10.24, bank to +13.50,
   offices +10.62, landing +11.52, the slot to Level 1) are kept as **Level 2L** (`l2l` in the data),
   shown with the +14.22 mezzanine (its lines from p. 37). They are kept apart so each floor joining
