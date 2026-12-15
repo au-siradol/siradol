@@ -54,7 +54,7 @@ canvas#view:focus { outline: none; }
       <button type="button" class="tog" id="tRoof" title="Show or hide the roof (+45.26 to +46.51, p. 56); the atrium glass roof stays open">Roof</button>
     </span>
   </div>
-  <p class="note">Floors traced from the plans (PDF pp. 34&ndash;43), levels and scale from the main-axis section (p. 56), facade profile from the sections. No glass, as in the white study model.</p>
+  <p class="note">Study reconstruction from the supplied book. <a href="mercedes-model/twist-section.html">Twist section: PDF 85&ndash;86</a>. Full Twist placement and connecting surfaces remain under verification.</p>
 </div>
 
 <script src="mercedes-model/mbm-data.js"></script>
@@ -64,7 +64,7 @@ canvas#view:focus { outline: none; }
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const D = window.MBM;
 const L = D.levels;
@@ -84,7 +84,12 @@ const levelZ = k => D.legend_z[k];          // Legend floor levels read on the p
 
 /* ---------- outline as a function of angle ---------- */
 const R = D.radius;
-function rAt(a) { a = ((a % 360) + 360) % 360; const i = Math.floor(a), f = a - i; return R[i] * (1 - f) + R[(i + 1) % 360] * f; }
+function rAt(a) {
+  a = ((a % 360) + 360) % 360;
+  const i = Math.floor(a), t = a - i;
+  const p0 = R[(i + 359) % 360], p1 = R[i], p2 = R[(i + 1) % 360], p3 = R[(i + 2) % 360];
+  return p1 + .5 * t * (p2 - p0 + t * (2*p0 - 5*p1 + 4*p2 - p3 + t * (3*(p1-p2) + p3-p0)));
+}
 function P(a) { const t = a * Math.PI / 180, r = rAt(a); return new THREE.Vector2(r * Math.cos(t), r * Math.sin(t)); }
 function inward(a) { const t = P(a + 0.25).sub(P(a - 0.25)).normalize(); return new THREE.Vector2(-t.y, t.x); }
 const W3 = (v2, z) => new THREE.Vector3(v2.x, z, -v2.y);      // plan (x, north) + height -> three.js
@@ -122,7 +127,7 @@ function slab(part, z0, z1) {
   for (const h of part.holes || []) sh.holes.push(new THREE.Path(h.map(([x, n]) => new THREE.Vector2(x, n))));
   const g = new THREE.ExtrudeGeometry(sh, { depth: z1 - z0, bevelEnabled: false, curveSegments: 1 });
   g.rotateX(-Math.PI / 2); g.translate(0, z0, 0);
-  return g.index ? g.toNonIndexed() : g;
+  return toCreasedNormals(g, Math.PI / 6);
 }
 const clean = g => { if (g.getAttribute('uv')) g.deleteAttribute('uv'); return g; };
 
@@ -158,20 +163,21 @@ const solid = [];
 const env = { outer: D.envelope, holes: [] };
 // The section pp.44–49 shows occupied space below the entrance floor.
 // Remove the previous fictitious solid plinth; retain the Level 1 plate.
-solid.push(slab(env, L.E0 - SLAB, L.E0));
-for (const part of D.floors.L1.parts) solid.push(slab(part, L.E1 - SLAB, L.E1));
+solid.push(slab(D.ground_plan, L.E0 - SLAB, L.E0));
+for (const room of D.ground_rooms || []) solid.push(slab(room, L.E0 - SLAB, L.E0));
+for (const part of D.floors.L1.parts) solid.push(slab(part, part.z - SLAB, part.z));
 for (const part of D.mezzanine.parts)
   solid.push(slab(part, D.mezzanine.z - SLAB, D.mezzanine.z));
 for (const [k, f] of Object.entries(D.floors)) {
   if (k === 'L1') continue;                                          // the plinth top is the Level 1 floor
-  for (const part of f.parts)                                       // each part at its plan level; sloped parts follow their marks
+  for (const part of (k === "L2" ? D.l2l.parts : f.parts))                                       // each part at its plan level; sloped parts follow their marks
     solid.push(part.zs ? slopedSlab(part) : slab(part, part.z - SLAB, part.z));
 }
 // roof: the outline less the atrium (glass roof left open, as the model) and the L8 terrace
 const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
 const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
 // cores: the three, Level 0 to the roof
-for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
+for (const part of (D.core_walls || D.core_levels)) solid.push(slab(part, part.z0, part.z1));
 // Legend rooms: sloped edge at the Legend floor, closed wall up to the floor two levels higher (or the roof)
 for (const [k, spans] of Object.entries(D.spans)) {
   if (k === 'terrace') continue;
@@ -243,7 +249,7 @@ function setView(v) {
     // inside the wedge: cross(uA, p) >= 0 and cross(p, uB) >= 0, with p = (X, -Z) in plan
     clipA.set(new THREE.Vector3(ay, 0, ax), 0);
     clipB.set(new THREE.Vector3(-by, 0, -bx), 0);
-    camera.position.set(gx * 150, 32, -gy * 150);
+    camera.position.set(gx * 205, 44, -gy * 205);
     controls.target.set(0, 22, 0);
   } else {
     clipA.set(new THREE.Vector3(1, 0, 0), 1e6); clipB.set(new THREE.Vector3(1, 0, 0), 1e6);

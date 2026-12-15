@@ -30,7 +30,9 @@ Page 56 is a collage of three strips at two scales. Only the top strip, which ca
 ## Readings (not stated in the book)
 
 - The cores are the smallest rectangles round the cut walls on Level 6, run from Level 0 to the roof.
-- The outline is the outermost line of the plans. It is the same on every plan, so every floor uses it.
+- The glass lifts' U is cut out of Levels 2–8, but the floor edge at the atrium runs smoothly past each lift: no thin lip round the U, and no notch where its base meets the edge (Levels 2–7). Photos looking up the atrium show smooth edges there. On Level 8 the U stays a hole in the floor.
+- The outline is the outermost line of the plans. It is the same on every plan, so every floor uses it. It is read from p.40's own vector lines: for every 0.1° from the centre, the outermost line within 0.6 m of the flood-filled outline. The filled outline is used only to find those lines; its raster staircase (about 320 turns of more than 10°) is gone. The outline is now smooth, and lies up to 0.2 m inside the old fill (about 30 m² less).
+- The edges inside the outline (the central opening, the voids and Legend rooms, the terrace, the offices, the stair landing, the tribune, the mezzanine, Level 1's voids and seats) are filled on the raster first, then put on the plan's own lines (`snap_to_lines`): every 0.15 m a short ray goes out square to the traced edge, and the point moves to the first drawn line it meets within 0.35 m that runs with the edge (within 25°), of the pen widths that stopped the fill. 76-99% of each edge meets a line; where none does (a corner, a doorway) the move is taken over from either side. Thin slivers of the fill (under 0.3 m wide) go. The edges sit on the lines' middle, about 0.2 m out from the old fill. Turns of more than 10° on Levels 4-7 went from 505-712 to 92-127, and the left-right zigzag from 576-716 to 48-95.
 - Floor slabs are 0.7 m thick.
 - There is no glass, as in the study model on p. 2.
 - The Level 2 bank rises outward in a straight slope from +10.24 at the middle wall to +13.50 at the outer wall. Over the mezzanine plan (p. 37) the bank is still floor and the trough is seen below it; the render on p. 44 shows the curve rising toward the facade. The two levels are marks; the straight slope between them is a reading.
@@ -78,6 +80,30 @@ python tools/plan_lines.py L1 L2 L3
 ```
 
 This writes `outputs/mbm-ref/plans/plan-L*.js`. Without those files the page shows the model only.
+
+## In Blender
+
+`tools/blender_build.py` builds the same model in Blender (5.2) from `mbm-data.js`, as the plans
+page shows it at one level: everything above the level taken away by one box ("MBM cut", a Boolean on
+every solid), Level 2 flat or with its levels, the mezzanine from 2L up, the roof hidden, and that
+level's plan lines when `outputs/mbm-ref/plans/plan-<level>.js` is there. Everything goes in one
+collection, "MBM"; running it again replaces that collection and nothing else. Camera, lights and
+the white material follow the page; the render is Cycles, with a shadow catcher for the ground.
+The plan lines are loose edges: they show in the viewport, not in a render.
+
+```
+Blender -b --factory-startup -P works/mercedes-model/tools/blender_build.py -- --level L2 \
+    --save outputs/mbm-ref/blender/mercedes-L2.blend
+```
+
+or, in a running Blender:
+
+```
+import runpy; m = runpy.run_path('<repo>/works/mercedes-model/tools/blender_build.py', run_name='mbm')
+m['build']('L2')        # then m['set_level']('L3') to move the cut, the camera and the lines
+```
+
+The .blend carries the book's lines, so it stays in `outputs/`, out of git.
 
 ## Level 1 from its own plan (p. 35)
 

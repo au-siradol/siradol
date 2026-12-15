@@ -145,8 +145,9 @@ const env = { outer: D.envelope, holes: [] };
 // The section pp.44–49 shows occupied space below the entrance floor.
 // Remove the previous fictitious solid plinth; retain the Level 1 plate.
 // the ground slab under Level 1's own edge (p.35), not the outline of the floors above
-solid.push(slab(D.l1 ? { outer: D.l1.edge, holes: [] } : env, L.E0 - SLAB, L.E0));
-for (const part of D.floors.L1.parts) solid.push(slab(part, L.E1 - SLAB, L.E1));
+solid.push(slab(D.ground_plan, L.E0 - SLAB, L.E0));
+for (const room of D.ground_rooms || []) solid.push(slab(room, L.E0 - SLAB, L.E0));
+for (const part of D.floors.L1.parts) solid.push(slab(part, part.z - SLAB, part.z));
 if (D.l1) {
   // Level 1 (p.35): seating rows and the escalator in the two voids, solid from the ground;
   // the walls marked on it, up to the underside of the Level 2 floor over them
@@ -230,7 +231,7 @@ const LEVELS = {
   L1: { z: L.E1, cut: 9.4, mezz: false, l2: 'flat' },
   L2: { z: L.E2, cut: 15.4, mezz: false, l2: 'flat' },
   '2L': { z: L.E2, cut: 15.4, mezz: true, l2: 'levels' },     // Level 2's own levels and the +14.22 mezzanine, to join the floors
-  L3: { z: L.E3, cut: 21.2, mezz: true, l2: 'flat' },
+  L3: { z: L.E3, cut: 21.2, mezz: true, l2: 'levels' },
 };
 const PLAN = window.MBM_PLAN || {};
 const ink = { heavy: new THREE.LineBasicMaterial({ color: 0x1a1a1a }), light: new THREE.LineBasicMaterial({ color: 0x8a8a86 }) };

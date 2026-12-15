@@ -15,8 +15,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 from skimage import measure
-from shapely.geometry import Polygon, Point, LineString, MultiPolygon
+from shapely.geometry import Polygon, Point, LineString, LinearRing, MultiPolygon
+from shapely.strtree import STRtree
 from shapely.ops import unary_union
+from twist_sections import build as twist_sections
 
 sys.path.insert(0, os.path.dirname(__file__))
 from plan_fill import barrier, region, S, doc, flat
@@ -89,12 +91,129 @@ TRIBUNE = dict(page=38, seed=(262, 372), minw=0.36, hi=((306.22, 372.18), 17.64)
 # c 346.0/248.5, r 48.0 pt), with the Level 1 ring seen below ('+5.62' inside it on p.36).
 DRUM = {'L1': dict(c=(349.2, 239.8), r=38.1), 'L2': dict(c=(346.0, 248.5), r=48.0)}
 
-def contour(mask):
-    # the fill is a raster (4 px/pt): blur it a little before taking the edge, so the
-    # edge is a smooth line through the pixels and not a staircase along them
-    cs = measure.find_contours(ndimage.gaussian_filter(mask.astype(float), 2.0), 0.5)
+def fair_ring(ring):
+    # Remove raster stair steps only. Straight edges and corners remain fixed.
+    line = LineString(ring)
+    count = max(12, int(line.length / 0.20))
+    xy = np.array([line.interpolate(i * line.length / count).coords[0] for i in range(count)])
+    smooth = ndimage.gaussian_filter1d(xy, 1.25, axis=0, mode='wrap')
+    delta = np.linalg.norm(smooth - xy, axis=1)
+    # At a true corner the displacement is larger: preserve it.
+    smooth[delta > 0.15] = xy[delta > 0.15]
+    result = Polygon(smooth).buffer(0).simplify(0.06, preserve_topology=True)
+    original = Polygon(ring)
+    if result.geom_type != 'Polygon' or original.hausdorff_distance(result) > 0.24:
+        return original.simplify(0.12, preserve_topology=True)
+    return result
+
+def contour(mask, page=None, minw=0.2, name='', lost=None):
+    """the edge of a filled region (pt); given the page and the pen width the fill was stopped by,
+    put on the plan's own lines (snap_to_lines)"""
+    cs = measure.find_contours(mask.astype(float), 0.5)
     c = max(cs, key=len)
-    return Polygon([(x / S, y / S) for y, x in c]).buffer(0).simplify(0.05)
+    g = fair_ring([(x / S, y / S) for y, x in c])
+    return snap_to_lines(g, page, minw, name, lost) if page else g
+
+# ---- region edges on the plan's own lines ---------------------------------------------------
+# A region filled on the raster (a room, a void, the mezzanine) has a stepped edge, about 0.14 m
+# inside the line that stopped the fill.  The user (2026-12-15): every line as the PDF plan draws
+# it, curve or polyline, so no wall or floor edge is rough.  So: every SNAP_STEP along the edge a
+# short ray goes out square to it, and the edge point moves to the first drawn line it meets (of
+# the pen widths that stopped the fill) within SNAP_REACH, if that line runs with the edge (within
+# SNAP_ANGLE).  Where no line is met (a corner, a door the fill was closed across) the move is
+# taken over from the points either side.
+SNAP_STEP = 0.15    # m
+SNAP_REACH = 0.35   # m out from the traced edge (0.1 m back in)
+SNAP_ANGLE = 25     # deg
+SNAP_TOL = 0.01     # m: points off the line by less go
+SNAP_MIN = 0.3      # share of the edge that must meet a line, else the traced edge is kept
+SNAP_MAXMOVE = 0.5  # m: an edge moved further than this anywhere is not taken
+SNAP_LOST = 1.0     # m: a nub of the traced edge (a fill into a doorway) up to this deep may go
+SNAP_NUB = 0.3      # m: a deeper nub wider than this is kept as traced
+SNAP_JUMP = 0.06    # m: a line further than this from its neighbours' run is not taken
+SNAP_LOG = []
+_SEGS = {}
+
+def page_segments(page, minw):
+    """the stroked lines of a plan as straight pieces (pt), those of pen width minw and more, as
+    barrier() draws them"""
+    key = (page, minw)
+    if key not in _SEGS:
+        A, B = [], []
+        for d in doc[page - 1].get_drawings():
+            if d['type'] == 'f' or round(d.get('width') or 0, 2) < minw: continue
+            for poly in flat(d):
+                for a, b in zip(poly, poly[1:]):
+                    if math.dist(a, b) > 1e-6: A.append(a); B.append(b)
+        A, B = np.array(A, float), np.array(B, float)
+        _SEGS[key] = (A, B, STRtree([LineString([a, b]) for a, b in zip(A, B)]))
+    return _SEGS[key]
+
+def snap_to_lines(poly, page, minw, name='', lost_max=None):
+    ext = poly.exterior if poly.exterior.is_ccw else LinearRing(list(poly.exterior.coords)[::-1])
+    A, B, tree = page_segments(page, minw)
+    L = ext.length
+    n = max(16, int(L / (SNAP_STEP * PT_PER_M)))
+    P = np.array([ext.interpolate(i * L / n).coords[0] for i in range(n)])
+    T = ndimage.uniform_filter1d(np.roll(P, -1, 0) - np.roll(P, 1, 0), 5, axis=0, mode='wrap')
+    T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-12
+    N = np.stack([T[:, 1], -T[:, 0]], 1)            # outward: the inside of a ccw ring is on its left
+    R, back = SNAP_REACH * PT_PER_M, 0.1 * PT_PER_M
+    rays = [LineString([p - back * q, p + R * q]) for p, q in zip(P, N)]
+    i, j = tree.query(rays, predicate='intersects')
+    e = B[j] - A[j]; el = np.linalg.norm(e, axis=1)
+    den = N[i, 0] * e[:, 1] - N[i, 1] * e[:, 0]
+    w = A[j] - P[i]
+    ok = (np.abs((e * T[i]).sum(1)) / el >= math.cos(math.radians(SNAP_ANGLE))) & (np.abs(den) > 1e-9)
+    t = np.where(ok, (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / np.where(ok, den, 1), np.inf)
+    k = np.arange(n)
+    def fill(D):                                    # the move where no line is met, from either side
+        hit = np.isfinite(D); h = k[hit]
+        if not hit.any(): return D, hit
+        D = D.copy(); D[~hit] = np.interp(k[~hit], np.r_[h - n, h, h + n], np.r_[D[hit], D[hit], D[hit]])
+        return D, hit
+    D = np.full(n, np.inf)
+    np.minimum.at(D, i, t)                          # first pass: the first line met going out
+    # second pass: of the lines met, the one nearest the run of its neighbours' (two lines close
+    # together, a glass line and its frame, are not taken by turns)
+    ref = ndimage.median_filter(fill(D)[0], 9, mode='wrap')
+    cost = np.abs(t - ref[i])
+    keep = cost < SNAP_JUMP * PT_PER_M
+    D = np.full(n, np.inf); C = np.full(n, np.inf)
+    o = np.lexsort((cost, i)); i2, t2, c2, k2 = i[o], t[o], cost[o], keep[o]
+    first = np.r_[True, i2[1:] != i2[:-1]] & k2
+    D[i2[first]] = t2[first]
+    D, hit = fill(D)
+    share = hit.mean()
+    if share < SNAP_MIN:
+        SNAP_LOG.append((name, round(float(share), 2), 0.0, 'kept')); return poly
+    Q = P + D[:, None] * N
+    # where no line was met the points still carry the raster's steps: those are smoothed (the
+    # points on a line stay on it)
+    Q = np.where(hit[:, None], Q, ndimage.gaussian_filter1d(Q, 1.5, axis=0, mode='wrap'))
+    g = Polygon(Q)
+    if not g.is_valid: g = g.buffer(0)
+    g = max(getattr(g, 'geoms', [g]), key=lambda q: q.area) if not g.is_empty else g
+    if g.is_empty or g.geom_type != 'Polygon':
+        SNAP_LOG.append((name, round(float(share), 2), 0.0, 'rejected')); return poly
+    g = Polygon(g.exterior).simplify(SNAP_TOL * PT_PER_M, preserve_topology=True)
+    def far(a, b):                                  # how far a's edge gets from b's (m)
+        q = a.exterior.segmentize(SNAP_STEP * PT_PER_M)
+        return max(b.exterior.distance(Point(c)) for c in q.coords) / PT_PER_M
+    move = far(g, poly)
+    if move > SNAP_MAXMOVE:
+        SNAP_LOG.append((name, round(float(share), 2), round(move, 2), 'rejected')); return poly
+    # a nub of the traced region the snapped edge cuts off (a fill into a doorway, between two
+    # lines that meet): wider than SNAP_NUB it stays as traced; thinner ones are the raster's steps
+    out = g
+    if far(poly, g) > (lost_max or SNAP_LOST):
+        r = SNAP_NUB / 2 * PT_PER_M
+        nubs = [q for q in _polys(poly.difference(g)) if not q.buffer(-r).is_empty]
+        if nubs:
+            out = unary_union([g] + nubs).buffer(0.002 * PT_PER_M).buffer(-0.002 * PT_PER_M)
+            out = Polygon(max(_polys(out), key=lambda q: q.area).exterior)
+    SNAP_LOG.append((name, round(float(share), 2), round(move, 2), round(far(poly, out), 2), 'snapped'))
+    return out
 
 def trace(name, cfg):
     bar = barrier(cfg['page'], minw=0.2)
@@ -109,7 +228,9 @@ def trace(name, cfg):
             masks[k] = ndimage.binary_fill_holes(region(barrier(cfg['page'], minw=w), seed, close))
         else:
             masks[k] = ndimage.binary_fill_holes(region(bar, seed, 3))
-    polys = {k: contour(m) for k, m in masks.items()}
+    polys = {k: contour(m) if k == 'footprint' else
+                contour(m, cfg['page'], cfg['heavy'][k][0] if k in cfg.get('heavy', {}) else 0.2, f'{name} {k}')
+             for k, m in masks.items()}
     # check image
     rgb = np.stack([(~bar) * 255] * 3, -1).astype(np.uint8)
     rgb[fp & ~bar] = [215, 235, 255]
@@ -229,7 +350,7 @@ def ring(A, r_in, r_out):
 def fill_region(cfg):
     from plan_fill import barrier, region
     m = ndimage.binary_fill_holes(region(barrier(cfg['page'], minw=cfg['minw']), cfg['seed'], 3))
-    return contour(m)
+    return contour(m, cfg['page'], cfg['minw'], f"p.{cfg['page']} {cfg['seed']}", cfg.get('lost'))
 
 def sloped(poly, zfun):
     """a sloped part: its outline (m), densified, with a level at every vertex"""
@@ -275,6 +396,37 @@ def floor_edge(env, page, minw=0.3, minlen=40, step=0.25, short=()):
     R = np.array(R); bad = np.isnan(R)
     R[bad] = np.interp(A[bad], A[~bad], R[~bad], period=360)
     return Polygon([(CX + r * math.cos(math.radians(a)), CY - r * math.sin(math.radians(a))) for a, r in zip(A, R)]).buffer(0)
+
+OUTLINE_PAGE, OUTLINE_BAND, OUTLINE_MINLEN, OUTLINE_STEP = 40, 0.6, 20, 0.1   # page, m, pt, deg
+
+def vector_outline(env):
+    """the outline from the plan's own lines (p.40), not from the flood fill: on every ray from
+    the centre (every OUTLINE_STEP deg) the outermost drawn line within OUTLINE_BAND m of the
+    filled outline.  The fill's edge is a raster staircase, 300 turns of more than 10 deg all
+    round; the lines give a smooth edge on the lines' middle (the user, 2026-12-15: 'ขอบอาคาร
+    ให้ smooth ไม่ขรุขระ อ้างอิงจาก pdf plan').  It lies up to 0.2 m inside the fill's edge."""
+    from shapely import STRtree
+    segs = []
+    for d in doc[OUTLINE_PAGE - 1].get_drawings():
+        if d['type'] == 'f': continue
+        for poly in flat(d):
+            if len(poly) >= 2 and LineString(poly).length >= OUTLINE_MINLEN: segs.append(LineString(poly))
+    tree, A, R = STRtree(segs), np.arange(0, 360, OUTLINE_STEP), []
+    for a in A:
+        t = math.radians(a)
+        ray = LineString([(CX, CY), (CX + 300 * math.cos(t), CY - 300 * math.sin(t))])
+        re, best = radius_at(env, a), np.nan
+        for i in tree.query(ray):
+            x = ray.intersection(segs[i])
+            for g in getattr(x, 'geoms', [x]):
+                if g.is_empty: continue
+                for px, py in g.coords:
+                    r = math.hypot(px - CX, py - CY)
+                    if abs(r - re) <= OUTLINE_BAND * PT_PER_M and not r <= best: best = r
+        R.append(best)
+    R = np.array(R); bad = np.isnan(R)
+    if bad.any(): R[bad] = np.interp(A[bad], A[~bad], R[~bad], period=360)
+    return Polygon([(CX + r * math.cos(math.radians(a)), CY - r * math.sin(math.radians(a))) for a, r in zip(A, R)]).buffer(0).simplify(0.01 * PT_PER_M)
 
 def smooth_region(g, close, open_):
     """a room fill with its notches (doors, furniture, partitions) closed and its spikes opened"""
@@ -436,11 +588,11 @@ def l1_voids():
     """the two voids of p.35 the model shows: by the escalator (fills either side of it, with it)
     and over the seating (fill on lines >= 0.39 pt: the rows are 0.34 pt)"""
     bar = barrier(L1_PAGE, minw=0.34)
-    side = [contour(ndimage.binary_fill_holes(region(bar, seed, 2))) for seed in ((103, 320), (130, 372))]
+    side = [contour(ndimage.binary_fill_holes(region(bar, seed, 2)), L1_PAGE, 0.34, f'L1 side {seed}') for seed in ((103, 320), (130, 372))]
     _, esc = l1_escalator()
     stair = unary_union(side)
     stair = unary_union(side + [esc.intersection(stair.convex_hull)]).buffer(1).buffer(-1)
-    seats = contour(ndimage.binary_fill_holes(region(barrier(L1_PAGE, minw=0.39), (215, 205), 3)))
+    seats = contour(ndimage.binary_fill_holes(region(barrier(L1_PAGE, minw=0.39), (215, 205), 3)), L1_PAGE, 0.39, 'L1 seats')
     seats = seats.buffer(1.5).buffer(-1.5)     # the ±0.00 mark's leader line cuts a notch into the fill
     for g, lo, hi in ((stair, 100, 170), (seats, 150, 260)):
         assert lo < g.area / PT_PER_M ** 2 < hi, 'Level 1 void fill leaked'
@@ -544,6 +696,26 @@ def lift_pulpits(page, cores_pt):
         out.append(Polygon([tuple(q) for q in P] + ends).buffer(0))
     return out
 
+LIP_W, LIP_ZONE = 0.8, 1.0    # m: floor thinner than LIP_W within LIP_ZONE of a lift's U is taken away
+NOTCH_R = 2.0                 # m: and the notch the U's base leaves in the floor edge is filled, as by a disc this big
+
+def trim_lips(g, U):
+    """the floor fill runs round the drawn round end of each lift, so cutting the U leaves a thin
+    floor lip round it, out into the atrium.  The atrium's floor edges are smooth past the lifts,
+    the lifts outside them (the user, 2026-12-15: 'ของจริงเรียบ smooth'; photo looking up the
+    atrium, M. Schnell, ArchDaily 72802): what is thinner than LIP_W near the U goes, and the
+    shallow notch its base leaves in the edge is filled, so the edge runs on past the lift (pt)"""
+    if U.is_empty or not g.intersects(U.buffer(LIP_ZONE * PT_PER_M)): return g
+    r, R, near = LIP_W / 2 * PT_PER_M, NOTCH_R * PT_PER_M, U.buffer(LIP_ZONE * PT_PER_M)
+    thin = g.difference(g.buffer(-r).buffer(r)).intersection(near)
+    g = g.difference(thin).buffer(0)
+    closed = g.buffer(R).buffer(-R)
+    fill = []
+    for u in getattr(U, 'geoms', [U]):
+        n = closed.difference(g).intersection(u.buffer(r))
+        if n.area < 0.5 * u.area: fill.append(n)        # a notch at the edge; a U ringed by floor (the top of a lift) stays open
+    return unary_union([g] + fill).buffer(0)
+
 def cut_lifts(data):
     """the lifts are not modelled (the user, 2026-12-14): their U, its legs run back to the core, is
     cut out of every floor, Level 2 to 8 and 2L; Level 1's floor is whole there (the user,
@@ -561,7 +733,7 @@ def cut_lifts(data):
         for p in data['floors'][k]['parts']:
             g0 = Polygon(*_pt(dict(p, holes=p.get('holes', [])))).buffer(0)
             if not g0.intersects(cut[k]): parts.append(p); continue
-            g = g0.difference(cut[k])
+            g = trim_lips(g0.difference(cut[k]), cut[k])
             for q in getattr(g, 'geoms', [g]):
                 if q.geom_type != 'Polygon' or q.area <= 20: continue
                 n = dict(p, outer=to_m(list(q.exterior.coords)), holes=[to_m(list(i.coords)) for i in q.interiors])
@@ -701,6 +873,8 @@ def drum_stairs():
         out[k] = dict(pages=st['pages'], blocks=blocks)
     return out
 
+L1_EDGE_TOL = 0.02   # m
+
 def level1(data, env):
     edge = l1_outline(env)
     # the covered entrance outside the glass line (room 1 on p.35, its floor +5.62 on p.36) is
@@ -710,6 +884,10 @@ def level1(data, env):
     porch = unary_union([g for g in getattr(porch, 'geoms', [porch]) if g.geom_type == 'Polygon' and g.area > 30 * PT_PER_M ** 2])
     glass = edge
     edge = unary_union([edge, porch]).buffer(0.2).buffer(-0.2)
+    # the union and the buffers leave pairs of points 1 mm apart all along the edge (rounded
+    # joins, and where the two outlines cross): a kink at every pair, stripes on the slab's
+    # edge.  Points off the line by less than L1_EDGE_TOL go; true corners stay.
+    edge = edge.simplify(L1_EDGE_TOL * PT_PER_M, preserve_topology=True)
     stair, seats = l1_voids()
     holes = [stair, seats] + ([Point(*DRUM['L1']['c']).buffer(DRUM['L1']['r'], 64)] if 'L1' in DRUM else [])
     plate = edge.difference(unary_union(holes))
@@ -731,7 +909,7 @@ def main():
     # plans differ by 0.1-0.4 m)
     for k in traced:
         if 'atrium' in traced[k]: traced[k]['atrium'] = traced['L2']['atrium']
-    env = traced['L5']['footprint']          # the outline is the same on every plan
+    env = vector_outline(traced['L5']['footprint'])   # the outline is the same on every plan
     data = dict(
         source='Buy me a Mercedes-Benz (Desktop PDF pages): plans 34-43, sections 44-49, levels/scale 56-57',
         scale=dict(pt_per_m=PT_PER_M, centre_pt=[CX, CY], section_pt_per_m=SEC_PT_PER_M),
@@ -759,6 +937,22 @@ def main():
     data['spans']['L8'] = [iv for iv in contact_span(env, traced['L8']['legend1']) if iv[0] <= -7 <= iv[1]]
     data['spans']['terrace'] = contact_span(env, traced['L8']['terrace'])
     data['cores'] = cores()
+    # Actual cut-wall fills, independently on every floor. Do not turn shaft
+    # interiors and stairs into a solid rectangular block.
+    data['core_walls'] = []
+    for k, cfg in PLANS.items():
+        z0 = LEVELS[cfg['z']]
+        z1 = LEVELS.get('E' + str(int(k[1:]) + 1), ROOF_TOP)
+        walls = unary_union(grey_walls(cfg['page']))
+        for c in data['cores'].values():
+            boundary = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in c])
+            clipped = walls.intersection(boundary)
+            for g in getattr(clipped, 'geoms', [clipped]):
+                if g.geom_type == 'Polygon' and g.area > 0.5:
+                    data['core_walls'].append(dict(z0=z0,z1=z1,source_page=cfg['page'],
+                        outer=to_m(list(g.exterior.coords)),
+                        holes=[to_m(list(h.coords)) for h in g.interiors]))
+    data['twist_section'] = twist_sections()
     # Legend floors: the Legend room on plan k is the 'void above legend' on plan k+1
     # (its upper half) plus the facade band in front of it, inside its closed-wall span;
     # it is raised to LEGEND_Z.  Within the span the slab stops BEND_IN m short of the
@@ -801,7 +995,8 @@ def main():
     details(data, env, traced, l2)
     # Office mezzanine traced independently from its own plan, PDF p.37.
     # Level +14.22: p.37 level mark and p.56 Z2 datum.
-    mezz = fill_region(dict(page=37, seed=(334, 320), minw=0.3)).intersection(env)
+    # (its fill's nubs into the furniture, up to 1.5 m, may go on its own lines: smooth_region below closes them)
+    mezz = fill_region(dict(page=37, seed=(334, 320), minw=0.3, lost=1.5)).intersection(env)
     assert 250 < mezz.area / PT_PER_M**2 < 450, 'Mezzanine fill leaked'
     # smooth edge along its walls: the room fill's notches closed, less the cores, inside Level 2's edge
     cores37 = unary_union(cores_on(37, data['cores']))
@@ -824,15 +1019,18 @@ def main():
     data['core_levels'] = core_levels(data['cores'])
     data['drum_stairs'] = drum_stairs()
     lifts = cut_lifts(data)
-    l2_flat = l2_flat.difference(lifts['L2'])
+    l2_flat = trim_lips(l2_flat.difference(lifts['L2']), lifts['L2'])
     data['l2l'] = dict(source_page=36, parts=data['floors']['L2']['parts'])
     data['floors']['L2']['parts'] = [dict(z=LEVELS['E2'], outer=to_m(list(g.exterior.coords)), holes=[to_m(list(i.coords)) for i in g.interiors])
                                      for g in getattr(l2_flat, 'geoms', [l2_flat]) if g.geom_type == 'Polygon' and g.area > 20]
     # outline radius every degree (m), for the facade pieces
     data['radius'] = [round(radius_at(env, a) / PT_PER_M, 3) for a in range(360)]
+    from lower_revision import patch
+    patch(data)
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:
         f.write('// generated by tools/build_data.py from the book; do not edit by hand\n')
         f.write('window.MBM = ' + json.dumps(data, separators=(',', ':')) + ';\n')
+    print('snap', SNAP_LOG)
     print('spans', json.dumps(data['spans']))
     print({k: sorted({p.get('z', 'slope') for p in v['parts']}, key=str) for k, v in data['floors'].items()})
 
