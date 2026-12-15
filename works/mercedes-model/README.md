@@ -165,11 +165,17 @@ Readings:
 - **Level 2's edge** is read from p. 36 itself: on every ray from the centre, the outermost line
   at least 0.3 pt wide and 40 pt long (the glass line and the walls; fins, columns, numbers and
   furniture are shorter), inside the outline, with no filtering: the edge is the drawn lines (the
-  user chose this line all round). At 125-135° and 169-187° (west and north-west) p. 36 draws the
-  glass line in short pieces (2-4 m) between the fins, so the long-line rule left two notches
-  3-4 m deep; there lines of 8 pt (1.9 m) and more count, and the edge follows the plan's glass
-  line across them (the user marked both and said to follow the plan's line, 2026-12-15;
-  `L2_SHORT_LINES`). On the east and south it is the glass line; on the west and
+  user chose this line all round). Where p. 36 draws the glass line in short pieces the
+  long-line rule left the edge short, so within these angles shorter lines count
+  (`L2_SHORT_LINES`), and the edge follows the plan's glass line (the user, 2026-12-15, after a
+  check of the whole edge against p. 36):
+  - 125-135° and 169-189° (west and north-west): pieces of 2-4 m between the fins, lines of
+    8 pt (1.9 m) and more; this filled two notches 3-4 m deep (and a 1 m dent at 187.5°);
+  - 287-312° (south): pieces of 0.8-6 m (0.37 pen), 0.2 m outside the wall's outer face as on
+    either side, lines of 2 pt and more; the edge had stopped on the wall's inner face, 1.0-1.6 m
+    in.
+  At 106-112° the edge steps in 0.3-0.5 m: that is the glass line's own step on p. 36 (beyond it
+  are only 0.24 pt ticks and text), so it stays. On the east and south it is the glass line; on the west and
   north it runs out to the outer wall lines, with their steps. Both the flat Level 2 and 2L stop
   there. Level 2's Legend room no longer keeps the open strip along the facade, so the +5.62 seen
   through it at 270° (p. 36) is no longer met.

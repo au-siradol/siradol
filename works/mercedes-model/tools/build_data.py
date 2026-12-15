@@ -238,32 +238,33 @@ def sloped(poly, zfun):
     if g.exterior.is_ccw is False: ring_pt = ring_pt[::-1]
     return dict(outer=to_m(ring_pt), zs=[round(zfun(x, y), 3) for x, y in ring_pt])
 
-# Level 2's edge where p.36 draws the glass line in short pieces (2-4 m, at the facade fins): the
-# user (2026-12-15) marked the two notches the long-line rule left there and said to follow the
-# plan's line, so within these angles (deg) lines of 8 pt (1.9 m) and more count
-L2_SHORT_LINES = [(125, 135), (169, 187)]
+# Level 2's edge where p.36 draws the glass line in short pieces: the user (2026-12-15) marked
+# the notches the long-line rule left there and said to follow the plan's line, so within these
+# angles (deg) lines of the given length (pt) and more count.  125-135 and 169-189: pieces of
+# 2-4 m at the facade fins (to 189: a dent at 187.5); 287-312 (south): pieces of 0.8-6 m (0.37
+# pen) 0.2 m outside the wall's outer face, as the glass line on either side
+L2_SHORT_LINES = [(125, 135, 8), (169, 189, 8), (287, 312, 2)]
 
 def floor_edge(env, page, minw=0.3, minlen=40, step=0.25, short=()):
     """a floor's edge from its own plan: on every ray from the centre, the outermost line of at
     least minw pt and minlen pt long (the glass line and the walls; facade fins, columns, room
     numbers and furniture are shorter), no further out than the outline.  No filtering: the
     edge is the drawn lines themselves (the user, 2026-12-14: the red line all round).  Within
-    the 'short' angle spans (deg) lines of 8 pt and more count."""
+    the 'short' angle spans (a0, a1 deg, length pt) shorter lines count too."""
     from shapely import STRtree
     segs = []
     for d in doc[page - 1].get_drawings():
         if d['type'] == 'f' or (d.get('width') or 0) < minw: continue
         for poly in flat(d):
-            if len(poly) >= 2 and LineString(poly).length >= (8 if short else minlen): segs.append(LineString(poly))
-    long_ = [g.length >= minlen for g in segs]
+            if len(poly) >= 2 and LineString(poly).length >= min([minlen] + [m for _, _, m in short]): segs.append(LineString(poly))
     tree, A, R = STRtree(segs), np.arange(0, 360, step), []
     for a in A:
         t = math.radians(a)
         ray = LineString([(CX, CY), (CX + 300 * math.cos(t), CY - 300 * math.sin(t))])
         re, best = radius_at(env, a), np.nan
-        any_len = any(a0 <= a <= a1 for a0, a1 in short)
+        least = min([minlen] + [m for a0, a1, m in short if a0 <= a <= a1])
         for i in tree.query(ray):
-            if not (long_[i] or any_len): continue
+            if segs[i].length < least: continue
             x = ray.intersection(segs[i])
             for g in getattr(x, 'geoms', [x]):
                 if g.is_empty: continue
