@@ -74,8 +74,9 @@ const ROOF_TOP = D.roof.top, ROOF_BOT = D.roof.bottom;
    u = distance in from the outline, z = height                                      */
 const SLAB = 0.7;            // floor slab, E6 edge on p.56
 const WALL = 0.5;            // closed Legend wall: 123.3 -> 126.7 pt
-// the Legend floor's edge at the closed wall, Legend 2 at lobe A (floor +37.08):
-// top: flat ledge at +38.66 from the wall to 3.5 m in, then down to the floor 6.2 m in;
+// the Legend floor's edge at the closed wall (p.56 top strip, lobe A): a flat landing from the wall to 3.5 m in,
+// then down to the floor 6.2 m in.  Used now only for Level 2's Legend 7; on Levels 3-8 the landing is the
+// Legend ramp, in the floors (its level at Legend 2 is 'Podest OKRFB +39.04' on p.56, not +38.66 as read before);
 // underside: +37.78 at the facade, +36.95 1.65 m in, the slab underside 6.2 m in
 const EDGE = [[0, 1.58], [3.5, 1.58], [6.2, 0], [6.2, -SLAB], [1.65, -0.13], [0, 0.70]];
 
@@ -97,11 +98,11 @@ const W3 = (v2, z) => new THREE.Vector3(v2.x, z, -v2.y);      // plan (x, north)
 /* a closed profile [(u, z) ...] swept along the outline from angle a0 to a1 */
 function sweep(profile, a0, a1, step = 0.5) {
   // every profile edge gets its own row of vertices: smooth along the outline, sharp at the profile corners
-  const n = Math.max(2, Math.ceil((a1 - a0) / step) + 1), m = profile.length;
+  const n = Math.max(2, Math.ceil((a1 - a0) / step) + 1), m = (typeof profile === 'function' ? profile(a0) : profile).length;
   const rings = [];
   for (let i = 0; i < n; i++) {
     const a = a0 + (a1 - a0) * i / (n - 1), p = P(a), q = inward(a);
-    rings.push(profile.map(([u, z]) => W3(p.clone().addScaledVector(q, u), z)));
+    rings.push((typeof profile === 'function' ? profile(a) : profile).map(([u, z]) => W3(p.clone().addScaledVector(q, u), z)));
   }
   const pos = [], idx = [];
   for (let j = 0; j < m; j++) {
@@ -177,14 +178,36 @@ for (const [k, f] of Object.entries(D.floors)) {
 const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
 const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
 // cores: the three, Level 0 to the roof
-for (const part of (D.core_walls || D.core_levels)) solid.push(slab(part, part.z0, part.z1));
-// Legend rooms: sloped edge at the Legend floor, closed wall up to the floor two levels higher (or the roof)
+// (Level 1's cores on every level, as the user chose 2026-12-15; the per-plan core_walls stay in the data)
+for (const part of (D.core_levels || D.core_walls)) solid.push(slab({ outer: part.outer, holes: part.holes || [] }, part.z0, part.z1));
+// Level 2: the ring room's wall at the head of the race hall's bank (p.36, p.56)
+for (const w of (D.l2_walls || [])) solid.push(slab(w, w.z0, w.z1));
+// Legend rooms: the closed wall at the facade, from the Legend ramp up to the floor two levels higher
+// (or the roof).  The ramp itself is in the floors (one helix through the marks of pp.39-43, 2026-12-15);
+// before it, Level 2's Legend 7 keeps the sloped edge at its floor.
+const LR = D.legend_ramp;
+const rampZ = a => {                       // the ramp's level at angle a, counted on round from its start
+  const A = [LR.start[0], ...LR.marks.map(m => m[0])], Z = [LR.start[1], ...LR.marks.map(m => m[1])];
+  if (a <= A[0]) return Z[0];
+  for (let i = 1; i < A.length; i++) if (a <= A[i]) return Z[i - 1] + (Z[i] - Z[i - 1]) * (a - A[i - 1]) / (A[i] - A[i - 1]);
+  return Z[Z.length - 1];
+};
+const onRamp = (k, a) => {                 // the span's angle counted on the ramp's round
+  for (let t = a - 720; t <= a + 720; t += 360) if (t >= LR.start[0] - 30 && t <= LR.marks.at(-1)[0] + 30 && Math.abs(rampZ(t) - levelZ(k)) < 4.5) return t;
+  return null;
+};
 for (const [k, spans] of Object.entries(D.spans)) {
   if (k === 'terrace') continue;
   const z0 = levelZ(k), zt = legendTop[k];
   for (const [a0, a1] of spans) {
-    solid.push(sweep(EDGE.map(([u, z]) => [u, z0 + z]), a0, a1));
-    solid.push(sweep([[0, z0 + EDGE[0][1]], [WALL, z0 + EDGE[0][1]], [WALL, zt], [0, zt]], a0, a1));
+    const t0 = LR && k !== 'L2' ? onRamp(k, a0) : null;
+    if (t0 === null) {
+      solid.push(sweep(EDGE.map(([u, z]) => [u, z0 + z]), a0, a1));
+      solid.push(sweep([[0, z0 + EDGE[0][1]], [WALL, z0 + EDGE[0][1]], [WALL, zt], [0, zt]], a0, a1));
+    } else {
+      const base = a => rampZ(a - a0 + t0);
+      solid.push(sweep(a => [[0, base(a)], [WALL, base(a)], [WALL, zt], [0, zt]], a0, a1));
+    }
   }
 }
 const model = mergeGeometries(solid.map(clean), false);

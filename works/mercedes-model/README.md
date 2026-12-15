@@ -18,7 +18,7 @@ Page numbers here are pages of the Desktop PDF; the printed page number is 64 hi
 | Legend room outline | the 'void above legend' on the next plan, plus the facade band in front of it | pp. 38–43 |
 | Race hall void | 'Luftraum Rennen & Rekorde +11.34', closed by the hall's heavy curved wall | p. 38 |
 | Fascination of Technology drum | open to ±0.00 through Level 1 (inner ring r 38.1 pt = 8.8 m) and Level 2 (drum wall r 48.0 pt = 11.1 m) | pp. 35–36, marks +0.00 and +5.62 inside |
-| Level 2 race hall band (121–184°) | rays from the centre across the grey cut walls: hall wall at 27.9–28.4 m, a trough at +10.24 out to a middle wall at 31.05–31.86 m, an outer wall, then a slot open to Level 1 | p. 36; marks +10.24 and +5.62 |
+| Level 2 race hall bank (121–184°) | one straight slope, top +11.84 at its foot to +14.33 at its head (20 % at 140°), against the 0.2 m wall of the ring room (+13.50) behind it; foot and head per degree from p.36's lines (foot: its 0.37/0.44 line at 24.6–25.1 m; head: the inner of the 0.24 pair at 34.5–37.6 m) | p. 56 lower sheet (9.736 pt/m), p. 36, p. 37 |
 | Level 2 control gallery | 'Regiegang +13.50' at the outer wall of the band | p. 37 (mezzanine) |
 | Level 2 offices, stair landing | +10.62 (the 'Offices' crescent round the drum) and +11.52 | p. 36 |
 | Level 3 racing tribune | from +17.64 by the core to +16.20 at the stair down | p. 38 |
@@ -35,12 +35,21 @@ Page 56 is a collage of three strips at two scales. Only the top strip, which ca
 - The edges inside the outline (the central opening, the voids and Legend rooms, the terrace, the offices, the stair landing, the tribune, the mezzanine, Level 1's voids and seats) are filled on the raster first, then put on the plan's own lines (`snap_to_lines`): every 0.15 m a short ray goes out square to the traced edge, and the point moves to the first drawn line it meets within 0.35 m that runs with the edge (within 25°), of the pen widths that stopped the fill. 76-99% of each edge meets a line; where none does (a corner, a doorway) the move is taken over from either side. Thin slivers of the fill (under 0.3 m wide) go. The edges sit on the lines' middle, about 0.2 m out from the old fill. Turns of more than 10° on Levels 4-7 went from 505-712 to 92-127, and the left-right zigzag from 576-716 to 48-95.
 - Floor slabs are 0.7 m thick.
 - There is no glass, as in the study model on p. 2.
-- The Level 2 bank rises outward in a straight slope from +10.24 at the middle wall to +13.50 at the outer wall. Over the mezzanine plan (p. 37) the bank is still floor and the trough is seen below it; the render on p. 44 shows the curve rising toward the facade. The two levels are marks; the straight slope between them is a reading.
+- The Level 2 bank (2026-12-15, replacing the trough reading): p. 36 is cut at about +12.3 and draws what lies below the cut. Its '+10.24' is the floor of the closed hollow under the bank (p. 56: y 614.03 pt), its '+5.62' the terrace under the cantilever, and its grey ring at 27.3–28.3 m the cut through the bank's 0.2 m slab (0.2 m at 20 % is 1.0 m wide). Check: where the model's slope reaches +12.31 lies on average 0.28 m (0.06 m in height) inside that grey ring, at 55 of 64 degrees, and the ring's width follows the slope (0.74 m at 121°, 0.99 m at 162°). The section gives the two levels at 140° only; they are used at every degree. The slot to Level 1 beyond the outer wall is kept, though p. 37 draws the ring room's floor over it.
+- Level 2 bank, continued (2026-12-15): the ring room's floor +13.50 now runs from the bank's head to the facade. p. 37 draws it hatched over p. 36's slot ('Regiegang +13.50'), and p. 56 carries the Technik floor on to the facade's cantilever, so the slot was p. 36's cut looking down to the terrace +5.62. The ring room's 0.2 m wall stands at the bank's head (p. 36's 0.24 pair, drawn double on p. 37), from the floor slab to +16.99 (p. 56, Z2_025 Technik, UKFD), as `l2_walls`.
+- Level 2 steep-bank curve, south of the stair (2026-12-15): the bank does not stop at 184°. The book draws the 'Steilkurve' as one C round the race hall (p. 445), the renders pp. 446-447 show it running on round the south lobe, and p. 37 hatches it from the stair core at 186° to 292° ('Ansicht Böschung Rennen & Rekorde' on p. 38). Its outline is that hatch, traced at the 0.36 pen (448 m²). Its levels come from the race hall section p. 449, which has no marks or scale. Its two floors set the scale: the hall +11.34 at y 623.8 pt and the tribune's deck +16.20 at y 564.0, so 12.305 pt/m. That gives the foot at +11.82, the head at +15.61 and the walkway behind the head at +14.70. Two checks hold: p. 56 has +11.84 for the foot (kept), and p. 38 marks the walkway 'Regiegang +14.715' at 246°. The head rises with the angle from the west bank's +14.33 at 184° to +15.61 at 246°, then stays there. p. 37's walkway marks on the way ('+13.?05' at 207°, '+14.?1' at 229°, a digit hidden in each) sit about 0.9 m under that head, as +13.50 and +14.715 do. A point's level comes from how far it lies from the foot (the edges facing the hall) and from the head (the arc). The edges across the slope (the ends, and the notch by 'Abgang von Mythos 7 und Tribüne') take their levels from those two. The bank is cut into one-degree strips with their corners only, so each strip rises straight. The +10.24 hollow at 191-207° now lies under it. The Level 2L view is cut at +15.65 (was +15.4) to keep the head.
+- Cores (2026-12-15): each core is Level 1's (p. 35) on every level, now hollow: the rooms inside its outline between p. 35's drawn walls (lift shafts, stairs, ducts, over 2 m²) are cut out, and a door in the outer wall is closed by a 0.2 m strip. The cores then read as the open tubes with walls inside of the axonometrics pp. 54-55. The white model page now draws these (`core_levels`) as the plans page and Blender do; the per-plan `core_walls` stay in the data.
+- Flat floor parts under 2 m² that are nowhere 0.6 m wide are dropped after the hand corrections (six: four on Level 2L at 272-279°, two on Level 3).
 - The Level 3 tribune is a smooth slope (not steps) by angle round the race hall void, from the +17.64 mark to the +16.20 mark. Past the +16.20 mark the strip along the facade stays at +16.20.
 
 ## Not in the model
 
 The facade columns, connecting ramps, twist girders and curved Legend soffits remain absent. Z2 office mezzanine is now traced from p.37 at +14.22.
+
+Checked against the book 2026-12-15 and left as they were, since the book gives no numbers to build them from:
+- The south facade slot at about 270° (lower_revision.py): p. 36 marks +5.62 in it, while p. 37 draws a stair (+13.32) and a hatched band between the fins there. Whether that band is a floor is not clear from the plans.
+- The Legend (Mythos) ramps: p. 78 gives 'Mythos-Rampe 6,31% Steigung' at R 17.00/17.50. On p. 39 the band round Legend 5 carries +24.376 FFB at its top and +22.000 RFB at its foot, about 60 m apart along the facade, a fall of about 4%. That is not 6.31%, so those marks are not the ramp's own run; the ramp crosses several plans and has to be read plan by plan.
+- The Twist: pp. 78, 80-82 and 85 give its plan at +27.72, its bulkhead profiles and its repetition through the building, but not the 3D edges of the warped surface ('UK Twist ... variierende Höhe', p. 76).
 
 ## Plan levels not followed
 
@@ -184,7 +193,7 @@ Readings:
   - p. 36, east core: one piece, less the round void's curved wall (cut along the outer face of
     the core's east wall) and the walls on by the WCs (cut along the lower face of the cross wall
     under the lift), so the core ends at that cross wall (84.9 to 78.0 m²).
-- **Level 2** is flat at +11.34 (the user's choice). Its own levels (trough +10.24, bank to +13.50,
+- **Level 2** is flat at +11.34 (the user's choice). Its own levels (the bank +11.84 to +14.33, ring room +13.50,
   offices +10.62, landing +11.52, the slot to Level 1) are kept as **Level 2L** (`l2l` in the data),
   shown with the +14.22 mezzanine (its lines from p. 37). They are kept apart so each floor joining
   Level 2 to Level 3 can be made in turn. The main model page also gets the flat Level 2.
@@ -223,3 +232,35 @@ Level marks: 40 of 49 with Level 2L (the +5.62 through the closed strip is the o
 Level 2 flat it is 35: the four Level 2 marks at other heights (+10.24, +10.62 twice, +11.52)
 belong to 2L, and the +5.62 at 140° is now under the floor too.
 
+
+## Round of 2026-12-15: race hall, Legend ramp, fewer points
+
+- **Mezzanine (+14.22)**: the user's own outline (`tools/outlines.json`, drawn over the p.37
+  study picture, read by `tools/svg_outline.py`), 370 m², whole (no hole at the +10.62 void).
+- **Wall D** (`tools/race_hall.py`): p.461 laid on p.37 (similarity fit, 91 % of its wall lines
+  within 0.3 m); the double heavy line round the drum, 0.5 m thick, 266° round by the east to
+  122° (drum centre), found on every degree. From Level 2's floor to the underside of the Level 3
+  floor over it (cut on pp.36–37, not on p.38; its top is a reading).
+- **Bank north** (`build_data.py`, `NORTH_BANK`, `NE_BANK`): p.37's hatched bank north of the
+  west band (68–121°, 143 m²) and past the north core (33–63°, 35 m²), in 1° strips. Levels as
+  the west bank, +11.84 foot / +14.33 head (no section cuts it: a reading).
+- **South stair** (`race_hall.py`): two flights read as chains of tread lines on p.37 (pp.37–38
+  agree): 10 lines +11.34 → landing +13.22 (p.38), 11 lines → +15.12. In the manner of p.477:
+  solid steps, 0.2 m side walls 1.0 m high, no rails. The +13.32 cell is gone.
+- **Legend ramp** (`tools/legend_ramp.py`): one helix through the 14 marks of pp.39–43, plus p.56's
+  Legend 2 landing (Podest OKRFB +39.04 → +39.13 finished, at 510°), on to the end of Legend 2 (553°) at
+  the slope it keeps inside a span (a reading). Straight between mark groups (a reading); from −11° at the
+  Legend 6 floor. Its cross-section is p.56's: a landing 3.5 m from the facade at the ramp's level, then a
+  slab down to the room floor 6.2 m in. Where the storey's lower floor showed just inside the foot, the
+  Legend floor is carried on, as on p.56. Checked on p.56 at 150°: landing +25.00 / +39.04 (OKRFB) against
+  +24.96 / +39.13 in the model; it lies on the section at both storeys. Within 0.03 m of every mark. The
+  storey above is open over the first 4.65 m (the wall line on the plans). The page's Legend wall stands on it.
+- **Fewer points** (`tools/fair_edges.py`, last step): each flat part's edge thinned to 3 cm between
+  held points (on another part's edge, or a corner over 30°). 11,000 → 7,000 points; largest move
+  0.03 m. Two parts (one on Level 5, one on Level 7) are left as they were, because thinning moved
+  them by 0.5–1.9 m.
+- **Not built**:
+  - **Twist**: no levels at its two ends can be read from the plans; p.85 only gives its wall,
+    +20.51 to +27.63.
+  - **West stair (~176°)** and **wide steps (line 1)**: no evenly spaced tread lines found on
+    pp.36–38.

@@ -46,7 +46,7 @@ canvas#view:focus { outline: none; }
     <div class="seg" id="levels">
       <button type="button" data-k="L1" title="Level 1, plan PDF p. 35">Level 1</button>
       <button type="button" data-k="L2" title="Level 2, plan PDF p. 36, flat at +11.34">Level 2</button>
-      <button type="button" data-k="2L" title="Level 2 with its own levels (+10.24 to +13.50) and the +14.22 mezzanine, plans PDF pp. 36-37">Level 2L</button>
+      <button type="button" data-k="2L" title="Level 2 with its own levels (the race hall bank +11.84 to +14.33) and the +14.22 mezzanine, plans PDF pp. 36-37">Level 2L</button>
       <button type="button" data-k="L3" title="Level 3, plan PDF p. 38">Level 3</button>
     </div>
     <div class="seg" id="views">
@@ -161,7 +161,8 @@ for (const [k, f] of Object.entries(D.floors)) {
   for (const part of f.parts) solid.push(floorGeo(part));
 }
 // Level 2: flat at +11.34 (Level 2 and up), or with its own levels (Level 2L: trough, bank, offices, landing, slot)
-const l2Flat = D.floors.L2.parts.map(floorGeo), l2Levels = (D.l2l ? D.l2l.parts : D.floors.L2.parts).map(floorGeo);
+const l2Flat = D.floors.L2.parts.map(floorGeo), l2Levels = (D.l2l ? D.l2l.parts : D.floors.L2.parts).map(floorGeo)
+  .concat((D.l2_walls || []).map(w => slab(w, w.z0, w.z1)));      // the ring room's wall at the bank's head
 // the two stairs in the round void (p.34-36): treads and landings
 if (D.drum_stairs) for (const st of Object.values(D.drum_stairs))
   for (const b of st.blocks) solid.push(slab({ outer: b.outer, holes: [] }, b.z - b.t, b.z));
@@ -170,7 +171,7 @@ const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
 const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
 // cores: each core on each plan as its cut walls give it there (D.core_levels), floor to floor;
 // the three rectangles Level 0 to the roof where that is not in the data
-if (D.core_levels) for (const c of D.core_levels) solid.push(slab({ outer: c.outer, holes: [] }, c.z0, c.z1));
+if (D.core_levels) for (const c of D.core_levels) solid.push(slab({ outer: c.outer, holes: c.holes || [] }, c.z0, c.z1));
 else for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
 // (the Legend rooms' sloped edge and closed wall read from p.56 are left out: the floors run to the outline)
 const model = mergeGeometries(solid.map(clean), false);
@@ -230,7 +231,7 @@ scene.add(ground);
 const LEVELS = {
   L1: { z: L.E1, cut: 9.4, mezz: false, l2: 'flat' },
   L2: { z: L.E2, cut: 15.4, mezz: false, l2: 'flat' },
-  '2L': { z: L.E2, cut: 15.4, mezz: true, l2: 'levels' },     // Level 2's own levels and the +14.22 mezzanine, to join the floors
+  '2L': { z: L.E2, cut: 15.65, mezz: true, l2: 'levels' },     // Level 2's own levels and the +14.22 mezzanine, to join the floors
   L3: { z: L.E3, cut: 21.2, mezz: true, l2: 'levels' },
 };
 const PLAN = window.MBM_PLAN || {};

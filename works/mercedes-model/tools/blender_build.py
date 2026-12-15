@@ -44,9 +44,66 @@ INK = {'heavy': (0x1a / 255,) * 3, 'light': (0x8a / 255, 0x8a / 255, 0x86 / 255)
 LEVELS = {
     'L1': dict(z='E1', cut=9.4, mezz=False, l2='flat'),
     'L2': dict(z='E2', cut=15.4, mezz=False, l2='flat'),
-    '2L': dict(z='E2', cut=15.4, mezz=True, l2='levels'),
+    '2L': dict(z='E2', cut=15.65, mezz=True, l2='levels'),
     'L3': dict(z='E3', cut=21.2, mezz=True, l2='levels'),
+    # the whole building, nothing cut (2026-12-15): Level 2 with its levels, the mezzanine, no plan lines
+    'ALL': dict(z='E4', cut=200.0, mezz=True, l2='levels'),
 }
+
+# ---------- the Legend walls at the facade, as the page (mercedes-model.html) ----------
+WALL = 0.5
+EDGE = [[0, 1.58], [3.5, 1.58], [6.2, 0], [6.2, -0.7], [1.65, -0.13], [0, 0.70]]   # Legend 7's sloped edge, p.56
+
+
+def legend_walls(bm, D):
+    R = D['radius']
+    def r_at(a):
+        a %= 360; i = int(math.floor(a)); t = a - i
+        p0, p1, p2, p3 = R[(i + 359) % 360], R[i], R[(i + 1) % 360], R[(i + 2) % 360]
+        return p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)))
+    def P(a):
+        t = math.radians(a); r = r_at(a); return (r * math.cos(t), r * math.sin(t))
+    def inward(a):
+        (x0, y0), (x1, y1) = P(a - 0.25), P(a + 0.25)
+        l = math.hypot(x1 - x0, y1 - y0); return (-(y1 - y0) / l, (x1 - x0) / l)
+    L = D['levels']; top = D['roof']['top']
+    legend_top = {'L2': L['E4'], 'L3': L['E5'], 'L4': L['E6'], 'L5': L['E7'], 'L6': L['E8'], 'L7': top, 'L8': top}
+    LR = D.get('legend_ramp')
+    A = [LR['start'][0]] + [m[0] for m in LR['marks']] if LR else []
+    Z = [LR['start'][1]] + [m[1] for m in LR['marks']] if LR else []
+    def ramp_z(a):
+        if a <= A[0]: return Z[0]
+        for i in range(1, len(A)):
+            if a <= A[i]: return Z[i - 1] + (Z[i] - Z[i - 1]) * (a - A[i - 1]) / (A[i] - A[i - 1])
+        return Z[-1]
+    def on_ramp(k, a):
+        for t in (a - 720, a - 360, a, a + 360, a + 720):
+            if A[0] - 30 <= t <= A[-1] + 30 and abs(ramp_z(t) - D['legend_z'][k]) < 4.5: return t
+        return None
+    def sweep(prof, a0, a1, step=0.5):
+        n = max(2, int(math.ceil((a1 - a0) / step)) + 1)
+        rings = []
+        for i in range(n):
+            a = a0 + (a1 - a0) * i / (n - 1); (px, py), (qx, qy) = P(a), inward(a)
+            rings.append([bm.verts.new((px + qx * u, py + qy * u, z)) for u, z in prof(a)])
+        m = len(rings[0])
+        for i in range(n - 1):
+            for j in range(m):
+                try: bm.faces.new((rings[i][j], rings[i][(j + 1) % m], rings[i + 1][(j + 1) % m], rings[i + 1][j]))
+                except ValueError: pass
+        for ring, flip in ((rings[0], True), (rings[-1], False)):
+            try: bm.faces.new(ring[::-1] if flip else ring)
+            except ValueError: pass
+    for k, spans in D['spans'].items():
+        if k == 'terrace': continue
+        z0, zt = D['legend_z'][k], legend_top[k]
+        for a0, a1 in spans:
+            t0 = on_ramp(k, a0) if LR and k != 'L2' else None
+            if t0 is None:
+                sweep(lambda a: [[u, z0 + z] for u, z in EDGE], a0, a1)
+                sweep(lambda a: [[0, z0 + EDGE[0][1]], [WALL, z0 + EDGE[0][1]], [WALL, zt], [0, zt]], a0, a1)
+            else:
+                sweep(lambda a, a0=a0, t0=t0, zt=zt: [[0, ramp_z(a - a0 + t0)], [WALL, ramp_z(a - a0 + t0)], [WALL, zt], [0, zt]], a0, a1)
 
 
 def read_js(path, start):
@@ -294,7 +351,8 @@ def build(level='L2'):
     l2 = {
         'flat': solid(c_l2, 'Level 2 flat +11.34', lambda bm: [add_floor(bm, p) for p in D['floors']['L2']['parts']], mat),
         'levels': solid(c_l2, 'Level 2 with its levels',
-                        lambda bm: [add_floor(bm, p) for p in (D.get('l2l') or D['floors']['L2'])['parts']], mat),
+                        lambda bm: [add_floor(bm, p) for p in (D.get('l2l') or D['floors']['L2'])['parts']]
+                        + [add_slab(bm, w, w['z0'], w['z1']) for w in D.get('l2_walls', [])], mat),
     }
     solids += list(l2.values())
 
@@ -305,12 +363,15 @@ def build(level='L2'):
     if D.get('core_levels'):
         for name in sorted({c['core'] for c in D['core_levels']}):
             solids.append(solid(c_parts, 'Core ' + name, lambda bm, name=name: [
-                add_slab(bm, {'outer': c['outer']}, c['z0'], c['z1'])
+                add_slab(bm, {'outer': c['outer'], 'holes': c.get('holes') or []}, c['z0'], c['z1'])
                 for c in D['core_levels'] if c['core'] == name], mat, smooth=False))
     else:
         for name, c in D['cores'].items():
             solids.append(solid(c_parts, 'Core ' + name,
                                 lambda bm, c=c: add_slab(bm, {'outer': c}, Lz['E0'], D['roof']['top']), mat, smooth=False))
+
+    c_legend = sub(root, 'MBM Legend walls')
+    solids.append(solid(c_legend, 'Legend walls on the ramp', lambda bm: legend_walls(bm, D), mat, smooth=False))
 
     mezz = solid(c_extra, 'Mezzanine Z2 +14.22', lambda bm: [
         add_slab(bm, p, D['mezzanine']['z'] - SLAB, D['mezzanine']['z']) for p in D['mezzanine']['parts']], mat)

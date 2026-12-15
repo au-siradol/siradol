@@ -26,7 +26,8 @@ def patch(data):
     void=Polygon([((330+x/4-cx)/k,(cy-350-y/4)/k) for x,y in
                   [(66,59),(112,84),(42,219),(24,219),(38,167),(51,116)]])
     mezz=data['mezzanine']
-    mezz['parts']=edit([dict(p,z=mezz['z']) for p in mezz['parts']],void,None)
+    if not mezz.get('user'):   # the user's own outline (outlines.json) is left as drawn
+        mezz['parts']=edit([dict(p,z=mezz['z']) for p in mezz['parts']],void,None)
     # p36 bay between transverse ribs, containing the second +10.24 mark.
     sw=region([(199,558),(263,547),(271,570),(282,597),(301,632),(247,654)])
     l=data['l2l'];l['parts']=edit(l['parts'],sw,10.24)
@@ -34,7 +35,9 @@ def patch(data):
     slot=region([(582,1030),(652,1025),(656,1040),(582,1048)])
     l['parts']=edit(l['parts'],slot,None)
     # p37 southern gallery: adjacent cells bounded by radial ribs and curved edges.
-    for poly,z in [([(578,1000),(651,996),(653,1018),(582,1024)],13.32), ([(621,967),(682,959),(688,977),(627,987)],15.12)]:
+    # (the +13.32 cell is gone, 2026-12-15: the south stair's landing is +13.22 on p.38, built with
+    # the stair in race_hall.py; the +15.12 cell is the stair's head)
+    for poly,z in [([(621,967),(682,959),(688,977),(627,987)],15.12)]:
         l['parts']=edit(l['parts'],region(poly),z)
     # Visible enclosed ground-floor rooms (club, drum/technical rooms, depot).
     # Digitized on full p34 at 1.4 pixels/pt; the passage continues off-sheet.
@@ -106,7 +109,7 @@ def patch(data):
     suite=measured([(57,127),(98,116),(129,108),(143,108),(141,145),
                     (136,179),(128,218),(117,222),(94,217),(67,204)],2,(275,280))
     polygons=[Polygon(p['outer'],p.get('holes',[])) for p in mezz['parts']]
-    united=unary_union([*polygons,suite])
+    united=unary_union([*polygons,suite]) if not mezz.get('user') else unary_union(polygons)
     mezz['parts']=[dict(outer=list(g.exterior.coords),holes=[list(r.coords) for r in g.interiors],z=mezz['z'])
                    for g in getattr(united,'geoms',[united])]
     # The enclosed southeastern rooms on p34 are detached from the depot
