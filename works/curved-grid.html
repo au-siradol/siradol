@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Curved Grid</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            background-color: #ffffff; color: #111; margin: 0; padding: 0 24px 24px;
+        }
+    .study-bar { max-width: 1100px; width: 100%; margin: 0 auto; padding: 14px 0 8px; border-bottom: 1px solid #111; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; box-sizing: border-box; flex-shrink: 0; }
+    .study-bar a { color: #111; text-decoration: none; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
+    .study-bar a:hover { color: #1976d2; }
+    .study-bar .titlegroup { flex: 1 1 0; display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; min-width: 0; }
+    .study-bar .idx { font-size: 11px; color: #999; letter-spacing: 1px; flex: none; }
+    .study-bar .titleline { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; text-align: right; }
+    .study-bar .titleline b { font-weight: bold; color: #111; }
+    .study-bar .titleline .sep { color: #ccc; margin: 0 7px; }
+    .study-bar .titleline .sub { color: #666; font-weight: normal; }
+
+        .canvas-container { max-width: 1100px; margin: 16px auto 0; position: relative; }
+        /* the page is meant to be read without scrolling, so the view is given
+           what the screen has left over once the bar, the walk, the panel and
+           the references have taken theirs - held between a floor and a ceiling
+           so it never turns into a letterbox or a tower */
+        canvas#simCanvas {
+            display: block; width: 100%; height: clamp(240px, calc(100vh - 360px), 640px);
+            background: #ffffff; border: 1px solid #eaeaea; box-sizing: border-box;
+            cursor: grab; touch-action: none;
+        }
+        canvas#simCanvas:focus { outline: none; }
+        canvas#simCanvas.dragging { cursor: grabbing; }
+        canvas#simCanvas.editable { cursor: crosshair; }
+        .view-hint { position: absolute; bottom: 8px; left: 10px; right: 10px; font-size: 9px; color: #999; letter-spacing: 0.4px; pointer-events: none; }
+        .timeline { max-width: 1100px; margin: 12px auto 0; }
+        /* the walk through the six stages: one track the width of the view, and
+           the stations named under it. The track carries the thumb's own 11 px,
+           so its travel - not its box - spans the view edge to edge */
+        .walk { display: flex; align-items: center; }
+        #stageSlider { flex: 1; width: 100%; min-width: 0; margin: 0; box-sizing: border-box; }
+        /* each icon sits under the point on the track its stage stands for: the
+           six knots sit at the centre of six equal columns */
+        .stations { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 6px; }
+        .station { border: 0; background: none; padding: 4px 0; cursor: pointer; color: #c4c4c4; justify-self: center; transition: color .25s ease; }
+        .station svg { width: 19px; height: 19px; display: block; margin: 0 auto; }
+        .station:hover { color: #777; }
+        .station.on { color: #111; }
+        .station:focus-visible { outline: 2px solid #888; outline-offset: 3px; }
+        /* only the stage you stand on is named; the space is kept so the row
+           never moves as you walk */
+        /* the one control that acts on the drawing sits on the drawing */
+        /* icon and word together: this button throws away every grid edit,
+           so it says so rather than leaving a glyph to be guessed at */
+        .view-btn {
+            position: absolute; top: 10px; right: 10px;
+            display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+            border: 1px solid #ddd; background: rgba(255,255,255,0.92); color: #444;
+            text-transform: uppercase;
+        }
+        .view-btn svg { width: 14px; height: 14px; display: block; }
+        .view-btn:hover { color: #111; border-color: #111; }
+        .station .lab { display: block; margin-top: 5px; line-height: 1.2; font-size: 8px; letter-spacing: .6px; text-transform: uppercase; color: #999; white-space: nowrap; visibility: visible; }
+        .station.on .lab { visibility: visible; color: #111; font-weight: 600; }
+        .timeline .scrub-row { max-width: none; margin-top: 10px; }
+        .scrub-ends { display: flex; justify-content: space-between; font-size: 8px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #999; margin-top: 1px; }
+
+        .panels { max-width: 1100px; margin: 8px auto 0; display: grid; grid-template-columns: 1fr; font-size: 11px; }
+        .panel { display: flex; flex-direction: column; gap: 10px; padding: 14px 22px 4px; border-right: 1px solid #ddd; min-width: 0; }
+        .panel:first-child { padding-left: 0; }
+        .panel:last-child { border-right: none; padding-right: 0; }
+        .panel h4 { margin: 0; font-size: 8px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.2px; color: #999; }
+        .panel h4.gap { margin-top: 6px; }
+
+        .reference-notes { max-width: 1100px; margin: 18px auto 0; padding-top: 10px; font-size: 11px; line-height: 1.6; color: #666; }
+        .reference-notes summary { cursor: pointer; font-size: 10px; color: #444; }
+        .reference-notes a { color: inherit; text-underline-offset: 2px; }
+        .reference-notes p { max-width: 85em; }
+        .floors-bar { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+        .floors-bar .trim-ctl { flex: 1; min-width: 150px; }
+        .shape-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+        .shape-ctl { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .shape-ctl span { font-size: 10px; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .shape-ctl b { font-weight: bold; color: #111; }
+        .shape-ctl input { width: 100%; }
+
+        input[type=range] { flex: 1; -webkit-appearance: none; appearance: none; height: 1px; background: #999; outline: none; cursor: pointer; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #111; cursor: pointer; }
+        input[type=range]::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: #111; border: none; cursor: pointer; }
+        input[type=range]::-moz-range-track { height: 1px; background: #999; }
+        input[type=range]:disabled { opacity: 0.3; cursor: default; }
+
+        .btn-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+        .tog { height: 28px; border: 1px solid #111; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #111; white-space: nowrap; }
+        .tog.active { background: #111; color: #fff; }
+        .tog:hover:not([aria-pressed=true]):not(:disabled) { background: #f0f0f0; }
+        .tog:disabled { opacity: 0.3; cursor: default; }
+        [hidden] { display: none !important; }
+        @media(max-width:600px) { .station .lab { font-size:7.5px; letter-spacing:.3px; } }
+    </style>
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+<style>
+/* Spacing for this study only; independent of shared portfolio metrics. */
+body.page-emerging-grid-catenoid { background:#fff; padding-bottom:8px; height:100dvh; box-sizing:border-box; display:flex; flex-direction:column; }
+body.page-emerging-grid-catenoid > :is(.study-bar,.canvas-container,.timeline,.panels,.reference-notes) { width:100%; flex-shrink:0; }
+body.page-emerging-grid-catenoid .canvas-container { flex:1 1 0; min-height:120px; }
+body.page-emerging-grid-catenoid .reference-notes[open] { max-height:28dvh; overflow:auto; }
+body.page-emerging-grid-catenoid canvas#simCanvas { height:100%; }
+body.page-emerging-grid-catenoid .timeline { margin-top:18px; }
+body.page-emerging-grid-catenoid .panels { margin-top:0; }
+body.page-emerging-grid-catenoid #shellPanel { padding-top:2px; row-gap:0; }
+body.page-emerging-grid-catenoid #floorTools { margin-top:12px; }
+        #checkRow { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:11px; color:#555; }
+        #checkPins { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+        body.study-page #checkPins button { position:absolute; transform:translate(-50%,-50%); pointer-events:auto; cursor:pointer; padding:0!important; min-height:18px!important; width:18px; height:18px!important; border-radius:50%!important; border:1px solid white; color:white; background:#bd5305; }
+        body.study-page #checkPins .error { background:#c62629; }
+        #checkPins button[aria-pressed=true] { outline:2px solid #222; }
+        .fl-label { background:#fffd; }
+        body.page-emerging-grid-catenoid .shape-ctl input[type=range] { flex:none; height:12px; margin:0; background:linear-gradient(#999,#999) center / 100% 1px no-repeat; }
+        @media(max-width:700px) {
+            body.page-emerging-grid-catenoid .shape-row { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+            .shape-ctl b { display:block; }
+            body.study-page button.station { padding:3px 0!important; font-size:clamp(7px,2vw,10px)!important; }
+        }
+body.page-emerging-grid-catenoid #openingNote { margin:10px 0 0; }
+body.page-emerging-grid-catenoid .shape-ctl { gap:9px; }
+body.page-emerging-grid-catenoid .reference-notes { margin-top:6px; padding-top:0; }
+body.page-emerging-grid-catenoid .reference-notes summary { padding:3px 0; }
+@media(max-width:700px) {
+
+ body.page-emerging-grid-catenoid #floorTools { margin-top:12px; }
+}
+</style>
+<style>
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#drawing{outline:1px solid #eaeaea;outline-offset:-1px}
+#tools,#info{position:absolute;top:10px;background:#fffffff0}
+#tools{right:10px;display:flex;gap:5px}
+#info{left:10px;pointer-events:none;font-size:11px;color:#555}
+#hint{line-height:1.35}
+#issue{position:absolute;background:white;border:1px solid #ccc;padding:11px;width:min(255px,calc(100% - 20px));box-sizing:border-box;font:12px/1.4 Helvetica,Arial;color:#333;box-shadow:0 3px 12px #0001}
+#issue strong{display:block;color:#b44411;margin:5px 0}
+#issue header{display:flex;align-items:center;gap:8px}
+#issueName{flex:1;font-weight:bold}
+#issue button{font:inherit;border:none;background:white;cursor:pointer;padding:4px;color:#333;text-decoration:underline}
+#hint.limit{color:#a32e13;font-weight:600}
+#checkRow{flex-wrap:wrap;gap:6px}
+#status{font-size:11px;line-height:1.35;flex:1 1 220px}
+body.study-page .tog[aria-pressed=true]{color:white;background:#111;border-color:#111}
+body.study-page .station .lab{white-space:normal}
+@media(max-width:640px){
+ body.study-page .station .lab{visibility:hidden}
+ body.study-page .station.on .lab{visibility:visible;white-space:nowrap;position:relative;left:50%;transform:translateX(-50%);width:max-content}
+}
+body.study-page #stageSlider{margin:0;height:14px;background:linear-gradient(#999,#999) center/100% 1px no-repeat}
+@media(max-width:640px){
+ body.study-page.page-emerging-grid-catenoid{padding:0 12px 6px}
+ #info{top:60px}
+ .sub,.sep{display:none}
+ #status{flex-basis:100%}
+ body.study-page #tools button,body.study-page .floors-bar button,body.study-page #checkRow button{padding:4px 6px;min-height:32px}
+ body.study-page #wrap{min-height:290px}
+}
+#shape{background:white;border:1px solid #bbb;text-transform:uppercase}
+#info{max-width:45%}
+@media(max-width:600px){.floors-bar{gap:4px}#info{top:48px}#tools{gap:3px;right:4px}body.study-page #tools button{font-size:10px;padding:4px}#hint{font-size:10px}}
+</style></head>
+<body class="study-page page-emerging-grid-catenoid page-curved-grid">
+<div class="study-bar"><a href="../index.html">← Index</a><span class="titlegroup"><span class="idx">10</span><span class="titleline"><b>The Curved Grid</b><span class="sep">—</span><span class="sub">Toyo Ito &amp; Associates, Tama Art University Library, 2007</span></span></span></div>
+<div class="canvas-container" id="wrap">
+<canvas id="model"></canvas><canvas id="drawing" aria-label="Editable Tama grid and arch model"></canvas>
+<div hidden id="issue" aria-live="polite"><header><span id="issueName"></span><button id="nextIssue"></button><button id="closeIssue" aria-label="Close warning">✕</button></header><strong id="metric"></strong><span id="advice"></span></div>
+<div id="info"></div><div id="tools"><button id="undo" hidden>Undo</button> <button id="reset" hidden>↺ Reset</button> <button id="topView">Top</button> <button id="axo">3D</button> <button id="eye">Eye level</button></div>
+<div class="view-hint" id="hint"></div></div>
+<div class="timeline"><div class="walk"><input type="range" id="stageSlider" min="0" max="600" value="50" aria-label="Stage"></div><div id="stations" class="stations"></div></div>
+<div class="panels"><section id="shellPanel" class="panel">
+<div id="floorTools"><div class="floors-bar">
+<select id="shape" aria-label="Start a new footprint"><option value="" disabled selected>Shape</option><option value="rect">Rectangle</option><option value="L">L shape</option><option value="U">U shape</option><option value="hex">Hexagon</option></select>
+<button id="autoGrid" title="Replace interior axes with a spacing study. Undo restores your edits.">Auto Grid</button><button id="autoCurve" title="Generate another curved layout within this outline. Undo restores the previous curves.">Auto Curve</button><button id="outline">Draw outline</button><button id="finish">Close</button>
+<button id="add">+ Grid</button><button id="remove">− Grid</button><button id="bend">+ Bend</button>
+</div></div>
+<div id="checkRow"><span id="status" role="status"></span></div>
+</section></div>
+<details class="reference-notes"><summary>Geometry &amp; references</summary>
+<p><b>Grid.</b> Drag a line to move it parallel to itself or an endpoint to change its angle. Draw outline replaces the footprint and axes. In Curved grid, drag to bend or add more handles with + Bend. Returning to Grid shows the straight chords and retains the bends for the next stage.</p>
+<p><b>Auto Grid.</b> Replaces the interior axes while retaining the footprint. Compares orthogonal layouts in the current plan and along its longest side. Favors even bays near 8 m, fewer interior supports, and fewer short perimeter segments, acute crossings and long spans. Undo restores the previous axes. The ranking measures geometry only.</p>
+<p><b>Auto Curve.</b> In Curved grid, fit arcs inspired by the radii on p. 110, including 62 and 90 m. The search compares simple and paired arcs in both directions, checking support spacing, crossing angles and local curvature. Each click varies the axis angles, end positions and radii within the same perimeter. The output is a study, not an as-built plan. Constrained axes can stay straight. Drag blue handles to refine the result or Undo to restore the previous layout.</p>
+<p><b>Automatic section.</b> The crown sits at 84% of clear height downstairs and 86% upstairs. These proportions approximate the sections on pp. 110 and 114. The Bézier shoulders adapt to span while the crown level stays constant within each storey. The floor is horizontal. A 150 mm floor plate appears at Arch profiles. These are study assumptions. Eye level follows the floor at 1.60 m.</p>
+<p><b>Geometry review.</b> Orange marks indicate span lengths outside 2–16 m, crossing angles below 35° or local plan radii below 15 m. These illustrative thresholds cannot establish load capacity. Structural review requires materials, member sizes, connections, supports and load cases.</p>
+<p><b>Reference.</b> El Croquis 147, pp. 108–114, Tama Art University Library. The stages and automatic rules are interpretations.</p>
+<p><a href="https://libopac.tamabi.ac.jp/drupal/hachioji/feature/structure">Tama Art University Library · Arch structure</a> · <a href="https://www.kajima.co.jp/tech/kd/works/096/index.html">Kajima · Project</a> · <a href="https://www.jssi.or.jp/wordpress/wp-content/uploads/2022/10/aw-9kai-design2.pdf">JSSI · Structural details</a></p></details>
+<script src="three-r160.min.js"></script>
+<script>
+'use strict';
+const paths = [[[43.4992, 19.7015], [64.0, 27.3022]],
+ [[14.4995, 0.0], [22.4287, 8.8182], [32.3805, 15.579], [43.4992, 19.7015]],
+ [[50.223, 32.8029], [43.0789, 33.8945], [36.515, 37.372], [31.5996, 42.67]],
+ [[47.5996, 0.0], [51.1447, 5.4218], [57.6715, 8.0885], [64.0, 6.7004]],
+ [[43.4992, 11.0007], [37.4993, 7.701]],
+ [[64.0, 36.1033], [48.7524, 25.3714], [30.55, 19.6403], [11.9052, 19.7015]],
+ [[64.0, 42.5036], [48.9458, 39.8283], [33.4586, 41.0329], [18.9996, 46.0038]],
+ [[18.9996, 46.0038], [17.1158, 29.1881], [10.5313, 13.2436], [0.0, 0.0]],
+ [[64.0, 0.0], [64.0, 42.5036]],
+ [[0.0, 0.0], [64.0, 0.0]],
+ [[43.4992, 41.2413], [43.4992, 0.0]],
+ [[51.6994, 0.0], [48.549, 13.5515], [48.5838, 27.6485], [51.7989, 41.1851]],
+ [[6.2389, 8.9007], [13.9868, 9.2783], [21.458, 5.9793], [26.3998, 0.0]],
+ [[34.2991, 22.4565], [36.9588, 15.286], [38.0497, 7.6277], [37.4993, 0.0]],
+ [[12.0994, 0.0], [15.473, 17.3078], [26.0556, 32.3613], [41.1993, 41.3928]],
+ [[18.3802, 41.5037], [26.2831, 29.2009], [29.5835, 14.5009], [27.6997, 0.0]],
+ [[28.8994, 43.2218], [25.1986, 38.2133], [20.7647, 33.7907], [15.7461, 30.1027]],
+ [[23.91, 44.4713], [27.997, 37.4445], [31.473, 30.0792], [34.2991, 22.4565]],
+ [[64.0, 31.6025], [59.3861, 31.7049], [54.7843, 32.1052], [50.223, 32.8029]],
+ [[28.9997, 0.0], [31.1929, 3.1952], [34.1036, 5.8321], [37.4993, 7.701]],
+ [[43.4992, 11.0007], [49.7651, 14.4469], [56.8559, 16.1074], [64.0, 15.8009]],
+ [[57.8493, 0.0], [53.436, 10.1267], [55.9022, 21.938], [64.0, 29.452]]];
+const $=id=>document.getElementById(id), T=THREE;
+const wrap=$('wrap'),canvas=$('drawing'),ctx=canvas.getContext('2d'), slider=$('stageSlider');
+document.querySelectorAll('#tools button,.floors-bar button').forEach(b=>b.className='tog');
+const titles=['Grid','Curved grid','Intersections','Arch profiles','Arches','Building'];
+const icons=['M3 3H21V21H3ZM9 3V21M15 3V21M3 9H21M3 15H21','M2 5Q12 4 22 14M2 14Q11 12 21 21M5 2Q7 14 16 22M18 2Q19 9 9 22','M2 6Q11 5 22 17M15 2Q14 14 7 22M15 9a3 3 0 1 0-6 0a3 3 0 1 0 6 0','M2 21V16C2 1 14 1 14 16V21C14 9 22 9 22 21','M2 21V4H22V21C22 7 14 7 14 21C14 3 2 3 2 21ZM6 21Q8 6 19 21','M2 21V3H22V21M2 12H22M2 20Q7 6 12 20Q17 6 22 20M2 12Q7-2 12 12Q17-2 22 12'];
+titles.forEach((name,i)=>{
+ const b=document.createElement('button'); b.className='station'; b.title=name;b.setAttribute('aria-label',name);
+ b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="'+icons[i]+'"/></svg><span class="lab">'+name+'</span>';
+ b.onclick=()=>go(i);$('stations').append(b);
+});
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t;
+const lerp=(a,b,t)=>a.map((x,i)=>mix(x,b[i],t)),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+// Signed one-based indices orient every segment from its labelled end.
+const chains=[[15],[2,1],[-13],[-16],[20,-5,21],[-14,-18],[-11],[4],[12],[19,3],[6],[17],[22],[10],[9],[7],[8]];
+const N=64;
+function at(line,t){
+ const k=clamp(t)* (line.length-1),i=Math.min(line.length-2,Math.floor(k));
+ return lerp(line[i],line[i+1],k-i);
+}
+const tamaLines=chains.map(parts=>{
+ const a=[];
+ for(const id of parts){
+  const p=paths[Math.abs(id)-1].slice();if(id<0)p.reverse();
+  for(let j=a.length?1:0;j<=N;j++){
+   let v=p;while(v.length>1)v=v.slice(1).map((b,i)=>lerp(v[i],b,j/N));a.push(v[0]);
+  }
+ }
+ const lengths=[0];for(let i=1;i<a.length;i++)lengths.push(lengths[i-1]+dist(a[i],a[i-1]));
+ let i=1;return Array.from({length:N+1},(_,j)=>{
+  const s=lengths.at(-1)*j/N;while(i<a.length-1&&lengths[i]<s)i++;
+  return lerp(a[i-1],a[i],(s-lengths[i-1])/(lengths[i]-lengths[i-1]));
+ });
+});
+const segment=(a,b)=>Array.from({length:N+1},(_,j)=>lerp(a,b,j/N));
+const regularLines=[
+ ...Array.from({length:7},(_,j)=>segment([8*(j+1),0],[8*(j+1),42])),
+ ...Array.from({length:6},(_,j)=>segment([64,6*(j+1)],[0,6*(j+1)])),
+ segment([0,0],[64,0]),segment([64,0],[64,42]),segment([64,42],[0,42]),segment([0,42],[0,0])
+];
+const rectangle=[[0,0],[64,0],[64,42],[0,42]];
+const templates={
+ rect:rectangle,
+ L:[[0,0],[64,0],[64,21],[36,21],[36,42],[0,42]],
+ U:[[0,0],[20,0],[20,27],[44,27],[44,0],[64,0],[64,42],[0,42]],
+ hex:[[12,0],[52,0],[64,21],[52,42],[12,42],[0,21]]
+};
+const outline=poly=>poly.map((p,i)=>[p,poly[(i+1)%poly.length]]);
+const fresh=()=>({axes:regularLines.slice(0,13).map(l=>[l[0],l[N]]),edges:outline(rectangle)});
+let state=fresh(),stage=0,view='',yaw=-.47,pitch=1.02,zoom=1;
+let selected=-1,hover=-1,drag,tool='',draft=[],cursor,reason='',animation,pan=[0,0],eye=null;
+let lines,spans,nodes,visible,border,bounds,flags,screen,scale,W,H,tilt,angle;
+const undoStack=[],clone=structuredClone;
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],plus=(a,b,t=1)=>[a[0]+t*b[0],a[1]+t*b[1]];
+const cross=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+const unit=p=>p.map(x=>x/(Math.hypot(...p)||1));
+const axisCount=()=>state.axes.length;
+const controls=i=>i<axisCount()?state.axes[i]:state.edges[i-axisCount()];
+const nameOf=i=>i<axisCount()?'Grid '+(i+1):'Edge '+String.fromCharCode(65+i-axisCount());
+function closest(l,p){
+ let best={d:Infinity,t:0};
+ for(let j=1;j<l.length;j++){
+  const v=sub(l[j],l[j-1]),u=clamp(dot(sub(p,l[j-1]),v)/(dot(v,v)||1));
+  const d=dist(p,plus(l[j-1],v,u));
+  if(d<best.d)best={d,t:(j-1+u)/(l.length-1)};
+ }
+ return best;
+}
+// Interpolating splines keep inserted handles on the axis, including reverse bends.
+function sample(knots,extend){
+ let l=extend?circularSample(knots):null;
+ if(extend&&knots.length===9){
+  const first=circularSample(knots.slice(0,5)),second=circularSample(knots.slice(4));
+  if(first&&second)l=first.concat(second.slice(1));
+ }
+ if(knots.length===2)l=knots.slice();
+ else if(!l){
+  const spline=new T.CatmullRomCurve3(knots.map(([x,z])=>new T.Vector3(x,0,z)),false,'centripetal');
+  l=spline.getPoints(24*(knots.length-1)).map(p=>[p.x,p.z]);
+ }
+ if(extend){
+  l.unshift(plus(l[0],unit(sub(l[0],l[1])),160));
+  l.push(plus(l.at(-1),unit(sub(l.at(-1),l.at(-2))),160));
+ }
+ return l;
+}
+function inside(p,poly=border){
+ let yes=false;
+ for(let j=0,k=poly.length-1;j<poly.length;k=j++){
+  const [x,y]=poly[j],[u,v]=poly[k];
+  if((y>p[1])!==(v>p[1])&&p[0]<x+(u-x)*(p[1]-y)/(v-y))yes=!yes;
+ }
+ return yes;
+}
+function intersections(a,b,visit){
+ for(let i=1;i<a.length;i++){
+  const p=a[i-1],v=sub(a[i],p);
+  for(let j=a===b?i+2:1;j<b.length;j++){
+   const q=b[j-1],end=b[j];
+   if(Math.max(q[0],end[0])<Math.min(p[0],a[i][0])-1e-7||Math.min(q[0],end[0])>Math.max(p[0],a[i][0])+1e-7||
+      Math.max(q[1],end[1])<Math.min(p[1],a[i][1])-1e-7||Math.min(q[1],end[1])>Math.max(p[1],a[i][1])+1e-7)continue;
+   const w=sub(end,q),d=cross(v,w),r=sub(q,p);
+   if(Math.abs(d)<1e-9){
+    if(Math.abs(cross(v,r))<1e-7&&dot(v,v)>1e-9){
+     const m=dot(r,v)/dot(v,v),n=m+dot(w,v)/dot(v,v);
+     if(Math.min(1,Math.max(m,n))-Math.max(0,Math.min(m,n))>1e-6)throw Error('Separate overlapping lines');
+    }
+    continue;
+   }
+   const t=cross(r,w)/d,u=cross(r,v)/d;
+   if(t< -1e-7||t>1.0000001||u< -1e-7||u>1.0000001)continue;
+   visit(plus(p,v,t),(i-1+clamp(t))/(a.length-1),(j-1+clamp(u))/(b.length-1),Math.asin(clamp(Math.abs(cross(unit(v),unit(w)))))*180/Math.PI);
+  }
+ }
+}
+function portion(l,a,b){
+ const result=[at(l,a)];
+ for(let j=1;j<l.length-1;j++)if(j/(l.length-1)>a&&j/(l.length-1)<b)result.push(l[j]);
+ result.push(at(l,b));return result;
+}
+function radius(l){
+ let r=Infinity;
+ for(let i=1;i<l.length-1;i++){
+  const u=sub(l[i-1],l[i]),v=sub(l[i+1],l[i]);
+  if(Math.abs(cross(u,v))>1e-8)r=Math.min(r,Math.hypot(...u)*Math.hypot(...v)*dist(u,v)/(2*Math.abs(cross(u,v))));
+ }
+ return r;
+}
+let previousStraight;
+const straight=()=>stage<.5;
+function handles(i){
+ const l=controls(i);
+ if(!straight())return l;
+ if(i<axisCount()){
+  const parts=visible.filter(part=>part.i===i);
+  if(parts.length)return [parts[0].pts[0],parts.at(-1).pts.at(-1)];
+ }
+ return [l[0],l.at(-1)];
+}
+let angleCost=0;
+function compute(){
+ let penalty=0;
+ try{
+  const n=axisCount(),curves=[...state.axes,...state.edges].map((p,i)=>sample(straight()?[p[0],p.at(-1)]:p,i<n));
+  const poly=curves.slice(n).flatMap(l=>l.slice(0,-1));
+  if(Math.abs(T.ShapeUtils.area(poly.map(p=>new T.Vector2(...p))))<20)throw Error('Draw a larger outline');
+  const cuts=curves.map(()=>[0,1]),points=[],warnings=[],parts=[],bays=[];
+  const invalid=()=>{throw Error('Keep the outline and individual curves free of self-crossings')};
+  curves.forEach((l,i)=>{
+   intersections(l,l,invalid);
+   for(let j=i+1;j<curves.length;j++)intersections(l,curves[j],(p,a,b,degrees)=>{
+    if(i>=n){
+     if(!(j===i+1&&a>.99999&&b<.00001||i===n&&j===curves.length-1&&a<.00001&&b>.99999))invalid();
+     return;
+    }
+    if(j<n&&!inside(p,poly))return;
+    cuts[i].push(a);cuts[j].push(b);
+    if(j<n&&!points.some(q=>dist(q,p)<.01))points.push(p);
+    penalty+=Math.max(0,(50-degrees)/15)**2;
+    if(degrees<35&&!warnings.some(f=>f.ids[0]===i&&f.ids[1]===j&&dist(p,f.p)<.001))warnings.push({p,ids:[i,j],tip:'Rotate an endpoint of '+nameOf(i)+' to widen the crossing angle to at least 35°.',label:'Angle '+degrees.toFixed(1)+'° < 35°'});
+   });
+  });
+  curves.forEach((l,i)=>{
+   const sorted=cuts[i].sort((x,y)=>x-y).filter((t,k,a)=>!k||t-a[k-1]>1e-7);
+   let run;
+   for(let j=1;j<sorted.length;j++){
+    const a=sorted[j-1],b=sorted[j];
+    if(i<n&&!inside(at(l,(a+b)/2),poly)){run=null;continue}
+    const pts=portion(l,a,b),length=dist(pts[0],pts.at(-1));
+    if(length<.001)continue;
+    if(!run){run={i,pts:pts.slice()};parts.push(run)}else run.pts.push(...pts.slice(1));
+    const arc=[0];for(let k=1;k<pts.length;k++)arc.push(arc.at(-1)+dist(pts[k],pts[k-1]));
+    bays.push({i,pts,arc,length});
+    const half=arc.at(-1)/2,m=arc.findIndex(x=>x>=half);
+    const p=plus(pts[m-1],unit(sub(pts[m],pts[m-1])),half-arc[m-1]);
+    // Measure on the original samples so a cut near a vertex cannot shrink the radius.
+    let r=Infinity,tightest;
+    for(let k=Math.max(1,Math.ceil(a*(l.length-1)));k<b*(l.length-1)&&k<l.length-1;k++){
+     const local=radius(l.slice(k-1,k+2));
+     if(local<r){r=local;tightest=l[k]}
+    }
+    if(length<2||length>16)warnings.push({p,ids:[i],tip:length<2?'Move one crossing grid away from the other end of this span. Aim for at least 2 m.':'Move a crossing closer or use + Grid to split this span into lengths of 2–16 m.',label:'Span '+length.toFixed(2)+' m outside 2–16 m'});
+    if(r<15)warnings.push({p:tightest,ids:[i],tip:'Drag a bend on '+nameOf(i)+' toward the straight line between its neighbours to increase the radius to 15 m or more.',label:'R '+r.toFixed(1)+' m < 15 m'});
+   }
+  });
+  if(!bays.length)throw Error('No spans in this outline');
+  const range=dim=>[Math.min(...poly.map(p=>p[dim])),Math.max(...poly.map(p=>p[dim]))];
+  lines=curves;visible=parts;nodes=points;spans=bays;flags=warnings;border=poly;bounds=[range(0),range(1)];
+  angleCost=penalty;previousStraight=straight();reason='';return true;
+ }catch(err){reason=err.message;return false}
+}
+
+// El Croquis 147, sections pp. 110 and 114. Estimate crown positions
+// relative to clear storey height; retain a level floor in this study.
+const clearHeight=[4.85,4.95];
+function archParameters(length,f){
+ const wide=clamp((length-4)/10);
+ return {peak:clearHeight[f]*(f ? .86 : .84),shoulder:mix(.55,.64,wide),
+  spring:mix(.67,.60,wide),apex:.5};
+}
+function ground(){return 0}
+function along({pts,arc},fraction){
+ const d=clamp(fraction)*arc.at(-1);let k=1;
+ while(k<arc.length-1&&arc[k]<d)k++;
+ return lerp(pts[k-1],pts[k],(d-arc[k-1])/(arc[k]-arc[k-1]||1));
+}
+const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,500),walk=new T.PerspectiveCamera(68,1,.04,300);
+const renderer=new T.WebGLRenderer({canvas:$('model'),alpha:true,antialias:true});
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;
+const light=new T.DirectionalLight(0xfffaf1,.54);
+light.castShadow=true;
+light.shadow.mapSize.set(2048,2048);
+light.shadow.normalBias=.035;
+light.shadow.bias=-.00012;
+const fill=new T.DirectionalLight(0xe4edfa,.41);
+fill.position.set(20,8,-15);
+scene.add(light,light.target,fill,new T.HemisphereLight(0xf8fcff,0xf1f0ec,2.72));
+const group=new T.Group();scene.add(group);
+const tri=(buf,a,b,c)=>buf.push(...a,...b,...c);
+const quad=(buf,a,b,c,d)=>{tri(buf,a,b,c);tri(buf,c,d,a)};
+// Subtle mottling in model space stays fixed when the camera rotates.
+function concreteFinish(shader){
+ shader.vertexShader='varying vec3 surfacePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n surfacePos=position;');
+ shader.fragmentShader=`varying vec3 surfacePos;
+ float grain(vec3 p){
+  p=fract(p*.1031);p+=dot(p,p.yzx+33.33);
+  return fract((p.x+p.y)*p.z)-.5;
+ }
+ float cloud(vec3 p){
+  vec3 a=floor(p),t=smoothstep(vec3(0.),vec3(1.),fract(p));
+  vec3 x=vec3(1,0,0),y=x.yxz,z=x.yzx;
+  return mix(mix(mix(grain(a),grain(a+x),t.x),mix(grain(a+y),grain(a+x+y),t.x),t.y),
+             mix(mix(grain(a+z),grain(a+x+z),t.x),mix(grain(a+y+z),grain(a+x+y+z),t.x),t.y),t.z);
+ }
+ `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ diffuseColor.rgb*=1.+.048*cloud(surfacePos*1.2)+.038*cloud(surfacePos*5.)+.024*grain(floor(surfacePos*58.));
+ `);
+}
+function slab(buf,rim,f,level){
+ const y=p=>f===0?ground(...p):f===1?5:5+5.1*level;
+ const lift=(p,d=0)=>[p[0],y(p)-d,p[1]];
+ const triangles=T.ShapeUtils.triangulateShape(border.map(p=>new T.Vector2(...p)),[]);
+ for(const ids of triangles){
+  const pts=ids.map(i=>border[i]);
+  const [a,b,c]=pts;
+  tri(buf,lift(a),lift(c),lift(b));tri(buf,lift(a,.15),lift(b,.15),lift(c,.15));
+ }
+ for(let j=0;j<border.length;j++){
+  const l=border[j],r=border[(j+1)%border.length];rim.push(...lift(l),...lift(r));
+  quad(buf,lift(l),lift(r),lift(r,.15),lift(l,.15));
+ }
+}
+function build(){
+
+ for(const m of group.children){m.geometry.dispose();m.material.dispose()}group.clear();
+ if(stage<=2)return;
+ const cx=mix(...bounds[0],.5),cz=mix(...bounds[1],.5);
+ const size=Math.max(14,...border.map(([x,z])=>Math.hypot(x-cx,z-cz)))+5;
+ light.target.position.set(cx,3,cz);
+ light.position.set(cx-38,33,cz+48);
+ Object.assign(light.shadow.camera,{left:-size,right:size,top:size,bottom:-size,near:.5,far:180+size});
+ light.shadow.camera.updateProjectionMatrix();
+ const baseSlab=[],baseRim=[],walls=[],accent=[],outlines=[],focus=[],slabs=[],slabEdges=[];
+ const level=clamp(stage-4),solid=clamp(stage-3),rise=clamp(stage-2);
+ const sel=hover>=0?hover:selected;
+ for(const bay of spans){
+  const {i,length,pts}=bay;
+  const buf=i===sel?accent:walls,stroke=i===sel?focus:outlines;
+  for(let f=0;f<=(level>0?1:0);f++){
+   let prev;
+
+   const {apex,peak,shoulder,spring}=archParameters(length,f);
+   const foot=Math.min(.20,length*.15),inset=foot/bay.arc.at(-1);
+   const factor=f?level:rise;
+   // Both axes at each crossing contribute a 400 x 200 mm strip at the foot.
+   for(let j=-1;j<=33;j++){
+    const u=clamp(Math.min(j,32-j)/16),v=1-u;
+    const t=3*v*u*u*(1-shoulder)+u*u*u;
+    const s=j<0?0:j>32?1:mix(j<=16?inset:1-inset,apex,t);
+    const [x,z]=along(bay,s),p=along(bay,s-.001),q=along(bay,s+.001);
+    const r=.10/(dist(p,q)||1),dx=(q[1]-p[1])*r,dz=(p[0]-q[0])*r;
+    const base=f?5:ground(x,z),top=base+factor*clearHeight[f];
+    const y=base+factor*((f?5:0)+peak-base)*(3*v*v*u*spring+3*v*u*u+u*u*u);
+    const low=[x,y,z],high=[x,top,z];
+    const L=[x-dx,y,z-dz],R=[x+dx,y,z+dz],U=[x-dx,top,z-dz],V=[x+dx,top,z+dz];
+    if(prev){
+     stroke.push(...prev.low,...low);
+     if(solid){
+      quad(buf,prev.L,L,U,prev.U);quad(buf,prev.R,prev.V,V,R);
+      quad(buf,prev.L,prev.R,R,L);quad(buf,prev.U,U,V,prev.V);
+      if(level<.999)stroke.push(...prev.high,...high);
+     }
+    }
+    prev={low,high,L,R,U,V};
+   }
+  }
+ }
+ slab(baseSlab,baseRim,0,level);
+ if(level)for(let f=1;f<3;f++)slab(slabs,slabEdges,f,level);
+ function add(buf,color,opacity=1,line=false){
+  if(!buf.length||!opacity)return;
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(buf,3));
+  if(!line)geo.computeVertexNormals();
+  const mat=new (line?T.LineBasicMaterial:T.MeshLambertMaterial)({color,side:T.DoubleSide,transparent:opacity<1,opacity,depthWrite:opacity>=1,polygonOffset:!line,polygonOffsetFactor:1,polygonOffsetUnits:1});
+  if(buf===walls||buf===slabs)mat.onBeforeCompile=concreteFinish;
+  const mesh=new (line?T.LineSegments:T.Mesh)(geo,mat);
+  mesh.castShadow=buf===walls||buf===accent||buf===slabs;
+  mesh.receiveShadow=!line;
+  group.add(mesh);
+ }
+ add(baseSlab,0xc8cdcc,rise);add(baseRim,0x878d94,rise*.62,true);
+ add(walls,0xe4e4df,solid);add(accent,0x93c8e5,solid);add(slabs,0xd1d4d2,level);
+ add(outlines,0x424d58,mix(.80,.25,solid),true);add(focus,0x0073bd,1,true);add(slabEdges,0x515d69,.52*level,true);
+}
+function world(p){
+ const v=new T.Vector3(p[0],p[1],0).unproject(camera);
+ const ray=camera.getWorldDirection(new T.Vector3());
+ const t=-v.y/ray.y;
+ return [v.x+t*ray.x,v.z+t*ray.z];
+}
+const unproject=p=>world([p[0]*2/W-1,1-p[1]*2/H]);
+function project([x,z]){
+ const v=new T.Vector3(x,ground(x,z)*clamp(stage-2),z).project(camera);
+ return [(1+v.x)*W/2,(1-v.y)*H/2];
+}
+function visibleGrid(){return !eye&&(stage<=2||view==='top')}
+function path(pts,color,width,dash=[]){
+ if(!pts.length)return;
+ ctx.beginPath();for(const p of pts)ctx.lineTo(...p);
+ ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.setLineDash([]);
+}
+function dotMark(p,r,c,fill='white'){
+ ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=c;ctx.lineWidth=1.4;ctx.stroke();
+}
+let issueIndex=-1,repairNote='';
+function issueAt(p){
+ if(tool||Math.round(stage)!==2||!visibleGrid())return -1;
+ let best=12,index=-1;
+ flags.forEach((f,i)=>{const d=dist(p,project(f.p));if(d<best){index=i;best=d}});
+ return index;
+}
+$('closeIssue').onclick=()=>{issueIndex=-1;draw()};
+$('nextIssue').onclick=()=>{issueIndex=(issueIndex+1)%flags.length;draw()};
+function showIssue(){
+ const box=$('issue'),f=flags[issueIndex];
+ box.hidden=!f||Math.round(stage)!==2||!visibleGrid()||!!tool;
+ if(box.hidden)return;
+ const [x,y]=project(f.p);
+ dotMark([x,y],9,'#c54d16','#ffffff00');
+ $('issueName').textContent=f.ids.map(nameOf).join(' × ');
+ $('metric').textContent=f.label;
+ $('advice').textContent=f.tip;
+ $('nextIssue').hidden=flags.length<2;
+ $('nextIssue').textContent='Next '+(issueIndex+1)+'/'+flags.length;
+ box.style.left=Math.max(8,Math.min(W-box.offsetWidth-8,x-box.offsetWidth/2))+'px';
+ box.style.top=Math.max(48,y>box.offsetHeight+64?y-box.offsetHeight-14:Math.min(H-box.offsetHeight-8,y+14))+'px';
+}
+function draw(){
+ const f=clamp(stage-2);
+ tilt=view==='top'?0:view==='free'?pitch:f*(1.04+.20*clamp(stage-4));
+ angle=view==='free'?yaw:view==='top'?0:-.47*f;
+ const fit=Math.min((W-70)/(2*Math.max(32,...border.map(p=>Math.abs(p[0]-32)))),(H-112)/(2*Math.max(23,...border.map(p=>Math.abs(p[1]-23)))));
+ // Fit the projected footprint and roof, including asymmetric or concave plans.
+ const mid=[mix(...bounds[0],.5),mix(...bounds[1],.5)];
+ const height=4.85*f+5.25*clamp(stage-4);
+ const c=Math.cos(angle),s=Math.sin(angle),ct=Math.cos(tilt),st=Math.sin(tilt);
+ const xx=[],yy=[];
+ for(const [x,z] of border){
+  const u=x-mid[0],v=z-mid[1];
+  xx.push(u*c-v*s);
+  const y=(u*s+v*c)*ct;
+  yy.push(y+height*.5*st,y-height*.5*st);
+ }
+ const span=arr=>Math.max(...arr)-Math.min(...arr);
+ const avg=arr=>(Math.max(...arr)+Math.min(...arr))/2;
+ const in3D=view==='top'?0:f;
+ const fitted=Math.min((W-72)/Math.max(4,span(xx)),(H-116)/Math.max(4,span(yy)));
+ scale=drag?.fixedScale??zoom*mix(fit,fitted,in3D);
+ const offset=avg(yy)*ct;
+ const center=new T.Vector3(mix(32,mid[0]+avg(xx)*c+offset*s,in3D),height/2-avg(yy)*st,mix(23,mid[1]-avg(xx)*s+offset*c,in3D));
+ camera.position.copy(center).add(new T.Vector3(120*s*st,120*ct,120*c*st));
+ camera.up.set(-Math.sin(angle)*Math.cos(tilt),Math.sin(tilt),-Math.cos(angle)*Math.cos(tilt));
+ camera.lookAt(center);
+ camera.left=(-W/2-pan[0])/scale;camera.right=(W/2-pan[0])/scale;
+ camera.bottom=(-H/2+pan[1])/scale;camera.top=(H/2+pan[1])/scale;
+ camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ if(eye){
+  walk.aspect=W/H;walk.updateProjectionMatrix();
+  walk.position.set(eye.p[0],ground(...eye.p)+1.6,eye.p[1]);
+  walk.rotation.set(eye.pitch,eye.yaw,0,'YXZ');
+ }
+ renderer.render(scene,eye?walk:camera);
+ ctx.clearRect(0,0,W,H);
+ const sel=hover>=0?hover:selected,n=axisCount();
+ screen=visible.map(({i,pts})=>({i,pts:pts.map(project)}));
+ if(visibleGrid()){
+  ctx.font='10px Helvetica,Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+  const labelled=new Set(),placed=[];
+  for(const {i,pts} of screen){
+   ctx.globalAlpha=tool==='outline'?.16:stage>2&&view!=='top'&&i!==sel?.4:1;
+   path(pts,flags[issueIndex]?.ids.includes(i)?'#c54d16':i===sel?'#0075d4':i>=n?'#171717':'#697887',i===sel?2.2:i>=n?1.6:1);
+   if(!labelled.has(i)&&(stage<=2||view==='top')){
+    const p=pts[0],out=unit(sub(p,pts[1]));
+    const dirs=i<n?[out,[-out[1],out[0]],[out[1],-out[0]]]:[unit(sub(p,[W/2+pan[0],H/2+pan[1]])),[-.72,-.72],[.72,-.72],[.72,.72],[-.72,.72]];
+    const targets=[14,23].flatMap(k=>dirs.map(v=>plus(p,v,k)));
+    const pos=targets.find(q=>!placed.some(a=>dist(q,a)<14)&&screen.every(l=>closest(l.pts,q).d>6))||targets[0];
+    placed.push(pos);
+    ctx.fillStyle=i===sel?'#0075d4':'#444';
+    ctx.fillText(i<n?i+1:String.fromCharCode(65+i-n),...pos);
+    labelled.add(i);
+   }
+  }
+  ctx.globalAlpha=1;
+  if(stage>1&&tool!=='outline')for(const p of nodes){
+   if(stage>=2){
+    const tangent=visible.filter(l=>closest(l.pts,p).d<.015);
+    for(const l of tangent){
+     const k=closest(l.pts,p).t;
+     const v=unit(sub(at(l.pts,k+.001),at(l.pts,k-.001)));
+     path([project(plus(p,v,-.2)),project(plus(p,v,.2))],'#20262b',Math.max(1,scale*.2));
+    }
+   }
+   if(stage<2||scale<15)dotMark(project(p),2.5,'#59646c');
+  }
+  if(sel>=0&&sel<lines.length&&!tool)handles(sel).forEach(p=>dotMark(project(p),4.5,'#0075d4'));
+  if(tool==='outline'||tool==='add'){
+   const pts=draft.map(project);
+   if(tool==='outline'&&pts.length>2)path([pts.at(-1),pts[0]],'#94b3c8',1,[4,4]);
+   path(pts,'#0075d4',2);
+   if(cursor&&pts.length)path([pts.at(-1),project(cursor)],'#0075d4',1,[5,3]);
+   pts.forEach(p=>dotMark(p,4,'#0075d4'));
+  }
+  if(drag?.kind==='edit'||Math.round(stage)===2)for(const {p} of flags)dotMark(project(p),5,'#c54d16','#ffe4ce');
+ }
+ const r=sel>=0&&lines[sel]?radius(lines[sel]):Infinity;
+ $('info').textContent=eye?'':sel>=0?nameOf(sel)+' · '+(r<1e4?'Min R '+r.toFixed(1)+' m':'Straight'):'';
+ const instructions={outline:'Click corners · Click the first point to close · Esc to cancel',add:'Click two points to define a new grid axis',remove:'Select an axis to delete it',bend:'Click a line to insert a bend, then drag the blue handle'};
+ $('hint').classList.toggle('limit',!!reason);
+ $('hint').textContent=reason||(eye?'Eye level · 1.60 m · Drag to look · WASD or arrows to walk · Esc to exit':instructions[tool]||(visibleGrid()?(straight()?'Drag to move straight lines · Drag endpoints to rotate · Bend in Curved grid':'Drag a line to bend · Drag a corner to move'):'Drag to orbit · Scroll to zoom'));
+ $('status').textContent=axisCount()+' axes · '+nodes.length+' intersections · '+spans.length+' spans'+(flags.length?' · '+flags.length+' geometric warning'+(flags.length===1?'':'s'):'');
+ if(repairNote)$('status').textContent+=' · '+repairNote;
+ if(flags.length&&Math.round(stage)===2&&!tool&&!reason)$('hint').textContent='Click an orange point for a suggested fix · Auto Curve to reduce warnings';
+ showIssue();
+}
+function refresh(){
+ if(previousStraight!==straight())compute();
+ const flat=stage<=2||view==='top';
+ for(const id of ['shape','outline','finish','add','remove','bend'])$(id).hidden=!flat||eye||id==='finish'&&tool!=='outline';
+ $('finish').disabled=draft.length<3;
+ const repair=Math.round(stage)===2;
+ $('autoCurve').hidden=(!repair&&Math.round(stage)!==1)||!!eye;
+ $('autoCurve').disabled=repair&&!flags.length;
+ $('autoCurve').title=repair?'Reduce geometric warnings while keeping the outline.':'Generate another curved layout within this outline.';
+ $('autoGrid').hidden=!straight()||!!eye;
+ $('axo').hidden=$('eye').hidden=stage<2.5;
+ $('checkRow').hidden=!!eye||stage>=4.5;
+ $('floorTools').hidden=!flat||!!eye;
+ $('bend').hidden=!flat||stage<.5||!!eye;
+ $('reset').hidden=JSON.stringify(state)===JSON.stringify(fresh())&&!pan.some(Boolean)&&zoom===1;
+ $('undo').hidden=!undoStack.length;
+ for(const id of ['outline','add','remove','bend'])$(id).setAttribute('aria-pressed',tool===id);
+ for(const [id,on] of Object.entries({eye:!!eye,topView:flat,axo:!flat&&!eye}))$(id).setAttribute('aria-pressed',on);
+ [...$('stations').children].forEach((b,i)=>b.classList.toggle('on',i===Math.round(stage)));
+ if(!slider.scrubbing)slider.value=stage*100+50;
+ slider.setAttribute('aria-valuetext',titles[Math.round(stage)]);
+ build();draw();
+}
+function remember(s=state){undoStack.push(clone(s));if(undoStack.length>60)undoStack.shift()}
+function save(){
+ const data={v:2,fitVersion:1,state,stage,view,yaw,pitch,zoom,pan};
+ const hash=btoa(JSON.stringify(data));
+ try{history.replaceState(null,'','#'+hash)}catch{location.hash=hash}
+}
+function cancel(){
+ issueIndex=-1;repairNote='';
+ tool='';draft=[];cursor=null;hover=selected=-1;reason='';drag=null;
+}
+function modify(action){
+ const old=clone(state);action();
+ if(!compute()){state=old;draw();return false}
+ remember(old);cancel();refresh();save();return true;
+}
+function restore(){
+ if(!location.hash)return;
+ try{
+  const o=JSON.parse(atob(location.hash.slice(1))),s=o.state;
+  if(o.v===2){
+   if(s.axes.length>60||s.edges.length<3||s.edges.length>32||![...s.axes,...s.edges].every(l=>l.length>=2&&l.length<=32&&l.every(p=>p.length===2&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<300))))throw Error();
+   state={axes:s.axes,edges:s.edges};
+  }else{
+   // Read saved edits from the original 13-axis study.
+   const source=s.layout==='regular'?regularLines:tamaLines;
+   state=fresh();state.edges=source.slice(13).map((l,i)=>{
+    const e=s.edits[13+i]||[0,0,0,0],b=s.edits[13+(i+1)%4]||[0,0,0,0];
+    return [0,.25,.5,.75,1].map(t=>at(l,t).map((x,k)=>x+mix(e[k+2],b[k+2],t)+4*t*(1-t)*e[k]));
+   });
+   state.axes=source.slice(0,13).map((l,i)=>{
+    const e=s.edits[i],ends=[l[0],l[N]].map((p,j)=>{
+     const distances=source.slice(13).map(edge=>closest(edge,p).d);
+     return at(state.edges[distances.indexOf(Math.min(...distances))],e[j+2]);
+    });
+    return [0,.25,.5,.75,1].map(t=>at(l,t).map((x,k)=>x+mix(ends[0][k]-l[0][k],ends[1][k]-l[N][k],t)+4*t*(1-t)*e[k]));
+   });
+  }
+  if(![o.stage,o.yaw,o.pitch,o.zoom].every(Number.isFinite))throw Error();
+  stage=clamp(o.stage,0,5);if(!compute())throw Error();view=['top','free'].includes(o.view)?o.view:'';
+  yaw=o.yaw;pitch=o.pitch;zoom=clamp(o.zoom,.3,6);
+  if(Array.isArray(o.pan)&&o.pan.length===2&&o.pan.every(Number.isFinite))pan=o.pan;
+  if(stage>2&&!o.fitVersion){zoom=1;pan=[0,0];view=''}
+ }catch{state=fresh();stage=0;compute();reason='Could not load this link'}
+}
+function go(target){
+ cancelAnimationFrame(animation);cancel();eye=null;
+ const start=performance.now(),from=stage;
+ if(target<=2||from<=2||view!=='free')view='';
+ zoom=1;pan=[0,0];
+
+ function frame(now){
+  const t=clamp((now-start)/400);stage=mix(from,target,t*t*(3-2*t));refresh();
+  if(t<1)animation=requestAnimationFrame(frame);else save();
+ }
+ animation=requestAnimationFrame(frame);
+}
+slider.oninput=()=>{
+ cancelAnimationFrame(animation);cancel();eye=null;slider.scrubbing=true;stage=clamp((slider.value-50)/100,0,5);
+ if(stage<=2||view!=='free')view='';zoom=1;pan=[0,0];refresh();
+};
+slider.onchange=()=>{slider.scrubbing=false;slider.value=stage*100+50;save()};
+// Score actual clipped bays including the perimeter pieces, using geometric proxies.
+function autoGrid(){
+ cancelAnimationFrame(animation);cancel();
+ const old=clone(state),footprint=border.slice();
+ const longest=state.edges.reduce((a,b)=>dist(a[0],a.at(-1))>dist(b[0],b.at(-1))?a:b);
+ const dir=unit(sub(longest.at(-1),longest[0]));
+ const orientations=[[1,0]];
+ if(Math.min(Math.abs(dir[0]),Math.abs(dir[1]))>.025)orientations.push(dir);
+ let best=null;
+ function rank(){
+  const active=new Set(visible.map(l=>l.i));
+  if(state.axes.some((_,i)=>!active.has(i)))return Infinity;
+  const cost=spans.reduce((sum,{length})=>sum+((length-8)/8)**2+
+    Math.max(0,3-length)**2+Math.max(0,length-12)**2,0);
+  return flags.length*20+cost/spans.length+nodes.length*.0015;
+ }
+ for(const u of orientations){
+  const basis=[u,[-u[1],u[0]]];
+  const ranges=basis.map(a=>{
+   const values=footprint.map(p=>dot(p,a));
+   return [Math.min(...values),Math.max(...values)];
+  });
+  const targets=ranges.map(([a,b])=>(b-a)/8);
+  const options=targets.map(t=>{
+   const k=clamp(Math.round(t),1,28);
+   return [k,k-1,k+1].filter(count=>count>=1&&(8*t/count>=4||count===1));
+  });
+  for(const x of options[0])for(const y of options[1]){
+   for(const dx of [0,-.22,.22])for(const dy of [0,-.22,.22]){
+    if(x===1&&dx||y===1&&dy)continue;
+    const axes=[];
+    for(let k=0;k<2;k++){
+     const [a,b]=ranges[k],count=k?y:x;
+     for(let j=1;j<count;j++){
+      const pos=mix(a,b,(j+(k?dy:dx))/count);
+      const pivot=basis[k].map(c=>c*pos);
+      axes.push(ranges[1-k].map(t=>plus(pivot,basis[1-k],t)));
+     }
+    }
+    state.axes=axes;
+    if(!compute())continue;
+    const score=rank()+.3*((x-targets[0])**2+(y-targets[1])**2);
+    if(Number.isFinite(score)&&(!best||score<best.score))best={score,axes};
+   }
+  }
+ }
+ if(best){
+  state.axes=best.axes;compute();
+  let score=rank();
+  // Refine locally near re-entrant corners without editing the footprint.
+  for(const step of [1.5,.5]){
+   if(!flags.length)break;
+   for(let i=0;i<best.axes.length;i++){
+    const l=best.axes[i],d=unit(sub(l[1],l[0])),normal=[-d[1],d[0]];
+    let winner=l;
+    for(const offset of [-step,step,-2*step,2*step]){
+     best.axes[i]=l.map(p=>plus(p,normal,offset));
+     if(!compute())continue;
+     const trial=rank();
+     if(trial<score){score=trial;winner=best.axes[i]}
+    }
+    best.axes[i]=winner;
+   }
+  }
+ }
+ state=old;compute();
+ if(!best){reason='No grid fits this outline';draw();return}
+ if(modify(()=>{state.axes=best.axes})){
+  $('status').textContent+=' · '+Math.max(...spans.map(b=>b.length)).toFixed(1)+' m longest span';
+ }
+}
+$('autoGrid').onclick=autoGrid;
+// Reconstruct a shallow circular arc from a chord and signed mid-ordinate.
+// Five equally spaced handles stay editable through the normal spline controls.
+function arcPoints(a,b,sag,count){
+ const length=dist(a,b),tangent=unit(sub(b,a)),normal=[-tangent[1],tangent[0]];
+ const r=(length*length/4+sag*sag)/(2*sag);
+ const half=2*Math.atan2(2*sag,length);
+ const mid=lerp(a,b,.5);
+ return Array.from({length:count+1},(_,k)=>{
+  if(k===0)return a;if(k===count)return b;
+  const theta=half*(2*k/count-1);
+  return plus(plus(mid,tangent,r*Math.sin(theta)),normal,sag-2*r*Math.sin(theta/2)**2);
+ });
+}
+function circularSample(p){
+ if(p.length!==5)return null;
+ const d=unit(sub(p[4],p[0])),sag=cross(d,sub(p[2],p[0]));
+ if(Math.abs(sag)<.001)return null;
+ const test=arcPoints(p[0],p[4],sag,4);
+ if(test.some((q,i)=>dist(p[i],q)>1e-6))return null;
+ return arcPoints(p[0],p[4],sag,32);
+}
+// Reuse the starting chords between variations so random offsets cannot drift.
+let variationBase,variationResult;
+function autoCurve(){
+ cancelAnimationFrame(animation);cancel();
+ const original=state, n=axisCount();
+ if(!n){reason='Add an axis first';refresh();return}
+ const active=new Set(visible.map(l=>l.i).filter(i=>i<n));
+ const initialNodes=nodes.length;
+ if(Math.round(stage)===2||variationResult!==state.axes)variationBase=clone(state.axes);
+ const base=variationBase;
+ const random=(a,b)=>a+Math.random()*(b-a);
+ const pick=a=>a[Math.floor(Math.random()*a.length)];
+ const levels=[53.5,62,73.24,90,106.8,141.9];
+ const shift=random(-.08,.08);
+ const directionBias=pick([-1,1]);
+ const previousFlags=flags.length;
+ const previousPaths=visible.map(({i,pts})=>({i,pts}));
+ // Distances are measured on the visible plan, not on off-site control points.
+ function moved(){
+  let sum=0,count=0;
+  for(const {i,pts} of previousPaths){
+   if(i>=n)continue;
+   for(const t of [.15,.5,.85]){
+    const p=at(pts,t);
+    sum+=Math.min(5,closest(lines[i],p).d);count++;
+   }
+  }
+  return sum/(count||1);
+ }
+ // The long arcs in the published plan cluster around 62 and 90 m.
+ // Short runs can use tighter radii. Retain a straight option near constraints.
+ const options=base.map((axis,i)=>{
+  const a=axis[0],b=axis.at(-1),length=dist(a,b);
+  if(!active.has(i)||length<2)return [axis];
+  const direction=unit(sub(b,a));
+  const existing=cross(direction,sub(axis[Math.floor(axis.length/2)],a));
+  const side=Math.abs(existing)>.1?Math.sign(existing):Math.sin((i+1)*1.73)>0?1:-1;
+  const radii=length<24?[26,32,53.5,62,90]:[62,90,73.24,106.8,141.9];
+  const candidates=[];
+  for(const r of radii){
+   if(r<length*.76)continue;
+   const sag=r-Math.sqrt(r*r-length*length/4);
+   for(const sign of [side,-side])candidates.push(arcPoints(a,b,sign*sag,4));
+  }
+  // Use the paired radii of axes 6 and 10 in the printed plan.
+  // Solve for a common turning angle, then rotate the chord into place.
+  const compound=[];
+  for(const pair of [[53.5,141.9],[32,106.8]]){
+   const [r1,r2]=i%2?pair:pair.slice().reverse();
+   if(length>r1+r2)continue;
+   let lo=0,hi=Math.PI/2;
+   for(let step=0;step<28;step++){
+    const t=(lo+hi)/2;
+    if(Math.hypot((r1+r2)*Math.sin(t),(r2-r1)*(1-Math.cos(t)))<length)lo=t;else hi=t;
+   }
+   const x=(r1+r2)*Math.sin(lo),y=(r2-r1)*(1-Math.cos(lo));
+   const normal=[-direction[1],direction[0]];
+   for(const sign of [side,-side]){
+    const join=plus(plus(a,direction,r1*(Math.sin(lo)*x-(1-Math.cos(lo))*y)/length),
+     normal,sign*r1*((1-Math.cos(lo))*x+Math.sin(lo)*y)/length);
+    const bulge=sign*(1-Math.cos(lo/2));
+    compound.push([...arcPoints(a,join,r1*bulge,4),...arcPoints(join,b,r2*bulge,4).slice(1)]);
+   }
+  }
+  // A fan of non-parallel chords. A few can terminate on an adjacent edge.
+  const normal=[-direction[1],direction[0]];
+  const fan=Math.min(length*.15,6);
+  const tilted=[];
+  for(let j=0;j<13;j++){
+   const swing=j<3?random(-.34,.34)*length:fan*random(-1,1);
+   const translate=random(-1,1)*Math.min(2.4,length*.07);
+   const p=plus(a,normal,translate-swing);
+   const q=plus(b,normal,translate+swing);
+   const d=dist(p,q);
+   const r=Math.max(d*.78,pick(d<28?[24.6,26,32,53.5,62]:levels)*random(.96,1.04));
+   const sag=r-Math.sqrt(r*r-d*d/4);
+   const sign=j%3===0?directionBias:pick([1,-1]);
+   tilted.push(arcPoints(p,q,sign*sag,4));
+  }
+  // Corner runs like Tama axes 3, 8 and 12 end on adjacent sides.
+  // Try these only for an exterior row; the clipped support checks still apply.
+  const corners=[];
+  const near=visible.filter(run=>run.i===i);
+  if(near.length===1){
+   const pts=near[0].pts,left=pts[0],right=pts.at(-1);
+   const closestSide=p=>original.edges.map((_,j)=>({j,...closest(lines[n+j],p)})).sort((a,b)=>a.d-b.d)[0];
+   for(const p of [left,right]){
+    const {j,t}=closestSide(p),edge=lines[n+j];
+    const hinge=t<.5?edge[0]:edge.at(-1);
+    const next=lines[n+(j+(t<.5?-1:1)+original.edges.length)%original.edges.length];
+    if(dist(p,hinge)>Math.min(13,dist(edge[0],edge.at(-1))*.28))continue;
+    for(let k=0;k<6;k++){
+     const u=random(.18,.50),v=random(.19,.52);
+     const start=at(edge,t<.5?u:1-u),end=at(next,t<.5?1-v:v);
+     const d=dist(start,end),r=Math.max(d*.87,pick([24.6,32,53.5,62]));
+     const sag=r-Math.sqrt(r*r-d*d/4);
+     const sign=Math.sign(cross(sub(end,start),sub(hinge,start)))||1;
+     if(d>5)corners.push(arcPoints(start,end,sign*sag,4));
+    }
+   }
+  }
+  return [...tilted,...corners,...compound,...candidates,[a,b],axis];
+ });
+ function score(){
+  const present=new Set(visible.map(l=>l.i));
+  for(const i of active)if(!present.has(i))return Infinity;
+  let cost=0;
+  for(const {length} of spans){
+   cost+=Math.max(0,3-length)**2*2+Math.max(0,length-13)**2;
+  }
+  // Reward variation in bay spacing rather than parallel rows of clones.
+  for(let i=0;i<n;i++){
+   const lengths=spans.filter(b=>b.i===i).map(b=>b.length);
+   if(lengths.length<2)continue;
+   const mean=lengths.reduce((a,b)=>a+b,0)/lengths.length;
+   const cv=Math.sqrt(lengths.reduce((s,x)=>s+(x/mean-1)**2,0)/lengths.length);
+   cost+=18*(cv-.33-shift)**2;
+  }
+  // Discourage adjacent axes with matching tangents along their length.
+  for(let i=0;i<n;i++)for(let j=0;j<i;j++){
+   const a=state.axes[i],b=state.axes[j];
+   const da=unit(sub(a.at(-1),a[0])),db=unit(sub(b.at(-1),b[0]));
+   if(Math.abs(dot(da,db))<.83)continue;
+   const separation=Math.abs(cross(da,sub(at(b,.5),at(a,.5))));
+   if(separation>13)continue;
+   const angle=Math.abs(cross(da,db));
+   cost+=7*Math.max(0,1-angle/.16)**2;
+   const reverse=dot(da,db)<0;
+   for(const t of [.25,.5,.75]){
+    const u=reverse?1-t:t;
+    const va=unit(sub(at(a,t+.12),at(a,t-.12)));
+    const vb=unit(sub(at(b,u+.12),at(b,u-.12)));
+    cost+=1.8*Math.max(0,1-Math.abs(cross(va,vb))/.13)**2;
+   }
+  }
+  const counts=new Map();
+  for(const axis of state.axes){
+   if(axis.length===9)cost+=.45;
+   if(axis.length!==5)continue;
+   const category=Math.round(radius(axis));
+   const repeat=counts.get(category)||0;
+   cost+=.42*repeat;
+   counts.set(category,repeat+1);
+  }
+  // Encourage a few oblique runs without trading away support checks.
+  const oblique=state.axes.filter(l=>{
+   const d=unit(sub(l.at(-1),l[0]));
+   return Math.min(Math.abs(d[0]),Math.abs(d[1]))>.36;
+  }).length;
+  cost+=Math.max(0,Math.min(3,n*.2)-oblique)*13;
+  const curved=state.axes.filter(l=>l.length>2).length;
+  const veryTight=lines.slice(0,n).filter(l=>radius(l)<15).length;
+  return 10000*flags.length+100*veryTight+cost+Math.abs(nodes.length-initialNodes)*.5+(n-curved)*4+angleCost;
+ }
+ // Intersections repairs the current layout one axis at a time.
+ if(Math.round(stage)===2){
+  state={...original,axes:original.axes.slice()};
+  let remaining=previousFlags;
+  for(const i of active){
+   if(!remaining)break;
+   const axis=original.axes[i],d=unit(sub(axis.at(-1),axis[0]));
+   const shifts=[.25,-.25,.6,-.6,1.1,-1.1,2,-2,3,-3].map(t=>axis.map(p=>plus(p,[-d[1],d[0]],t)));
+   let winner=axis,least=Infinity;
+   for(const candidate of [...shifts,...options[i]]){
+    state.axes[i]=candidate;
+    if(!compute()||flags.length>remaining)continue;
+    if(flags.length===remaining&&winner===axis)continue;
+    if(!Number.isFinite(score()))continue;
+    const change=moved()+Math.abs(nodes.length-initialNodes)*.1;
+    if(flags.length<remaining||change<least){
+     remaining=flags.length;winner=candidate;least=change;
+    }
+   }
+   state.axes[i]=winner;
+  }
+  const repaired=state.axes;
+  state=original;compute();
+  if(remaining<previousFlags&&modify(()=>{state.axes=repaired})){
+   repairNote='Auto Curve · '+previousFlags+' → '+flags.length+' warnings';
+  }else repairNote='Auto Curve · No improvement found. Layout unchanged.';
+  refresh();return;
+ }
+ // Choose among feasible alternatives, not just the optimum from the last click.
+ state={...original,axes:original.axes.slice()};
+ let best=score(),bestAxes=state.axes.slice();
+ const admissible=()=>flags.length<=previousFlags;
+ for(let k=0;k<8;k++){
+  state.axes=options.map(c=>pick(c));
+  if(!compute()||!admissible())continue;
+  const value=score();
+  if(value<best){best=value;bestAxes=state.axes.slice()}
+ }
+ state.axes=bestAxes.slice();
+ const order=Array.from(active);
+ for(let i=order.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [order[i],order[j]]=[order[j],order[i]];
+ }
+ for(const i of order){
+  const choices=[];
+  for(const candidate of options[i]){
+   if(candidate===original.axes[i])continue;
+   state.axes[i]=candidate;
+   if(!compute()||!admissible())continue;
+   const value=score();
+   if(Number.isFinite(value))choices.push({candidate,value});
+  }
+  choices.sort((a,b)=>a.value-b.value);
+  const pool=choices.filter(c=>c.value<=Math.min(best+10,choices[0].value+5)).slice(0,4);
+  if(pool.length){
+   const choice=pick(pool);
+   bestAxes[i]=choice.candidate;best=choice.value;
+  }
+  state.axes[i]=bestAxes[i];
+ }
+ let valid=compute()&&admissible()&&moved()>.08&&bestAxes.some(l=>l.length>2);
+ // In a constrained footprint try one local alternative before giving up.
+ if(!valid){
+  state.axes=original.axes.slice();
+  let fallback=Infinity;
+  for(const i of order){
+   for(const candidate of options[i]){
+    if(candidate.length===2)continue;
+    state.axes[i]=candidate;
+    if(!compute()||!admissible()||moved()<.02)continue;
+    const value=score();
+    if(value<fallback){fallback=value;bestAxes=state.axes.slice();valid=true}
+   }
+   state.axes[i]=original.axes[i];
+   if(valid)break;
+  }
+ }
+ state=original;compute();
+ if(!valid){reason='No distinct layout within these limits · Try again or move an axis';draw();return}
+ if(modify(()=>{state.axes=bestAxes}))variationResult=state.axes;
+}
+$('autoCurve').onclick=autoCurve;
+function template(poly){
+ if(poly.length<3)return;
+ const result=modify(()=>{
+  state.edges=outline(poly.map(p=>p.slice()));
+  const xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]);
+  const x=Math.min(...xs),y=Math.min(...ys),u=Math.max(...xs),v=Math.max(...ys);
+  state.axes=[];
+  for(let k=0;k<2;k++){
+   const count=Math.max(2,Math.round(k?(v-y)/6:(u-x)/8));
+   for(let i=1;i<count;i++){
+    const t=i/count;
+    const l=k?[[u,mix(y,v,t)],[x,mix(y,v,t)]]:[[mix(x,u,t),y],[mix(x,u,t),v]];
+    if(poly.some((p,j)=>{const q=poly[(j+1)%poly.length];return Math.abs(p[k]-l[0][k])<.01&&Math.abs(q[k]-l[0][k])<.01}))continue;
+    state.axes.push(l);
+   }
+  }
+ });
+ if(result){stage=0;view='';zoom=1;pan=[0,0];refresh();save()}
+}
+$('shape').onchange=e=>{template(templates[e.target.value]);e.target.value=''};
+$('finish').onclick=()=>template(draft);
+for(const id of ['outline','add','bend','remove'])$(id).onclick=()=>{
+ const toggle=tool===id;cancel();if(!toggle)tool=id;refresh();
+};
+$('undo').onclick=()=>{if(undoStack.length){cancel();state=undoStack.pop();compute();eye=null;refresh();save()}};
+$('reset').onclick=()=>{cancelAnimationFrame(animation);cancel();remember();state=fresh();compute();eye=null;view='';pan=[0,0];zoom=1;stage=0;refresh();save()};
+function viewMode(v){
+ cancelAnimationFrame(animation);cancel();eye=null;view=v;pan=[0,0];zoom=1;
+ if(v!=='top'){if(stage<=2)stage=4;yaw=-.47;pitch=stage>4?1.24:1.04}
+ refresh();save();
+}
+$('topView').onclick=()=>viewMode('top');
+$('axo').onclick=()=>viewMode('free');
+function moveEye(x,z){
+ if(!eye)return;
+ const c=Math.cos(eye.yaw),s=Math.sin(eye.yaw),q=plus(eye.p,[x*c+z*s,-x*s+z*c]);
+ if(inside(q))eye.p=q;
+ draw();
+}
+$('eye').onclick=()=>{
+ if(eye){eye=null;refresh();return}
+ cancelAnimationFrame(animation);cancel();stage=5;view='free';
+ let best=0;
+ for(let i=1;i<20;i++)for(let j=1;j<20;j++){
+  const p=[mix(...bounds[0],i/20),mix(...bounds[1],j/20)];
+  if(!inside(p))continue;
+  const d=Math.min(...visible.map(l=>closest(l.pts,p).d));
+  const score=d/(1+Math.abs(j-15)/15);
+  if(score>best){best=score;eye={p,yaw:-.35,pitch:.08}}
+ }
+ refresh();
+};
+const steps={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]};
+let space=false;
+window.onkeydown=e=>{
+ if(e.key==='Escape'){cancel();eye=null;refresh();return}
+ if((e.key==='Delete'||e.key==='Backspace')&&selected>=0&&selected<axisCount()&&visibleGrid()){
+  e.preventDefault();modify(()=>state.axes.splice(selected,1));return
+ }
+ if(e.key==='Enter'&&tool==='outline'){template(draft);return}
+ if(eye&&steps[e.key.toLowerCase()]){e.preventDefault();moveEye(...steps[e.key.toLowerCase()].map(x=>x*.45));return}
+ if(e.code==='Space'&&!e.target.matches('button,input,select')){space=true;e.preventDefault()}
+ if((e.metaKey||e.ctrlKey)&&e.key==='z'){e.preventDefault();$('undo').click()}
+};
+window.onkeyup=e=>{if(e.code==='Space')space=false};window.onblur=()=>space=false;
+const position=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+function hit(p){
+ if(!visibleGrid())return -1;
+ if(straight()&&tool!=='remove'){
+  for(const {i,pts} of screen)if(i<axisCount()&&Math.min(dist(pts[0],p),dist(pts.at(-1),p))<5)return i;
+ }
+ let id=-1,best=10;
+ for(const {i,pts} of screen){
+  const {d}=closest(pts,p);if(d<best){best=d;id=i}
+ }
+ if(selected>=0&&handles(selected)?.some(q=>dist(project(q),p)<8))return selected;
+ return id;
+}
+function snap(q){
+ const unit=tool==='outline'?1:.25;
+ return q.map(c=>Math.round(c/unit)*unit);
+}
+function insert(i,p){
+ const l=controls(i);
+ if(l.length>=32)return -1;
+ const t=closest(lines[i],p).t;
+ const q=at(lines[i],t);
+ if(i<axisCount()&&t<1/(lines[i].length-1)){l.unshift(q);return 0}
+ if(i<axisCount()&&t>1-1/(lines[i].length-1)){l.push(q);return l.length-1}
+ const k=Math.min(l.length-1,1+Math.floor(clamp((t*(lines[i].length-1)-(i<axisCount()?1:0))/(lines[i].length-(i<axisCount()?3:1)))*(l.length-1)));
+ if(l.some(v=>dist(v,q)<.25))return -1;
+ l.splice(k,0,q);return k;
+}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{
+ if(drag)return;cancelAnimationFrame(animation);reason='';
+ const p=position(e),q=unproject(p);
+ const start=kind=>{canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,kind,p,pan,yaw:eye?eye.yaw:angle,pitch:eye?eye.pitch:tilt}};
+ if(eye)return start('walk');
+ if(space||e.button===1||e.shiftKey)return start('pan');
+ issueIndex=issueAt(p);
+ if(issueIndex>=0){hover=selected=-1;draw();return}
+ if(tool==='outline'||tool==='add'){
+  if(tool==='outline'&&draft.length>=3&&dist(p,project(draft[0]))<15){template(draft);return}
+  if(tool==='outline'&&draft.length>=26){reason='Close the outline before adding more points';draw();return}
+  if(tool==='add'&&axisCount()>=60){reason='Axis limit reached';draw();return}
+  const pt=snap(q);if(draft.length&&dist(pt,draft.at(-1))<.5)return;
+  draft.push(pt);
+  if(tool==='add'&&draft.length===2){
+   const test=sample(draft,true);let meets=false;
+   try{for(const edge of lines.slice(axisCount()))intersections(test,edge,()=>{meets=true})}
+   catch{draft.pop();reason='Choose a line clear of the perimeter';draw();return}
+   if(!meets){draft.pop();reason='Place the axis through the outline';draw();return}
+   if(!modify(()=>state.axes.push(draft.slice())))draft.pop();
+  }else refresh();
+  return;
+ }
+ const i=hit(p);
+ if(tool==='remove'){
+  if(i>=0&&i<axisCount())modify(()=>state.axes.splice(i,1));else{reason='Select an interior grid axis';draw()}
+  return;
+ }
+ if(tool==='bend'){
+  if(i<0)return;
+  const before=clone(state);
+  if(insert(i,q)<0||!compute()){state=before;reason='Choose a point between handles';draw();return}
+  remember(before);cancel();selected=i;stage=Math.max(stage,1);refresh();save();return;
+ }
+ if(i<0||e.button===2||stage>2&&Math.abs(Math.cos(tilt))<.13){
+  selected=hover=-1;start(stage>2?'orbit':'pan');refresh();return;
+ }
+ selected=hover=i;
+ const l=controls(i),h=handles(i);
+ let k=h.findIndex(a=>dist(p,project(a))<10);
+ if(straight()&&k===1)k=l.length-1;
+ start('edit');Object.assign(drag,{i,k,q,ends:clone(h),old:clone(state),fixedScale:scale});
+ refresh();
+};
+canvas.onpointermove=e=>{
+ const p=position(e);
+ if(!drag){
+  if(issueAt(p)>=0){canvas.style.cursor='pointer';return}
+  if(tool==='outline'||tool==='add'){cursor=snap(unproject(p));canvas.style.cursor='crosshair';draw();return}
+  const i=hit(p);canvas.style.cursor=i>=0?'move':'grab';
+  if(i!==hover){hover=i;refresh()}return;
+ }
+ if(e.pointerId!==drag.id)return;
+ const [dx,dy]=sub(p,drag.p);
+ if(drag.kind==='walk'){
+  eye.yaw=drag.yaw-dx*.006;eye.pitch=clamp(drag.pitch-dy*.006,-1.48,1.48);draw();return;
+ }
+ if(drag.kind==='pan'){pan=plus(drag.pan,[dx,dy]);draw();return}
+ if(drag.kind==='orbit'){
+  view='free';yaw=drag.yaw-dx*.009;pitch=drag.pitch+dy*.009;draw();return;
+ }
+ if(!drag.changed&&Math.hypot(dx,dy)<2)return;
+ repairNote='';
+ const i=drag.i;
+ if(straight()){
+  const prior=state;state=clone(drag.old);
+  const l=controls(i),n=axisCount(),last=l.length-1;
+  const delta=sub(unproject(p),drag.q);
+  const direction=unit(sub(l[last],l[0])),normal=[-direction[1],direction[0]];
+  const shift=drag.k<0?normal.map(x=>x*dot(delta,normal)):delta;
+  // Carry the existing curved handles with the edited chord. Adjacent edges
+  // share the displaced corner but keep their opposite endpoint fixed.
+  function move(points,start,end){
+   for(let j=0;j<points.length;j++){
+    const t=j/(points.length-1);
+    points[j]=plus(points[j],shift,(start?1-t:0)+(end?t:0));
+   }
+  }
+  const start=drag.k<=0,end=drag.k<0||drag.k===last;
+  if(i<n&&drag.k>=0){
+   // Rotate about the opposite visible end, even after trimming the grid.
+   const [a,b]=drag.ends,dir=sub(b,a),d=dot(dir,dir)||1;
+   for(let j=0;j<=last;j++){
+    const t=dot(sub(l[j],a),dir)/d;
+    l[j]=plus(l[j],shift,start?1-t:t);
+   }
+  }else move(l,start,end);
+  if(i>=n){
+   const a=state.edges,j=i-n;
+   if(start)move(a[(j+a.length-1)%a.length],false,true);
+   if(end)move(a[(j+1)%a.length],true,false);
+  }
+  if(dist(l[0],l[last])<.4){state=prior;reason='Keep endpoints apart'}
+  else if(!compute())state=prior;
+  else if(i<n&&!visible.some(part=>part.i===i)){state=prior;compute();reason='Keep the axis inside the outline'}
+  else if(!drag.changed){remember(drag.old);drag.changed=true}
+  refresh();return;
+ }
+ if(!drag.changed){
+  if(drag.k<0)drag.k=insert(i,drag.q);
+  if(drag.k<0)return;
+  drag.base=clone(state);remember(drag.old);drag.changed=true;stage=Math.max(1,stage);
+ }
+ const prior=state;state=clone(drag.base);
+ const k=drag.k,l=controls(i),n=axisCount(),v=plus(l[k],sub(unproject(p),drag.q));
+ l[k]=v;
+ if(i>=n){
+  const edges=state.edges,j=i-n;
+  if(k===0){const a=edges[(j+edges.length-1)%edges.length];a[a.length-1]=v}
+  if(k===l.length-1)edges[(j+1)%edges.length][0]=v;
+ }
+ if(!compute())state=prior;
+ refresh();
+};
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ drag=null;hover=-1;refresh();save();
+};
+canvas.onpointerleave=()=>{if(!drag){cursor=null;hover=-1;refresh()}};
+let zoomTimer;
+canvas.onwheel=e=>{
+ e.preventDefault();if(eye){moveEye(0,Math.sign(e.deltaY)*.6);return}
+ const p=position(e),k=clamp(zoom*Math.exp(-e.deltaY*.001),.3,6)/zoom;
+ pan=pan.map((v,i)=>v*k+(p[i]-(i?H:W)/2)*(1-k));zoom*=k;
+ draw();clearTimeout(zoomTimer);zoomTimer=setTimeout(save,250);
+};
+canvas.ondblclick=()=>{if(!tool&&!eye){pan=[0,0];zoom=1;refresh();save()}};
+function resize(){
+ W=wrap.clientWidth;H=wrap.clientHeight;const d=Math.min(devicePixelRatio,2);
+ canvas.width=W*d;canvas.height=H*d;ctx.setTransform(d,0,0,d,0,0);renderer.setPixelRatio(d);renderer.setSize(W,H,false);draw();
+}
+compute();restore();resize();refresh();new ResizeObserver(resize).observe(wrap);
+</script></body></html>
