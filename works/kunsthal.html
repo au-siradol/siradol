@@ -6,7 +6,7 @@
 <title>Kunsthal: the Floors</title>
 <script>
 // start the model download at once, before the stylesheet and alongside three.js (a script here waits for no CSS)
-window.khGlb = fetch('kunsthal/kunsthal.glb').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))));
+window.khGlb = fetch('kunsthal/kunsthal.glb?v=20261216').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status))));
 window.khGlb.catch(() => {});
 </script>
 <style>
@@ -146,6 +146,8 @@ scene.add(groups.ground);
 
 /* materials */
 const MAT = {
+  glass: new THREE.MeshBasicMaterial({ color: 0xb5ced5, transparent: true,
+    opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }),
   solid: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
   ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
@@ -199,12 +201,89 @@ function sliceBands(geo, cuts) {
   }
   return bins.map(a => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(a, 3)));
 }
+// Retain an edge of a round shaft only when its adjacent facets face opposite
+// ways relative to the eye. End rings and square girders keep their hard edges.
+const updateContours = [];
+// Update before Three.js uploads the line buffers for this camera.
+scene.onBeforeRender = (_, scene, cam) => {
+  for (const update of updateContours) update(cam);
+};
+function shaftContours(geo) {
+  const pending = new Map(), edges = [], p = geo.attributes.position;
+  const key = v => v.toArray().map(x => Math.round(x*10000)).join(',');
+  for (let i = 0; i < p.count; i += 3) {
+    const tri = [0,1,2].map(j => new THREE.Vector3().fromBufferAttribute(p, i+j));
+    const normal = THREE.Triangle.getNormal(...tri, new THREE.Vector3());
+    if (!normal.lengthSq()) continue;
+    for (let j = 0; j < 3; j++) {
+      const a = tri[j], b = tri[(j+1)%3];
+      if (Math.abs(a.y-b.y) < 0.0001) continue;
+      const id = [key(a),key(b)].sort().join('/');
+      const other = pending.get(id);
+      if (!other) { pending.set(id, normal); continue; }
+      pending.delete(id);
+      const dot = normal.dot(other);
+      if (dot > 0.8 && dot < 0.999) edges.push({a,b,normal,other});
+    }
+  }
+  const pos = new THREE.BufferAttribute(new Float32Array(edges.length*6), 3);
+  pos.setUsage(THREE.DynamicDrawUsage);
+  const outline = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',pos), MAT.edge);
+  geo.computeBoundingBox();
+  outline.geometry.boundingBox = geo.boundingBox.clone();
+  outline.frustumCulled = false;
+  const eye = new THREE.Vector3(), view = new THREE.Vector3();
+  updateContours.push(cam => {
+    if (cam.isOrthographicCamera) cam.getWorldDirection(view).negate();
+    else outline.worldToLocal(cam.getWorldPosition(eye));
+    let count = 0;
+    for (const {a,b,normal,other} of edges) {
+      if (!cam.isOrthographicCamera) view.subVectors(eye,a);
+      if ((view.dot(normal) >= 0) === (view.dot(other) >= 0)) continue;
+      pos.setXYZ(count++,a.x,a.y,a.z);
+      pos.setXYZ(count++,b.x,b.y,b.z);
+    }
+    pos.needsUpdate = true;
+    outline.geometry.setDrawRange(0,count);
+  });
+  return outline;
+}
+
+// A ramp is split for the exploded view. Hide shared ends while the pieces touch.
+function rampOutlines(parts) {
+  const ends = new Map();
+  for (const {geo,L} of parts) {
+    const p = new THREE.EdgesGeometry(geo,20).attributes.position;
+    for (let i=0; i<p.count; i+=2) {
+      const a = new THREE.Vector3().fromBufferAttribute(p,i);
+      const b = new THREE.Vector3().fromBufferAttribute(p,i+1);
+      const id = [a,b].map(v => v.toArray().map(x=>x.toFixed(4)).join(',')).sort().join('/');
+      if (!ends.has(id)) ends.set(id,[]);
+      ends.get(id).push({a,b,L});
+    }
+  }
+  for (const [L,level] of levels.entries()) {
+    const border = [], split = [];
+    for (const list of ends.values()) {
+      const edge = list.find(e => e.L === L);
+      if (!edge) continue;
+      if (list.length === 1) border.push(edge.a,edge.b);
+      else if (list.some(e => e.L !== L)) split.push(edge.a,edge.b);
+    }
+    if (border.length) level.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(border),MAT.edge));
+    if (split.length) {
+      const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(split),MAT.edge);
+      level.add(line); rampCuts.push(line);
+    }
+  }
+}
+const rampCuts = [];
 function modelFailed(err) { console.error('kunsthal.glb did not load', err); }
 window.khGlb.then(buf => new GLTFLoader().parse(buf, '', gltf => {
   gltf.scene.updateMatrixWorld(true);
   const bins = {};                                                   // level|group -> geometries, merged below
   const put = (L, k, geo) => { const key = `${L}|${k}`; (bins[key] = bins[key] || []).push(geo.index ? geo.toNonIndexed() : geo); };
-  const cols = [];
+  const cols = [], ramps = [];
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
     const k = o.name.split('|')[0];
@@ -221,7 +300,11 @@ window.khGlb.then(buf => new GLTFLoader().parse(buf, '', gltf => {
     geo.computeBoundingBox();
     if (k === 'columns') { cols.push({ geo: geo.index ? geo.toNonIndexed() : geo, name: o.name }); return; }
     const { min, max } = geo.boundingBox, L = levelOf((min.y + max.y) / 2);
-    put(L, k, geo);
+    const glass = o.material.name === 'glazing';
+    const ramp = /[|]F-(PUBLIC|INNER)-/.test(o.name);
+    if (ramp) ramps.push({geo,L});
+    put(L, ramp ? 'ramp' : glass ? 'glass' : k, geo);
+    if (glass && k === 'roof') return;
     const m = new THREE.Mesh(geo, pickMat); m.userData.level = L; m.name = o.name; pickable.push(m);
   });
   /* a column goes with the floor it stands on; where it runs on through a slab it is cut at that slab's underside
@@ -245,11 +328,14 @@ window.khGlb.then(buf => new GLTFLoader().parse(buf, '', gltf => {
     sliceBands(geo, cuts).forEach((g, i) => { if (g.attributes.position.count) put(bandL[i], 'columns', g); });
     window.kh && (kh.cutCols = (kh.cutCols || 0) + 1);
   });
+  rampOutlines(ramps);
   for (const [key, geos] of Object.entries(bins)) {
     const [L, k] = key.split('|'), geo = mergeGeometries(geos);
-    levels[+L].add(new THREE.Mesh(geo, k === 'columns' ? MAT.columns : MAT.solid));
-    // edges where faces fold by more than 20 degrees: slab outlines, not the facets of a column
-    levels[+L].add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), MAT.edge));
+    levels[+L].add(new THREE.Mesh(geo, MAT[k] || MAT.solid));
+    if (k === 'ramp') continue;
+    if (k === 'columns') levels[+L].add(shaftContours(geo));
+    const edges = new THREE.EdgesGeometry(geo, k === 'columns' ? 35 : 20);
+    levels[+L].add(new THREE.LineSegments(edges, MAT.edge));
   }
   routeLevels();
   pickable.length = 0;                                               // only needed to place the route; let them go
@@ -268,7 +354,7 @@ document.querySelectorAll('#looks button').forEach(b => b.addEventListener('clic
 }));
 
 /* ================= the promenade =================
-   The circuit as the book tells it (p. 211): in from the Museumpark up Hellingstraat, through the main entrance onto
+   Interpretation of P 9.2–9.6, with the earlier circuit (p. 211) as context: in from the Museumpark up Hellingstraat, through the main entrance onto
    the slope of the auditorium, left and down, a corridor and a few steps to Hall 1, up the inner half of Hellingstraat
    to Hall 2, the corridor at its far (north) end, the Skew Ramp's stepped flight past Hall 3 to the roof terrace,
    and out, back down the flight and through Hall 2 and the portico, down the outer ramp to the Maasboulevard.
@@ -305,19 +391,22 @@ const UP = -0.5;                                                   // the flight
 // the public lane at x 18.6 passes between the pilotis G-1 (x 17.76) and G-2 (x 19.64, 0.8 m round)
 S('Museumpark', 18.6, 0, -16);
 P(18.6, 0, -9);
-S('Hellingstraat, the public ramp', 18.6, hsY(6), 6);
-P(18.6, hsY(19.25), 19.25); P(18.6, LV.main, 19.3);              // up onto the entrance landing at its edge
-P(18.1, LV.main, 21.5);
+P(18.6, hsY(0), 0);
+S('Hellingstraat, the public ramp', 18.6, hsY(0)+(LV.main-hsY(0))*6/19.41, 6);
+P(18.6, LV.main, 19.41);
+P(18.6, LV.main, 21.5);
 S('Main entrance', 15.5, LV.main, 21.5);
-P(11.5, LV.land, 21.4); P(11.5, LV.land, 23.32);
+P(14.5, LV.main, 21.5); P(14.35, LV.land, 21.5); P(11.5, LV.land, 21.4); P(11.5, LV.land, 23.32);
 S('Auditorium, down its slope', 11.5, audY(30), 30);
 P(11.5, LV.stage, 36.2); P(13.7, LV.stage, 36.2); P(13.7, LV.strip, 39.5);
 S('Corridor and steps', 28, LV.strip, 39.7);
-P(35, LV.strip, 39.7); P(35, LV.strip, 38.5); P(35, 0.25, 37.0); P(35, 0, 36.6);
+P(35, LV.strip, 39.7); P(35, LV.strip, 38.65); P(35, 0.25, 37.15); P(35, 0, 36.6);
 S('Hall 1, level with the park', 43, 0, 20);
-P(28, 0, 2.5); P(26.15, 0, 2.5); P(26.15, hsY(2.5), 2.5); P(24.5, hsY(2.5), 2.5);   // a few steps up onto the ramp (not modelled)
+P(28.1, 0, 1.6);
+P(26, hsY(1.6), 1.6);
+P(24.5, hsY(1.6), 1.6);
 S('Inner ramp, the inner half of Hellingstraat', 24.5, hsY(26), 26);
-P(24.5, hsY(49.3), 49.3); P(27.5, LV.h2, 49.3);              // into Hall 2 south of column HJ-11 (z 48)
+P(24.5, LV.h2, 50.9); P(27.5, LV.h2, 50.9);              // into Hall 2 south of column HJ-11 (z 48)
 S('Hall 2', 43, LV.h2, 28);
 P(30, LV.h2, 2.6);
 S('Corridor at the far end of Hall 2', 20, LV.h2, 2.4);
@@ -332,11 +421,19 @@ path.push(...flight(24.4, 52.8, UP).map(p => new THREE.Vector3(...p)));
 P(midX(52.8) + UP, LV.roof, 53.4);
 S('Roof terrace', 40, LV.roof, 56.5);
 
+// The second polyline starts at Hall 2, exits via the portico, then returns to the entrance.
 path = branch;
-S('Maasboulevard, the way in from the dike', 19.8, LV.blvd, 65.4);
-P(19.8, LV.h2, 50.9);                                              // over the top of Hellingstraat
-P(19.8, hsY(23.85), 23.85); P(19.3, LV.main, 23.6);               // and down to the entrance landing's south edge
-P(17.6, LV.main, 21.9);
+P(43, LV.h2, 28);
+P(43, LV.h2, 55);
+P(23, LV.h2, 50.9);
+P(23, LV.blvd, 65);
+S('Maasboulevard via the portico', 21.5, LV.blvd, 65);
+P(19.8, LV.blvd, 65);
+P(19.8, LV.h2, 50.9);
+P(19.8, hsY(40), 40);
+P(19.8, LV.main, 23.71);
+P(19.8, LV.main, 21.5);
+P(15.5, LV.main, 21.5);
 
 const LIFT = 0.3;                                                  // the line floats this far over the floor
 class Polyline extends THREE.Curve {
@@ -362,7 +459,8 @@ function makeLine(pts) {
   for (let i = 1; i < lifted.length - 1; i++) {
     const a = lifted[i - 1], b = lifted[i], c = lifted[i + 1];
     const u = a.clone().sub(b), w = c.clone().sub(b), d1 = u.length(), d2 = w.length();
-    const r = Math.min(1.5, 0.45 * d1, 0.45 * d2);
+    const junction = pts === main && (i === stations[2].i || i === stations[7].i);
+    const r = junction ? 0 : Math.min(1.5, 0.45 * d1, 0.45 * d2);
     if (r < 1e-3 || u.clone().normalize().dot(w.clone().normalize()) < -0.9995) { at.push(rounded.length); rounded.push(b); continue; }
     const p1 = b.clone().addScaledVector(u.normalize(), r), p2 = b.clone().addScaledVector(w.normalize(), r);
     for (let k = 0; k <= 8; k++) {
@@ -413,6 +511,7 @@ function routeLevels() {
   applyExplode();
 }
 function applyExplode() {
+  rampCuts.forEach(line => { line.visible = ex > 0.01; });
   lines.forEach(ln => {
     for (let i = 0; i <= ln.segs; i++) {
       const d = off(ln.ringL[i]);
@@ -566,21 +665,29 @@ const dots = stations.map((s, n) => {
   box.appendChild(b);
   return b;
 });
-/* ‹ ›: out along the circuit 1 → 12, then back 11 → 1 facing the other way, and round again; before the first 1
-   is the overview. 13 (the way in from the dike) is reached by its dot; › from there goes on from the main entrance. */
-const LOOP = stations.filter(s => s.line === 0).length;            // 12
+// Return from the roof to Hall 2, then take the dike branch to the main entrance.
+const LOOP = stations.filter(s => s.line === 0).length;
 const SEQ = [];
 for (let n = 0; n < LOOP; n++) SEQ.push([n, 1]);
-for (let n = LOOP - 2; n >= 0; n--) SEQ.push([n, -1]);
-let step = -1;                                                     // place in SEQ; -1 overview, -2 at station 13
+for (let n = LOOP - 2; n >= 7; n--) SEQ.push([n, -1]);
+SEQ.push([LOOP, 1], [2, -1], [1, -1], [0, -1]);
+let step = -1;
 function goStation(n, d = 1, k) {
   // a walk starts where the camera is on the line: at the station it stands at, or part way along if still walking
-  const sameLine = current >= 0 && stations[current].line === stations[n].line;
-  const from = camAnim && camAnim.walk ? (camAnim.ln === lines[stations[n].line] ? camAnim.s : null) : sameLine ? stations[current].here : null;
+  // Represent the two shared stations by their coordinates on the branch during a transfer.
+  let target = stations[n], start = stations[current];
+  const junction = (s, i) => i === 7 || i === 2 ? { ...s, line: 1, here: i === 7 ? 0 : lines[1].total } : s;
+  if (current === LOOP) target = junction(target, n);
+  if (n === LOOP) start = junction(start, current);
+  const sameLine = current >= 0 && start.line === target.line;
+  const from = camAnim && camAnim.walk ? (camAnim.ln === lines[target.line] ? camAnim.s : null) : sameLine ? start.here : null;
   current = n; facing = d;
-  step = k !== undefined ? k : n < LOOP ? (d > 0 ? n : SEQ.findIndex(([m, e]) => m === n && e === d)) : -2;
+  step = k !== undefined ? k : SEQ.findIndex(([m, e]) => m === n && e === d);
   if (camera === ortho) axoInto(eyeView(stations[n], d));          // in from the overview: perspective on arrival
-  else if (from !== null && Math.abs(from - stations[n].here) > 0.5) walkTo(from, stations[n], d);   // along the line
+  else if (from !== null && Math.abs(from - target.here) > 0.5) {
+    walkTo(from, target, d);
+    camAnim.end = eyeView(stations[n], d);
+  }   // along the line
   else flyTo(eyeView(stations[n], d));                             // to the other line, or turning on the spot
   updateSteps();
   dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
@@ -604,7 +711,7 @@ function updateSteps() {
   prevBtn.disabled = !on || current < 0; nextBtn.disabled = !on;
 }
 prevBtn.addEventListener('click', () => (step <= 0 ? goOverview() : goStep(step - 1)));
-nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : step === -2 ? goStep(2) : goStep((step + 1) % SEQ.length)));
+nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : goStep((step + 1) % SEQ.length)));
 routeG.visible = false; box.hidden = true; routeBtn.classList.remove('active');   // off until the Promenade button
 routeBtn.addEventListener('click', () => {
   routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
@@ -636,7 +743,7 @@ function updateOcclusion(now) {
   occAt = now;
   // the building's pieces, gathered once they are in: the page opens in perspective while the model loads, and a list
   // gathered then was empty for good, so no number was ever hidden
-  if (!occMeshes || !occMeshes.length) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh) occMeshes.push(o); })); }
+  if (!occMeshes || !occMeshes.length) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh && o.material !== MAT.glass) occMeshes.push(o); })); }
   if (!occMeshes.length) { occ = []; return; }
   occ = stations.map(s => {
     w3.copy(s.p).setY(s.p.y + off(s.L) + LIFT).sub(camera.position);

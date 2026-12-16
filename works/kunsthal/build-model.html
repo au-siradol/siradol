@@ -28,6 +28,8 @@ const scene = new THREE.Scene();
 const groups = {};
 for (const k of ['ground', 'floors', 'roof', 'columns']) { groups[k] = new THREE.Group(); scene.add(groups[k]); }
 const foam = new THREE.MeshStandardMaterial({ name: 'foam', color: 0x9ccbc9, roughness: 1 });
+const glass = new THREE.MeshStandardMaterial({ name: 'glazing', color: 0xb5ced5,
+  transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
 const kraft = new THREE.MeshStandardMaterial({ name: 'kraft', color: 0xcab697, roughness: 1 });
 const wire = new THREE.MeshStandardMaterial({ name: 'wire', color: 0xc4c8ca, roughness: 0.45 });   // light grey
 
@@ -86,12 +88,10 @@ const ROOF_BOT = LV.roof - TH.roofW;   // 12.3
 /* auditorium (P 9.3, P 9.4, P 9.8, photo P 1.10): one floor along the west facade that is entrance hall, auditorium and ramp
    at once (text, p. 105). West of x 8.5 the seats stand on terraces, 1.2 m deep, on a steady fall of 0.1468 from the foyer
    (6.2) to the stage (1.5); along the facade an aisle (x 0.3–1.44). East of x 8.5, up to the service wall at axis e (14.5),
-   the entrance hall is smooth: the same fall, cut by a flat landing at 3.43 (z 19.37–23.32) where the main entrance
+   the entrance hall is smooth: two pitches meeting a flat landing at 3.43 (z 19.37–23.32) where the main entrance
    comes in from Hellingstraat (section b, x 10.5). */
 const AUD = { z0: 4.46, z1: 19.37, zl: 23.32, z2: 36.46, z3: 41.97, s: 0.1468, land: 3.43, stage: 1.5, seatE: 8.5, seatW: 1.44 };
 const audLine = z => LV.foyer - AUD.s * (Math.min(Math.max(z, AUD.z0), AUD.z2) - AUD.z0);   // the steady fall
-const audY = z => z <= AUD.z0 ? LV.foyer : z <= AUD.z1 ? audLine(z)                          // entrance hall, east strip
-  : z <= AUD.zl ? AUD.land : z <= AUD.z2 ? audLine(z) : AUD.stage;
 // the seat rows: front edges read off P 9.3 / P 9.4; each terrace is level with the fall at its back (north) edge
 const AUD_ROWS = [AUD.z0, 6.84, 8.04, 9.24, 10.43, 11.63, 12.83, 13.93, 15.13, 16.32, 17.52, 18.72, 19.82, 21.01, 22.21,
   23.41, 24.61, 25.81, 27.01, 28.21, 29.41, 30.61, 31.81, 33.01, 34.2, 35.4, AUD.z2];
@@ -106,9 +106,9 @@ const BAL = { z0: 4.56, z1: 19.41, y: 3.43, st: { x0: 16.06, z0: 9.5, z1: 12.6, 
 // Hellingstraat (P 9.9): 0.1035 up from the park, 9 m north of the facade, to 6.2 at z 50.9, then down to the boulevard
 const HS = { z0: -9.0, top: 50.9, s: 0.1035 };
 const hsY = z => z <= HS.top ? Math.max(0, HS.s * (z - HS.z0)) : LV.h2 + (LV.blvd - LV.h2) * Math.min(1, (z - HS.top) / (G.terr - HS.top));
-// the Skew Ramp and roof garden: a 6 m strip across the square (P 9.6), rising 0.1415 to the south from Hall 2 level (P 9.9)
-const SK = { z0: 4.71, z1: 52.8, w0: [13.5, 19.5], w1: [26.0, 32.3], s: 0.1415 };
-const stripY = z => Math.max(LV.h2, LV.h2 + SK.s * (z - 5.6));
+// the Skew Ramp and roof garden: a 6 m strip across the square (P 9.6), rising to the south from Hall 2 level (P 9.9)
+const SK = { z0: 4.71, z1: 52.8, w0: [13.5, 19.5], w1: [26.0, 32.3] };
+const stripY = z => LV.h2 + (LV.ptRoof - LV.h2) * (z - SK.z0) / (SK.z1 - SK.z0);
 const stripW = z => SK.w0[0] + (SK.w1[0] - SK.w0[0]) * (z - SK.z0) / (SK.z1 - SK.z0);   // west edge
 const stripE = z => SK.w0[1] + (SK.w1[1] - SK.w0[1]) * (z - SK.z0) / (SK.z1 - SK.z0);   // east edge
 // Hall 3's east wall follows the stepped inner ramp on the diagonal, then axis f (P 9.5)
@@ -201,7 +201,7 @@ function column(x, z, y0, y1, dia) {
   return wireBetween([x, y0, z], [x, y1, z], dia);
 }
 
-/* ---------- every piece gets a code, so a change can be asked for by name (W-c10, F-AUD-LAND, R-H2b …) ----------
+/* ---------- every piece gets a code, so a change can be asked for by name (W-c10, F-AUD-LAND, R-H2 …) ----------
    Columns: W- west wing, by grid line (b, c, d) and grid axis (2 … 14); a/b = lower/upper piece where one is cut.
    H1- Hall 1, H2- under Hall 2's south side, HJ-/HM- Hall 2's roof columns on lines j and m (by row, 4.5 m from z 3),
    G- the diagonal g under the Skew Ramp, OF- offices, PT- portico.
@@ -265,9 +265,22 @@ N('F-H1S', 'P 9.10', box(G.hall, W, LV.h1strip - TH.s15, LV.h1strip, G.h1S + 1.8
 }
 // Hellingstraat: from the park, through the square between f and h, over the service road, up to the dike
 {
-  const zs = [HS.z0, 0, 20, 40, HS.top, G.terr];
-  for (let i = 0; i < zs.length - 1; i++)
-    N(`F-HS-${i + 1}`, 'P 9.9', slope(G.wing, G.hall, zs[i], zs[i + 1], hsY(zs[i]), hsY(zs[i + 1]), TH.ramp, F));
+  // The public side levels out at the entrance. Keep the exhibition ramp independent.
+  const street = [[HS.z0, 0], [0, hsY(0)], [MAIN.z0, MAIN.y], [MAIN.z1, MAIN.y],
+    [40, hsY(40)], [HS.top, LV.h2], [G.terr, LV.blvd]];
+  for (let i = 1; i < street.length; i++) {
+    const [a, ya] = street[i-1], [b, yb] = street[i];
+    const left = a === MAIN.z0 ? MAIN.x1 : G.wing;
+    N('F-PUBLIC-' + i, 'P 9.3, inferred landing transition',
+      slope(left, 21.5, a, b, ya, yb, TH.ramp, F));
+    N('F-INNER-' + i, 'P 9.9', slope(21.5, G.hall, a, b, hsY(a), hsY(b), TH.ramp, F));
+  }
+  // Interpretive stair at the north end of Hall 1. Individual risers are not dimensioned.
+  const rise = hsY(1.6) / 7;
+  for (let i = 0; i < 7; i++) {
+    const x = G.hall + (6-i)*0.3;
+    N('F-ENTRY-' + i, 'P 9.2, inferred', box(x, x+0.3, i*rise-0.09, (i+1)*rise, 0.8, 2.4, F));
+  }
 }
 // auditorium: seat terraces (west), the aisle along the facade, the smooth entrance hall (east), the stage, the foyer at the top
 {
@@ -276,7 +289,7 @@ N('F-H1S', 'P 9.10', box(G.hall, W, LV.h1strip - TH.s15, LV.h1strip, G.h1S + 1.8
     N(`F-AUD-${String(i + 1).padStart(2, '0')}`, 'P 9.3, P 9.4, P 1.10', box(AUD.seatW, AUD.seatE, y - TH.aud, y, z0, z1, F));
   }
   N('F-AUD-AISLE', 'P 9.4 (own reading: a steady fall)', slope(0.3, AUD.seatW, AUD.z0, AUD.z2, LV.foyer, AUD.stage, TH.aud, F));
-  N('F-EH-1', 'P 9.8, P 1.10', slope(AUD.seatE, AX.e, AUD.z0, AUD.z1, LV.foyer, audLine(AUD.z1), TH.aud, F));
+  N('F-EH-1', 'P 9.8, P 1.10, inferred transition', slope(AUD.seatE, AX.e, AUD.z0, AUD.z1, LV.foyer, AUD.land, TH.aud, F));
   N('F-EH-LAND', 'P 9.8, P 9.3', box(AUD.seatE, AX.e, AUD.land - TH.aud, AUD.land, AUD.z1, AUD.zl, F));
   N('F-EH-2', 'P 9.8, P 1.10', slope(AUD.seatE, AX.e, AUD.zl, AUD.z2, AUD.land, AUD.stage, TH.aud, F));
   N('F-AUD-STAGE', 'P 9.8', box(0.3, G.wing - 4.0, AUD.stage - TH.aud, AUD.stage, AUD.z2, AUD.z3, F));
@@ -284,8 +297,14 @@ N('F-H1S', 'P 9.10', box(G.hall, W, LV.h1strip - TH.s15, LV.h1strip, G.h1S + 1.8
 }
 // the main entrance, off Hellingstraat at 3.59 (0.16 above the hall's landing: the threshold in the service wall)
 N('F-MAIN', 'P 9.3, P 9.9, text p. 173, photo P 1.9', box(MAIN.x0, MAIN.x1, MAIN.y - TH.main, MAIN.y, MAIN.z0, MAIN.z1, F));
-// Hall 2 and the portico terrace, one floor at 6.2, from axis h to the east facade (the east gallery is a grating at this level)
-N('F-H2', 'P 9.4, P 9.10', box(G.hall, W, LV.h2 - TH.h2, LV.h2, 0, G.terr, F));
+// Channel glass gallery above Hall 1, with transverse supports (P 8.16).
+N('F-H2', 'P 9.4, P 9.10', box(G.hall, AX.m, LV.h2 - TH.h2, LV.h2, 0, G.terr, F));
+N('F-H2-SE', 'P 9.4', box(AX.m, W, LV.h2 - TH.h2, LV.h2, 36, G.terr, F));
+N('F-GLASS', 'P 8.16', box(AX.m, W, LV.h2-0.06, LV.h2, 0, 36, F, { material: glass }));
+for (let i=0; i<24; i++) {
+  const z = i*1.5;
+  N('F-GALLERY-' + i, 'P 9.4', box(AX.m, W, LV.h2-TH.h2, LV.h2-0.06, z, z+0.1, F));
+}
 // along the north facade two crossings over Hellingstraat (section c, x 19: slabs at 6.2 and 9.05, z 0 – 4.5):
 // at 6.2 from the auditorium foyer to Hall 2 (P 9.4), at 9.05 from Hall 3 on to the balcony into Hall 2 (P 9.5)
 N('F-LINK-6', 'P 9.4, P 9.9', box(AX.d, G.hall, LV.h2 - TH.link, LV.h2, 0, 4.5, F));
@@ -329,22 +348,46 @@ N('F-OF2', 'P 9.8', box(0, G.wing, LV.office[2] - TH.office[2], LV.office[2], 50
 const R = groups.roof;
 // Hall 2 and the portico: falling to the east; cut where the garden strip comes through (P 9.6)
 {
-  // a wedge: the deck falls to the east, the underside (the trusses' bottom chords) stays flat at 12.3 (P 9.7, P 9.10)
-  const top = (z, x) => LV.h2roof(x), bot = () => ROOF_BOT;
-  const zc = SK.z0 + (G.hall - SK.w0[1]) / ((SK.w1[1] - SK.w0[1]) / (SK.z1 - SK.z0));   // where the strip's east edge crosses h
-  // the north edge is raked: the deck's edge at z 0.76, the underside's at z 2.86 (section d; a full-width line in P 9.6)
-  const nT = 0.76, nB = 2.86;
-  N('R-H2a', 'P 9.6, P 9.7, P 9.10', solid([
-    [G.hall, ROOF_BOT, nB], [W, ROOF_BOT, nB], [W, ROOF_BOT, zc], [G.hall, ROOF_BOT, zc],
-    [G.hall, top(nT, G.hall), nT], [W, top(nT, W), nT], [W, top(zc, W), zc], [G.hall, top(zc, G.hall), zc]], R));
-  N('R-H2b', 'P 9.6, P 9.7', wedge([[G.hall, zc], [W, zc], [W, SK.z1], [stripE(SK.z1), SK.z1]], top, bot, R));
-  /* eleven skylights: vaults 1.8 m wide on the trusses, every 4.5 m, running east to the facade (section d for their
-     positions and height, P 9.6 for where each starts in the west, P 9.7 for their fall: higher in the west) */
-  [27.66, 27.66, 27.66, 27.66, 27.66, 27.66, 30.39, 30.86, 31.32, 31.79, 32.26].forEach((x0, k) => {
-    const z0 = 3.01 + 4.5 * k, z1 = z0 + 1.8, x1 = 59.17;
-    N(`R-SKY-${String(k + 1).padStart(2, '0')}`, 'P 9.6, P 9.7, P 9.10', wedge([[x0, z0], [x1, z0], [x1, z1], [x0, z1]],
-      (z, x) => LV.h2sky(x), (z, x) => LV.h2roof(x) - 0.05, R));
+  // The tapered bay east of the garden is open framing (P 8.9, P 9.5).
+  const zc = SK.z0 + (G.hall-SK.w0[1]) * (SK.z1-SK.z0) / (SK.w1[1]-SK.w0[1]);
+  for (let i=0; i<27; i++) {
+    const z = SK.z0 + i*(zc-SK.z0)/27;
+    N('F-GD-RIB-' + i, 'P 8.9, P 9.5, approximate spacing', quad([
+      [stripE(z), z], [G.hall,z], [G.hall,z+0.12], [stripE(z+0.12),z+0.12]], stripY, 0.22, F));
+  }
+  // Extrude one perforated plan. The soffit is horizontal, the deck falls east.
+  const deck = new THREE.Shape([ [26,0.76], [W,0.76], [W,SK.z1], [stripE(SK.z1),SK.z1], [26,zc] ]
+    .map(([x,z]) => new THREE.Vector2(x,-z)));
+  const starts = [27.66,27.66,27.66,27.66,27.66,27.66,30.39,30.86,31.32,31.79,32.26];
+  starts.forEach((x0, k) => {
+    const z0 = 3.01 + 4.5*k, z1 = z0 + 1.8, x1 = 59.17;
+    const hole = new THREE.Path();
+    hole.moveTo(x0,-z0); hole.lineTo(x0,-z1); hole.lineTo(x1,-z1); hole.lineTo(x1,-z0);
+    deck.holes.push(hole);
+    // Shallow barrel lights. The crown follows the pitch of P 9.7.
+    const vault = new THREE.PlaneGeometry(1,1,1,12);
+    const p = vault.attributes.position;
+    for (let i=0; i<p.count; i++) {
+      const x = p.getX(i)<0 ? x0 : x1, t = 2*p.getY(i);
+      const y = LV.h2roof(x);
+      p.setXYZ(i,x,y+(LV.h2sky(x)-y)*(1-t*t),z0+0.9*(1-t));
+    }
+    vault.computeVertexNormals();
+    const m = new THREE.Mesh(vault, glass);
+    R.add(m); N('R-SKY-' + (k+1), 'P 9.6, P 9.7, P 9.10', m);
   });
+  const geo = new THREE.ExtrudeGeometry(deck, { depth: 1, bevelEnabled: false });
+  const p = geo.attributes.position;
+  for (let i=0; i<p.count; i++) {
+    const x = p.getX(i), z = -p.getY(i), upper = p.getZ(i)>0;
+    // P 9.10: one vertical reveal and one splayed reflector per opening.
+    const isSouthLip = starts.some((_, k) => Math.abs(z - (4.81 + k*4.5)) < 0.0001);
+    const soffitZ = z < 1 ? 2.86 : isSouthLip ? z+1.8 : z;
+    p.setXYZ(i,x,upper ? LV.h2roof(x) : ROOF_BOT, upper ? z : soffitZ);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, foam);
+  R.add(m); N('R-H2', 'P 9.6, P 9.7, P 9.10', m);
 }
 // the portico roof: a flat deck at 13.1 from f to the east facade, where the garden strip arrives (P 9.6 dark band; sections c and d)
 N('R-PT', 'P 9.6, P 9.9, P 9.10', box(G.wing, W, LV.ptRoof - TH.pt, LV.ptRoof, SK.z1, W, R));
@@ -382,7 +425,7 @@ N('H2-2', 'P 9.1–9.6', column(AX.m, 43.5, LV.h1strip, ROOF_BOT, COL_D.H2));   
 // the Skew Ramp on pilotis: five columns on the diagonal g, standing on Hellingstraat, up to the strip (P 9.2–9.5);
 // g turns away from the strip, so G-5 stands under the top of the stepped ramp instead
 [[17.76, 7.5], [19.64, 18.76], [21.51, 30.01], [23.39, 41.26], [25.26, 52.51]]
-  .forEach(([x, z], i) => N(`G-${i + 1}`, 'P 9.2–9.5', column(x, z, hsY(z), x < stripW(z) ? SKST.under(z) : stripUnder(z), COL_D.G)));
+  .forEach(([x, z], i) => N(`G-${i + 1}`, 'P 9.2–9.5', column(x, z, x < 21.5 ? hsY(0) + (MAIN.y-hsY(0))*z/MAIN.z0 : hsY(z), x < stripW(z) ? SKST.under(z) : stripUnder(z), COL_D.G)));
 /* west wing: lines b, c, d by grid axes 2, 4 … 14 (z 3, 9 … 39). Every column leans south, square to the auditorium floor
    (text, p. 306), 0.1458 m per metre in section b; each crosses its grid point at 6.2, which is why the plans show it 0.73 m
    north of the grid at park level and 0.59 m south of it in Hall 3.
@@ -434,12 +477,12 @@ for (const [k, g] of Object.entries(groups)) {
     let geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     geo.applyMatrix4(o.matrixWorld);
     for (const n of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(n)) geo.deleteAttribute(n);
-    parts.push({ geo, code: o.name || `${k}-${parts.length + 1}` });
+    parts.push({ geo, material: o.material, code: o.name || `${k}-${parts.length + 1}` });
   });
   if (k === 'ground') {
     const m = new THREE.Mesh(mergeGeometries(parts.map(p => p.geo)), g.children[0].material);
     m.name = k; out.add(m);
-  } else parts.forEach(({ geo, code }) => { const m = new THREE.Mesh(geo, g.children[0].material); m.name = `${k}|${code}`; out.add(m); });
+  } else parts.forEach(({ geo, code, material }) => { const m = new THREE.Mesh(geo, material); m.name = `${k}|${code}`; out.add(m); });
 }
 const log = document.getElementById('log');
 const per = {}; out.children.forEach(m => { const k = m.name.split('|')[0]; per[k] = (per[k] || 0) + 1; });
