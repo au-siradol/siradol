@@ -4,16 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Villa VPRO: the Folded Floors</title>
-<link rel="stylesheet" href="corbusier/promenade.css?v=20261211">
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261216b">
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <!-- everything the model needs starts loading at once, rather than one after another -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="corbusier/villa-vpro.glb?v=20261213b" as="fetch" crossorigin>
+<link rel="preload" href="corbusier/villa-vpro.glb?v=20261216b" as="fetch" crossorigin>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
-<link rel="modulepreload" href="corbusier/viewer.js?v=20261211-line1">
+<link rel="modulepreload" href="corbusier/viewer.js?v=20261216b">
 </head>
 <body class="study-page page-corbusier">
 
@@ -42,6 +42,7 @@
       <button type="button" class="tog" id="tAxo" title="Back to the axonometric of the whole building (Esc)" hidden>Axonometric</button>
     </div>
     <div class="pro">
+      <button type="button" id="garden" class="tog" aria-pressed="false" disabled title="Highlight the grass roof schematically, excluding the openings">Roof garden</button>
       <div class="seg" id="looks">
         <button type="button" data-l="solid" class="active">Solid</button>
         <button type="button" data-l="explode">Exploded</button>
@@ -52,8 +53,9 @@
 </div>
 
 <script type="module">
-import { promenade } from './corbusier/viewer.js?v=20261211-line1';
-import { route } from './corbusier/vpro-data.js?v=20261213b';
+import { promenade } from './corbusier/viewer.js?v=20261216b';
+import * as THREE from 'three';
+import { route, LV } from './corbusier/vpro-data.js?v=20261216b';
 
 /* Villa VPRO (MVRDV, 1997), drawn from numbers (corbusier/vpro-data.js, built by corbusier/build-vpro.html).
    Sources: MVRDV's plans and sections as published by ArchEyes (2020) and Guus Vreeburg's walk through the building
@@ -61,15 +63,42 @@ import { route } from './corbusier/vpro-data.js?v=20261213b';
    0 / 4.56 / 7.60 / 11.02 / 14.44 / 17.15, the 72 cm floors, the voids each plan crosses out, the garage floor turning
    over into the floor above, the reception floor raked up to the south-west corner, the floor that climbs in steps
    over three storeys. My readings: where the stepped floor lies in plan and which way it rises, how far the raked floor
-   reaches, which voids are open to the sky. No walls, glass, stairs or roof garden. The route is Archis's walk:
-   forecourt, under the curled floor to the porch, the lift up (dashed), uphill to the corner landing, the steps, the roof. */
+   reaches, which voids are open to the sky. The narrow access flights are inferred from section 2. The roof garden is represented by its deck. The route is Archis's walk:
+   forecourt, under the curled floor to the porch, the porch stair, uphill to the corner landing, the steps, the roof. */
 promenade({
-  glb: 'corbusier/villa-vpro.glb?v=20261213b',
+  glb: 'corbusier/villa-vpro.glb?v=20261216b',
   breaks: [2.3, 6.2, 9.3, 12.6, 15.8], gap: 10, top: 20,
   routeWidth: 0.05,                                        // the red line 5 cm wide, as on every promenade page
   overview: { pos: [-90, 75, 95], tgt: [0, 8, 0], fov: 30 },
   overviewEx: { pos: [-110, 115, 120], tgt: [0, 28, 0], fov: 30 },
   look: 8,
+  // Show the extent of the roof deck as a diagram, without assuming where
+  // individual paths, planters or trees stand. Keep every cutout in the slab.
+  onReady() {
+    const { pickable, levels, need } = window.lc;
+    const roof = pickable.find(m => m.name === 'roof|F-R');
+    const p = roof.geometry.toNonIndexed().attributes.position, cap = [];
+    for (let i=0; i<p.count; i+=3) {
+      if ([0,1,2].every(j => Math.abs(p.getY(i+j)-LV.R)<0.001))
+        for (let j=i; j<i+3; j++) cap.push(p.getX(j), LV.R+0.003, p.getZ(j));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(cap,3));
+    const garden = new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
+      color: 0x8aa175, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
+    }));
+    garden.visible = false;
+    levels[roof.userData.level].add(garden);
+    const btn = document.getElementById('garden');
+    btn.disabled = false;
+    btn.onclick = () => {
+      garden.visible = !garden.visible;
+      btn.classList.toggle('active',garden.visible);
+      btn.setAttribute('aria-pressed',String(garden.visible));
+      need();
+    };
+  },
+  sampleStep: 0.08,
   route,
 });
 </script>

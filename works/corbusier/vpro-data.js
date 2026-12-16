@@ -26,7 +26,7 @@
      Plan 3's floor stands over its lower part, east of x -16 along the south facade, with no room under it there.
    - which voids are open to the sky: all of plan 4's.
    - the basement is drawn as one slab, the ground round the building at the entrance level (4.56) with the sunken
-     middle of the forecourt at 0; no walls, glass, stairs or the roof's grass and boxes.
+     middle of the forecourt at 0; no walls, glass or the roof's grass and boxes.
 
    Axes: x along the plans' width (to the right), z down the plans, metres from the middle of the column grid.
    On the plans north is at the bottom (section 1's key), so +z is north and +x is west. */
@@ -132,12 +132,19 @@ const stair = (() => { const S = PORCH_STAIR, y0 = LV.L1, yTop = curlY(S.x1, (S.
   xL = S.x0 + S.land, za = (S.z0 + S.zm) / 2, zb = (S.zm + S.z1) / 2, r = v => +v.toFixed(3);
   return [[S.x1 + 0.6, y0, za], [S.x1 - 0.1, y0, za], [xL + 0.1, r(yMid), za], [S.x0 + 0.5, r(yMid), (S.z0 + S.z1) / 2, 'Landing of the porch stair'],
           [xL + 0.1, r(yMid), zb], [S.x1 - 0.1, r(yTop), zb]]; })();
-const steps = (() => { const out = [], T = STEPS.treads;
-  for (let i = 0; i < T.length; i++) { const [a, b, h] = T[i];
-    out.push([+(a + 0.15).toFixed(2), h, 0]);
-    if (i === 3) out.push([-8.1, h, 0, 'Halfway up the steps · level 4']);
-    out.push([+(b - 0.15).toFixed(2), h, 0]); }
-  return out; })();
+// Section 02 shows small flights between the terraces. Their centre line,
+// 1.2 m width, 0.28 m going and riser counts are diagrammatic.
+export const access = STEPS.treads.map(([x, end, top], i) => {
+  const base = i ? STEPS.treads[i-1][2] : LV.L3;
+  const count = Math.ceil((top-base)/0.18);
+  return { x, top, base, count, rise: (top-base)/count, going: 0.28, width: 1.2 };
+});
+const steps = access.flatMap(({x,base,top,count,going}, i) => {
+  const start = x-(count-1)*going;
+  const points = [[start-0.14,base,0], [x+0.14,top,0]];
+  if (i === 3) points.push([-8.1, top, 0, 'Halfway up the steps · level 4']);
+  return points;
+});
 export const route = [
   [-31, LV.L1, 16, 'Forecourt'],
   [-24, LV.L1, 18, 'Under the curled floor'],
@@ -146,10 +153,10 @@ export const route = [
   ...stair,
   // uphill in the band plan 3 leaves open over the curl (section 1 is cut here), to the level-3 part by the west facade
   ...ramp([[-10.4, 14.7, 'Top of the stair · the raked floor'], [-10.9, 16.4], [-16.5, 16.4, 'Uphill on the raked floor'], [-21.5, 15.2, 'Corner landing']]),
-  [-25.3, LV.L3, 13],
-  [-25.3, LV.L3, 0],
-  [-21.6, LV.L3, 0, 'Foot of the steps'],
+  [-24.2, LV.L3, 13],
+  [-24.2, LV.L3, 0],
+  [-23.0, LV.L3, 0, 'Foot of the steps'],
   ...steps,
   [16, LV.R, 0],
-  [22, LV.R, 8, 'Roof'],
+  [22, LV.R, 8, 'Roof garden'],
 ];

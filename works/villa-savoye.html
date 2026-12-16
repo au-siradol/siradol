@@ -4,16 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Villa Savoye: the Promenade</title>
-<link rel="stylesheet" href="corbusier/promenade.css?v=20261211">
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261216b">
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <!-- everything the model needs starts loading at once, rather than one after another -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="corbusier/villa-savoye.glb?v=20261222" as="fetch" crossorigin>
+<link rel="preload" href="corbusier/villa-savoye.glb?v=20261216c" as="fetch" crossorigin>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
-<link rel="modulepreload" href="corbusier/viewer.js?v=20261211-line1">
+<link rel="modulepreload" href="corbusier/viewer.js?v=20261216c">
 </head>
 <body class="study-page page-corbusier">
 
@@ -53,7 +53,7 @@
 </div>
 
 <script type="module">
-import { promenade } from './corbusier/viewer.js?v=20261211-line1';
+import { promenade } from './corbusier/viewer.js?v=20261216c';
 
 /* Villa Savoye, in the model's own metres: x across the house, z along the ramp, the curved glass of the entrance
    hall on the +z side; the ground floor at 0, the first floor at 3.12, the roof garden at 6.44.
@@ -71,7 +71,7 @@ import { promenade } from './corbusier/viewer.js?v=20261211-line1';
    terrace. The walls and frames are a layer of their own, hidden until Walls is pressed. Furniture is left out.
    Checked against published descriptions (Cite de l'architecture fact sheet, Wikipedia, Designing Buildings,
    Structurae, areq.net): the house is 21.5 x 19 m and 9.40 m high, the pilotis 4.75 m apart; the model is
-   21.44 x 19.20 m. Not checked: the storey heights, as no dimensioned section was found. The route is a reading of
+   21.44 x 19.20 m. Levels follow the clear heights and slab depths in Zaparaín et al., e448 (2022). The route is a reading of
    the house. */
 /* the route keeps to the middle of where it goes: the drive half way between the chauffeur's wall (x 7.0) and the
    east pilotis (9.69), then round the curved glass on a circle about the same centre, 1.45 m out from it; through the
@@ -90,7 +90,9 @@ const down = (y1, y0) => { const h = r => y1 - (y1 - y0) * r / 17;
 const turn = y => [30, 60, 90, 120, 150].map(a => [0.315 + 0.66 * Math.cos(a * Math.PI / 180), y, RN - 0.66 * Math.sin(a * Math.PI / 180)]);
 
 promenade({
-  glb: 'corbusier/villa-savoye.glb?v=20261222',
+  // Both landings terminate on the same inside wall face (z = -7.75).
+  interiorViews: true,
+  glb: 'corbusier/villa-savoye.glb?v=20261216c',
   breaks: [2.5, 5.7], gap: 5, top: 10.5,
   builtStructureEdges: true,
   routeWidth: 0.05,                                        // the red line 5 cm wide, thin enough not to fill the view on the walk
@@ -109,7 +111,7 @@ promenade({
     [0.40, 0, 3.4],
     [E, 0, 2.6],
     [E, 0, RS],
-    [E, 0.78, (RS + RN) / 2, 'The ramp, inside'],
+    [E, 0.78, (RS + RN) / 2, 'The ramp, inside', {face: [E, RN], pitch: -4, fov: 76, tight: { turnZ: RN, approach: 1.5 }}],
     [E, 1.56, RN],
     ...turn(1.56),
     [W, 1.56, RN],

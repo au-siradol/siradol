@@ -155,6 +155,20 @@ const SEAMED = { 'F-CURL': 1, 'F-L2': 1, 'F-L3': 1 };
   add('floors', 'F-STEPS', g);
 }
 
+// One stepped profile per short access flight. The broad terraces remain intact.
+D.access.forEach(({x,base,count,rise,going,width}, i) => {
+  const start = x-(count-1)*going;
+  const profile = [[start,base]];
+  for (let j=1; j<count; j++) {
+    const y = base+j*rise;
+    profile.push([start+(j-1)*going,y], [start+j*going,y]);
+  }
+  profile.push([x,base]);
+  const shape = new THREE.Shape(profile.map(([a,b]) => new THREE.Vector2(a,b)));
+  const stair = new THREE.ExtrudeGeometry(shape, {depth:width, bevelEnabled:false});
+  add('floors', 'F-ACCESS-'+(i+1), plain(stair.translate(0,0,-width/2)));
+});
+
 /* ---- columns: at each grid point, one between every two floors that are there (standing on the lower's top, under
    the upper's underside); none over the top floor at that point ---- */
 {

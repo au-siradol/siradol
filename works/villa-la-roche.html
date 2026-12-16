@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Villa La Roche: the Promenade</title>
-<link rel="stylesheet" href="corbusier/promenade.css?v=20261211">
+<link rel="stylesheet" href="corbusier/promenade.css?v=20261216b">
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 </head>
 <body class="study-page page-corbusier">
@@ -48,8 +48,9 @@
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
-import { promenade } from './corbusier/viewer.js?v=20261211-line1';
+import { promenade } from './corbusier/viewer.js?v=20261216c';
 
+import { curvedRamps } from './corbusier/laroche-data.js';
 /* Villa La Roche, in the model's own metres: x along the block (the gallery's end +, Maison Jeanneret's side -), z
    across it (the party wall at the back +7.17, the forecourt -), y up. The whole model is drawn from numbers
    (corbusier/laroche-data.js, built by corbusier/build-savoye.html?data=laroche): the outline from the cadastre
@@ -62,11 +63,15 @@ import { promenade } from './corbusier/viewer.js?v=20261211-line1';
    balcony stands over the stair. Not checked: the storey heights (the SketchUp model's), the stair (the plans draw it
    unclearly; placed by the descriptions), the windows. The walls and frames are hidden until Walls is pressed. */
 /* the ramp's centre line, as in laroche-data.js; the route's heights rise with its length, 2.95 to 5.35 */
-const RC = [[8.05, -9.1], [7.7, -8.4], [7.4, -7.4], [7.25, -6.4], [7.23, -5.4], [7.27, -4.2], [7.45, -3], [7.75, -2.0], [8.25, -0.96]];
-const RL = RC.slice(1).reduce((a, p, i) => [...a, a[i] + Math.hypot(p[0] - RC[i][0], p[1] - RC[i][1])], [0]);
-const ramp = RC.map((p, i) => [p[0], 2.95 + 2.40 * RL[i] / RL[RL.length - 1], p[1]]);
-ramp[4].push('The ramp, up the curved wall');
+const { c: RC, y0, y1 } = curvedRamps[0];
+const RL = [0];
+for (let i = 1; i < RC.length; i++) {
+  RL.push(RL[i-1] + Math.hypot(RC[i][0]-RC[i-1][0], RC[i][1]-RC[i-1][1]));
+}
+const ramp = RC.map(([x,z],i) => [x, y0 + (y1-y0)*RL[i]/RL.at(-1), z]);
+ramp[RL.findIndex(d => d >= RL.at(-1)/2)].push('The ramp, up the curved wall');
 promenade({
+  interiorViews: true,
   glb: 'corbusier/villa-la-roche.glb?v=20261211b',
   breaks: [2.5, 5.0, 7.3], gap: 4, top: 10.5,
   routeWidth: 0.05,                                        // the red line 5 cm wide, as on the other promenade pages
@@ -89,7 +94,8 @@ promenade({
     [3.2, 2.95, 1.6],
     [8.6, 2.95, 1.6],
     [8.8, 2.95, -0.5],
-    [9.8, 2.95, -5.0, 'The gallery'],
+    [10.48, 2.95, -1.85, 'The gallery', {face: [9.05, -6.8], pitch: 6, fov: 76, wide: true}],
+    [10.12, 2.95, -4.8],
     [9.4, 2.95, -9.45],
     [8.25, 2.95, -9.5],                                    // behind the ramp's foot, clear of its parapet
     ...ramp,

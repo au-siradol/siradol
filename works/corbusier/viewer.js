@@ -112,13 +112,16 @@ export function promenade(C) {
   }
   const eyeL = new THREE.Vector3();
   function updateSils() {
+    // Parallel rays in axonometric views, including lifted storeys.
+    const parallel = camera.isOrthographicCamera;
+    if (parallel) camera.getWorldDirection(eyeL).negate();
     for (const S of sils) {
       if (!S.group.visible) continue;
       // Wall groups inherit their storey lift in Exploded. Test the silhouette in their local coordinates.
-      S.group.worldToLocal(eyeL.copy(camera.position));
+      if (!parallel) S.group.worldToLocal(eyeL.copy(camera.position));
       const A = S.seams, buf = S.line.geometry.attributes.instanceStart.data, out = buf.array; let m = 0;
       for (let k = 0; k < S.n; k++) {
-        const o = 12 * k, vx = eyeL.x - A[o], vy = eyeL.y - A[o + 1], vz = eyeL.z - A[o + 2];
+        const o = 12 * k, vx = eyeL.x - (parallel ? 0 : A[o]), vy = eyeL.y - (parallel ? 0 : A[o + 1]), vz = eyeL.z - (parallel ? 0 : A[o + 2]);
         const d1 = A[o + 6] * vx + A[o + 7] * vy + A[o + 8] * vz, d2 = A[o + 9] * vx + A[o + 10] * vy + A[o + 11] * vz;
         if ((d1 > 0) !== (d2 > 0)) { out.set(A.subarray(o, o + 6), 6 * m); m++; }
       }
@@ -262,11 +265,34 @@ export function promenade(C) {
         return;
       }
       if (k === 'columns') { cols.push(geo.index ? geo.toNonIndexed() : geo); cols[cols.length - 1].computeBoundingBox(); return; }
-      const { min, max } = geo.boundingBox, L = levelOf((min.y + max.y) / 2);
+      const { min, max } = geo.boundingBox;
+      const L = C.pieceLevels?.[code] ?? levelOf((min.y + max.y) / 2);
       levelOfCode[code] = L;
       if (C.exposedWallHeights && code.startsWith('RA-')) {
         // Each inclined slab owns its perimeter as it lifts away from adjacent walls.
-        (lineBins[L] ||= []).push(new THREE.EdgesGeometry(geo, 20));
+        // Suppress zero-length tips, duplicated triangles and contact lines
+        // buried in landings. Preserve the free perimeter when exploded.
+        const raw = new THREE.EdgesGeometry(geo, 20), pos = raw.attributes.position;
+        const seen = new Set(), border = [], ends = [];
+        const key = v => v.toArray().map(x => Math.round(x*10000)).join(',');
+        for (let i = 0; i < pos.count; i += 2) {
+          const a = new THREE.Vector3().fromBufferAttribute(pos,i);
+          const b = new THREE.Vector3().fromBufferAttribute(pos,i+1);
+          const id = [key(a),key(b)].sort().join('/');
+          if (seen.has(id) || a.distanceToSquared(b) < 1e-8) continue;
+          seen.add(id);
+          const across = Math.abs(a.y-b.y)<0.001 && Math.abs(a.x-b.x)>0.5;
+          if (C.builtStructureEdges && across) ends.push(...a.toArray(),...b.toArray());
+          else border.push(a,b);
+        }
+        raw.dispose();
+        if (ends.length) {
+          const edge = lines(ends,MAT.edge);
+          edge.visible = false;
+          levels[L].add(edge);
+          exposedEdges.push(edge);
+        }
+        (lineBins[L] ||= []).push(new THREE.BufferGeometry().setFromPoints(border));
         rampOutlines.add(code);
       }
       put(L, 'solid', geo);
@@ -393,16 +419,16 @@ export function promenade(C) {
   const guideMat = new THREE.LineBasicMaterial({color: RED, transparent: true, opacity: 0.84, depthTest: false, depthWrite: false});
   const stations = [];
   let line = null, caps = [], dots = [], routeNo = 0;               // routeNo: which of C.routes is drawn
-  const STEP = 0.25;                                                 // the line is laid on the floor every 25 cm
+  const STEP = C.sampleStep || 0.25;                                                 // the line is laid on the floor every 25 cm
 
   function buildRoute() {
     // the points as given; a leg the model has no stair or ramp for is marked on the point it leads to
-    const pts = [], names = [], faces = [], gapTo = [], bands = [];
+    const pts = [], names = [], views = [], gapTo = [], bands = [];
     let gapNext = false;
     for (const e of (C.routes ? C.routes[routeNo].route : C.route)) {
       if (e === 'gap') { gapNext = true; continue; }
       if (C.prepared) bands.push(e[4]);
-      pts.push(new THREE.Vector3(e[0], e[1], e[2])); names.push(e[3] || null); faces.push(e[4] && e[4].face || null); gapTo.push(gapNext); gapNext = false;
+      pts.push(new THREE.Vector3(e[0], e[1], e[2])); names.push(e[3] || null); views.push(!C.prepared && e[4] || {}); gapTo.push(gapNext); gapNext = false;
     }
     /* every turn rounded (a quadratic curve starting and ending up to 1.5 m from the corner, never more than 45% of
        either leg; a station on a corner moves to its middle) */
@@ -470,7 +496,7 @@ export function promenade(C) {
     names.forEach((name, i) => {
       if (!name) return;
       const j = Math.round(plan.len[at[i]] / total * n), here = curve.len[j];
-      stations.push({ name, j, here, p: sam[j].clone(), L: 0, face: faces[i] });
+      stations.push({ name, j, here, p: sam[j].clone(), L: 0, face: views[i].face, view: views[i] });
     });
     caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
     makeDots();
@@ -595,7 +621,7 @@ export function promenade(C) {
     if (camera === c) return;
     camera = c; controls.object = c; api.camera = c;
     // The axonometric horizon limit would push a level or uphill eye off its route.
-    if (C.prepared) controls.maxPolarAngle = c === persp ? Math.PI : Math.PI * 0.495;
+    if (C.prepared || C.interiorViews) controls.maxPolarAngle = c === persp ? Math.PI : Math.PI * 0.495;
     ghostMat.visible = c === ortho;                                  // the faint line through the building: the axonometric only
     controls.minDistance = 0; controls.maxDistance = Infinity; need();
   }
@@ -672,9 +698,13 @@ export function promenade(C) {
   function walkTo(s0, to, d) {                                      // s0: where on the line the walk starts
     if (!cost) cost = walkCost();
     const q0 = costAt(s0), q1 = costAt(to.here);
-    const maxSeconds = C.prepared ? 16 : WALK_MAX;
-    camAnim = { walk: true, q0, q1, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
-      dur: Math.min(maxSeconds, Math.max(WALK_MIN, Math.abs(q1 - q0) / WALK)) * 1000, t0: performance.now(), tl: performance.now(),
+    // The lower station can specify a close turn for the leg to its neighbour.
+    // Test distances rather than station indices so reverse walks use the same settings.
+    const lower = stations.findIndex(s => s.here === Math.min(s0,to.here));
+    const tight = lower >= 0 && stations[lower+1]?.here === Math.max(s0,to.here) && stations[lower].view.tight;
+    const maxSeconds = tight ? 13 : C.prepared ? 16 : WALK_MAX;
+    camAnim = { walk: true, tight, q0, q1, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
+      dur: Math.min(maxSeconds, Math.max(WALK_MIN, Math.abs(q1 - q0) / (tight ? 3.4 : WALK))) * 1000, t0: performance.now(), tl: performance.now(),
       p0: camera.position.clone(), fov0: camera.fov, look: controls.target.clone().sub(camera.position).normalize() };
     need();
   }
@@ -697,7 +727,7 @@ export function promenade(C) {
     let yT = yE, pT = pE;
     if (k < 1) {
       eyeOn(s, wP);
-      wD.copy(eyeOn(s + A.dir * AHEAD, wQ)).sub(wP);
+      wD.copy(eyeOn(s + A.dir * (A.tight ? 0.85 : AHEAD), wQ)).sub(wP);
       // Keep the last horizontal heading in the lift.
       if (C.prepared && Math.hypot(wD.x, wD.z) < 0.2) {
         if (A.yT === undefined) A.yT = A.yaw;
@@ -705,14 +735,19 @@ export function promenade(C) {
       } else if (wD.lengthSq() > 1e-6) {
         // A look-ahead that straddles the lift should keep looking into the hall.
         wD.y = C.prepared && Math.abs(wD.y) > Math.hypot(wD.x, wD.z) ? 0 : wD.y * 0.5;
+        if (A.tight) {
+          // Follow the turning path on the landing instead of facing the end wall.
+          const bend = sstep(1 - Math.max(0, wP.z-A.tight.turnZ)/A.tight.approach);
+          wD.y -= (0.18 + 0.92*bend) * Math.hypot(wD.x,wD.z);
+        }
         [A.yT, A.pT] = angles(wD);
       }
-      const w1 = sstep(1 - (A.dur - el) / Math.min(1500, A.dur * 0.5));   // into the station's view over the last 1.5 s
+      const w1 = sstep(1 - (A.dur - el) / Math.min(A.tight ? 800 : 1500, A.dur * 0.5));   // into the station's view over the last 1.5 s
       if (A.yT !== undefined) { yT = A.yT + wrap(yE - A.yT) * w1; pT = A.pT + (pE - A.pT) * w1; }
       const w0 = 1 - sstep(el / BLEND);
       wP.lerp(A.p0, w0).lerp(A.end.pos, sstep(1 - (A.dur - el) / BLEND));
     } else wP.copy(A.end.pos);
-    const g = 1 - Math.exp(-dt / 0.2), lim = TURN * dt;
+    const g = 1 - Math.exp(-dt / (A.tight ? 0.1 : 0.2)), lim = TURN * dt;
     const dy = wrap(yT - A.yaw), dp = pT - A.pitch;
     A.yaw += Math.max(-lim, Math.min(lim, dy * g)); A.pitch += Math.max(-lim, Math.min(lim, dp * g));
     camera.position.copy(wP);
@@ -735,8 +770,13 @@ export function promenade(C) {
     else { const back = look(-d).q; dir = pos.clone().sub(back); }  // at the end of the line: keep facing the way it came
     if (C.prepared && Math.hypot(dir.x, dir.z) < 0.2) dir.copy(pos).sub(look(-d).q).setY(0);
     dir.y *= 0.5;                                                    // on a ramp, look up or down it, but not steeply
+    if (d > 0 && s.view.pitch !== undefined) dir.y = Math.hypot(dir.x,dir.z) * Math.tan(s.view.pitch * Math.PI / 180);
     dir.normalize();
-    return { pos, tgt: pos.clone().addScaledVector(dir, 2.5), fov: 62 };
+    let fov = d > 0 && s.view.fov ? s.view.fov : 62;
+    if (s.view.wide && d > 0 && persp.aspect < 1) {
+      fov = Math.min(105, 2 * Math.atan(Math.tan(fov*Math.PI/360)/persp.aspect)*180/Math.PI);
+    }
+    return { pos, tgt: pos.clone().addScaledVector(dir, 2.5), fov };
   }
   const box = document.getElementById('stations'), nameEl = document.getElementById('stnName');
   /* ‹ ›: out along the route 1 → N, then back N-1 → 1 facing the other way, and round again; before 1, the overview */
@@ -848,7 +888,7 @@ export function promenade(C) {
     renderer.setSize(w, h, false);
     persp.aspect = w / h; persp.updateProjectionMatrix();
     ortho.left = -w / h; ortho.right = w / h; ortho.updateProjectionMatrix();
-    if (C.prepared && api.ready && current < 0 && !touched && !camAnim) setOrtho(axoFit(exTo));
+    if (api.ready && current < 0 && !touched && !camAnim) setOrtho(axoFit(exTo));
     const pr = renderer.getPixelRatio(); MAT.edge.resolution.set(w * pr, h * pr); MAT.groundEdge.resolution.set(w * pr, h * pr);
     need();
   }
@@ -900,15 +940,21 @@ export function promenade(C) {
       if (away) return;
       const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
       let a = x, b = y;
-      if (C.prepared && camera === ortho) {
-        // In elevation, several stops can project to the same point.
-        for (let j = 0; j < 80 && placed.some(([u, v]) => Math.hypot(a - u, b - v) < 22); j++) {
-          const angle = j * Math.PI / 4, r = 6 * (1 + Math.floor(j / 8));
-          a = Math.max(10, Math.min(w - 10, x + r * Math.cos(angle)));
-          b = Math.max(10, Math.min(h - 10, y + r * Math.sin(angle)));
+      if (camera === ortho || !C.prepared) {
+        // Choose the closest free position, leaving the projected route untouched.
+        const clampX = x => Math.max(12, Math.min(w-12,x));
+        const clampY = y => Math.max(12, Math.min(h-12,y));
+        a = clampX(x); b = clampY(y);
+        for (let j = 0; j < 256 && placed.some(([u, v]) => Math.hypot(a - u, b - v) < 24); j++) {
+          const angle = j * Math.PI / 8, r = 5 * (1 + Math.floor(j / 16));
+          a = clampX(x + r * Math.cos(angle));
+          b = clampY(y + r * Math.sin(angle));
         }
         placed.push([a, b]);
       }
+      const d = Math.hypot(x-a,y-b);
+      dots[n].style.setProperty('--stem', Math.max(0,d-10)+'px');
+      dots[n].style.setProperty('--direction', Math.atan2(y-b,x-a)+'rad');
       dots[n].style.transform = `translate(${a}px, ${b}px)`;
     });
   }
