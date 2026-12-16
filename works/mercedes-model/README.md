@@ -3,6 +3,12 @@
 The page `works/mercedes-model.html` is built only from the book *Buy me a Mercedes-Benz*.
 Page numbers here are pages of the Desktop PDF; the printed page number is 64 higher.
 
+## Current HTML viewer
+
+The main viewer opens on the first of three radial sections from PDF 44–49. The cut faces are computed from intersections with the two radial planes. The core volumes follow simplified arcs from PDF 35, with no partitions. L2 and L2 with mezzanine use identical slab elevations. The office finished floor is +10.62 m (E2_019 and E2_021 on PDF 36). The bank is shown as a solid to +10.04 m, extending the west soffit from PDF 56 to the other sectors as a modelling assumption. PDF 48 and 449 show the enclosed profile. PDF 38 identifies the southern opening as the space above Legend 7. The Level 3 ramp replaces only its own footprint. Narrow floor fragments at the ramp are retained.
+
+Run `tools/check_web.py` after `tools/build_data.py` to check the two primary openings and produce local PDF overlays. Run `tools/standalone.py LIBRARY_DIR` with Three.js 0.160.0 files named mbm-three.js (three.module.min.js), mbm-controls.js (OrbitControls.js), mbm-utils.js (BufferGeometryUtils.js) and mbm-license (LICENSE) to make the two offline HTML pages. Keep both pages in the same folder for navigation. The plan line overlay remains local to the development site.
+
 ## Facts read from the book
 
 | What | Value | Where |
@@ -29,7 +35,7 @@ Page 56 is a collage of three strips at two scales. Only the top strip, which ca
 
 ## Readings (not stated in the book)
 
-- The cores are the smallest rectangles round the cut walls on Level 6, run from Level 0 to the roof.
+- The three core solids have curved sides from Level 1 and straight ends, extruded from Level 0 to the roof.
 - The glass lifts' U is cut out of Levels 2–8, but the floor edge at the atrium runs smoothly past each lift: no thin lip round the U, and no notch where its base meets the edge (Levels 2–7). Photos looking up the atrium show smooth edges there. On Level 8 the U stays a hole in the floor.
 - The outline is the outermost line of the plans. It is the same on every plan, so every floor uses it. It is read from p.40's own vector lines: for every 0.1° from the centre, the outermost line within 0.6 m of the flood-filled outline. The filled outline is used only to find those lines; its raster staircase (about 320 turns of more than 10°) is gone. The outline is now smooth, and lies up to 0.2 m inside the old fill (about 30 m² less).
 - The edges inside the outline (the central opening, the voids and Legend rooms, the terrace, the offices, the stair landing, the tribune, the mezzanine, Level 1's voids and seats) are filled on the raster first, then put on the plan's own lines (`snap_to_lines`): every 0.15 m a short ray goes out square to the traced edge, and the point moves to the first drawn line it meets within 0.35 m that runs with the edge (within 25°), of the pen widths that stopped the fill. 76-99% of each edge meets a line; where none does (a corner, a doorway) the move is taken over from either side. Thin slivers of the fill (under 0.3 m wide) go. The edges sit on the lines' middle, about 0.2 m out from the old fill. Turns of more than 10° on Levels 4-7 went from 505-712 to 92-127, and the left-right zigzag from 576-716 to 48-95.
@@ -264,3 +270,51 @@ belong to 2L, and the +5.62 at 140° is now under the floor too.
     +20.51 to +27.63.
   - **West stair (~176°)** and **wide steps (line 1)**: no evenly spaced tread lines found on
     pp.36–38.
+
+## Round of 2026-12-15 (2): fewer points everywhere, a p.58 view, and what the book does not settle
+
+Built:
+- **Fewer points on the two big floors** (Levels 5 and 7, `tools/fair_edges.py`): thinning had made
+  one of their rings cross itself, so both were left as they were. A ring now also holds its points
+  near the part's own other rings, and a ring whose thinned copy would cross itself is kept whole.
+  All floors are now thinned (3 cm). Level 3 has one 0.11 m² sliver where a thinned flat edge meets
+  the tribune's slope.
+- **Blender view `P58`** (`tools/blender_build.py`): Levels 4 and 5 cut at +28.6, with only the cores
+  and the Legend walls, the camera high from the south-west, as the study model on p.58 (upper).
+  A view's `only` list hides the other parts; every other view shows them again.
+
+Studied, not built (the book does not settle them):
+- **Ramp between the mark groups.** The plans carry no more marks. p.57 is the far end of p.56's
+  section, at about 330 deg (inside the 292-371 gap). At the facade it cuts no slab between Mythos
+  4's floor (+27.72) and E8_028 (+41.49/41.58), and the model's floors there differ from it on
+  several storeys. Where exactly that cut lies needs the key plan's section line first.
+- **p.81 (orange Mythos ramp, green Twist).** The model's ramp is one helix of two turns, Levels
+  3-8: the element repeated through the building. No Twist.
+- **The walkway behind the race hall's bank.** Its marks (+13.50 to 184 deg, '+13.?05' at 207,
+  '+14.?1' at 229, +14.715 at 246) all sit 0.9 m under the bank's head. The way down to the hall
+  is the south stair from its +15.12 head. The model still has the +11.34 floor there; the
+  walkway's width is not yet read off p.37.
+- **Twist.** p.57 cuts it at about 330 deg: a lens-shaped slab under Mythos 4 (+27.72), with a
+  stair in it from about +23.4 at the facade side. This is one section, not its two ends.
+- **West stair (~176 deg).** A search of pp.36-38 for evenly spaced lines (every pen, 150-200 deg)
+  found only the shading of p.36's grey band.
+
+## Round of 2026-12-15 (3): the three shafts (p.81's yellow boxes)
+
+`tools/struct_walls.py`. p.81's upper picture draws three yellow upright boxes the full height;
+its lower plan draws them as small walled boxes between the cores and the facade (p.56 names one
+'satellite G'). On pp.35-43 each is a U of grey cut walls round a lift, in the same place on every
+storey: north 66.3 deg / 28.5 m (4.5 x 4.8 m), west 186.8 / 28.5 (5.8 x 4.9), south 307.1 / 28.8
+(3.9 x 5.3). Footprints come from the plans where a shaft stands alone (3-4 plans each, within
+0.1-0.2 m of each other; Level 1's west shaft sits 0.5 m off the others). On every plan the grey
+walls inside the footprint (grown 0.4 m) are kept, from the storey's floor to the next. Below Level
+1 they are carried down to the ground (a reading). Data `shafts`; drawn on the page and in Blender
+('Shaft north/west/south' with the cores).
+
+## Current L2–L3 review
+
+See [L2-L3-review.md](L2-L3-review.md). The live scene was backed up and a separate two-storey review view rendered. The Legend ramp already exists for L3–L8; older statements above saying it is wholly absent are superseded. A continuous L2-to-L3 circulation route is not yet verified. Do not equate the race-car steep bank with that route. This review changes visibility and camera only, not building geometry.
+
+## Twist section prototype
+
+See [TWIST-PROTOTYPE.md](TWIST-PROTOTYPE.md) for the separate PDF 85 Front/Back Schott studies, openings, validation, and remaining global registration. These are not a complete Twist shell and do not change the building floors.

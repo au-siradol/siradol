@@ -497,7 +497,9 @@ def vector_outline(env):
 
 def smooth_region(g, close, open_):
     """a room fill with its notches (doors, furniture, partitions) closed and its spikes opened"""
-    g = g.buffer(close * PT_PER_M, 16).buffer(-close * PT_PER_M, 16).buffer(-open_ * PT_PER_M, 16).buffer(open_ * PT_PER_M, 16)
+    # Square returns at p.36 office and landing corners. Keep curves in the source.
+    for delta in (close, -close, -open_, open_):
+        g = g.buffer(delta * PT_PER_M, join_style='mitre', mitre_limit=2)
     return Polygon(max(getattr(g, 'geoms', [g]), key=lambda q: q.area).exterior)
 
 L2_GROW = 3.0   # m: the offices reach out to the facade line (past the facade columns) within their sector
@@ -508,7 +510,7 @@ def level2_plan(env):
     band, and the stair landing (+11.52)"""
     ray = floor_edge(env, 36, short=L2_SHORT_LINES)
     core_pt = unary_union(cores_on(36, cores()))
-    off = smooth_region(fill_region(OFFICES).buffer(0.3 * PT_PER_M), 2.0, 0.5)
+    off = smooth_region(fill_region(OFFICES).buffer(0.3 * PT_PER_M, join_style='mitre', mitre_limit=2), 2.0, 0.5)
     off = off.difference(core_pt.buffer(0.1 * PT_PER_M)).intersection(env)
     off = Polygon(max(getattr(off, 'geoms', [off]), key=lambda q: q.area).exterior)
     ang = [math.degrees(math.atan2(-(y - CY), x - CX)) for x, y in off.exterior.coords]
@@ -516,7 +518,7 @@ def level2_plan(env):
     strip = ray.difference(ray.buffer(-L2_GROW * PT_PER_M))
     off = unary_union([off, strip.intersection(off.buffer(L2_GROW * PT_PER_M)).intersection(span)]).buffer(0.05).buffer(-0.05)
     off = Polygon(max(getattr(off, 'geoms', [off]), key=lambda q: q.area).exterior).simplify(0.01 * PT_PER_M)
-    land = smooth_region(fill_region(LANDING).buffer(0.3 * PT_PER_M), 1.0, 0.3).difference(off).simplify(0.01 * PT_PER_M)
+    land = smooth_region(fill_region(LANDING).buffer(0.3 * PT_PER_M, join_style='mitre', mitre_limit=2), 1.0, 0.3).difference(off).simplify(0.01 * PT_PER_M)
     edge = unary_union([ray, off, land]).buffer(0.05).buffer(-0.05)
     edge = Polygon(max(getattr(edge, 'geoms', [edge]), key=lambda q: q.area).exterior)
     return dict(edge=edge, offices=off, landing=land)
@@ -617,6 +619,9 @@ def details(data, env, traced, l2):
     ne, _, _ = bank_strips(neb, lambda a: BANK_HEAD_Z, 'bank past the north core')
     slopes += north + ne
     slopes += south
+    # Closed exterior of the bank, pp.48,56,449. UKRD +10.04 is
+    # measured at the west section and extended as a simplified soffit.
+    for p in slopes: p['base'] = 10.04
     write('L2', parts, slopes)
     data['band'] = dict(south=dict(angles=[a0, a1], head=[list(h) for h in SOUTH_HEAD], foot=BANK_FOOT_Z, source='outline p.37, levels p.449'), north=dict(foot=BANK_FOOT_Z, head=BANK_HEAD_Z, source='outline p.37 (p.461), levels as the west bank (reading)'),angles=[int(A[0]), int(A[-1])], foot=F.round(2).tolist(), head=H.round(2).tolist(),
                         outer_wall=W.round(2).tolist(), levels=dict(foot=BANK_FOOT_Z, head=BANK_HEAD_Z, ring=RING_Z))
@@ -971,17 +976,26 @@ def cores_on(page, rects):
     return [c for c in (core_on(page, k, r) for k, r in rects.items()) if c is not None]
 
 def core_levels(rects):
-    """each core on each plan, solid, floor to floor: Level 1's core (p.35) on every one (core_on)"""
-    pages = [(34, 'E0', 'E1'), (35, 'E1', 'E2'), (36, 'E2', 'E3'), (38, 'E3', 'E4'), (39, 'E4', 'E5'),
-             (40, 'E5', 'E6'), (41, 'E6', 'E7'), (42, 'E7', 'E8'), (43, 'E8', None)]
-    out = []
-    for page, z0, z1 in pages:
-        for k, c in rects.items():
-            sh = core_on(page, k, c)
-            if sh is None: continue
-            out.append(dict(core=k, page=page, z0=LEVELS[z0], z1=LEVELS[z1] if z1 else ROOF_TOP,
-                            outer=to_m(list(sh.exterior.coords)), holes=[to_m(list(i.coords)) for i in sh.interiors]))
-    return out
+    """p.35 exterior control points in model metres. Ignore door returns and partitions.
+    The axial ends are straight. Sample each circular side to <= 12 mm sagitta."""
+    sides = {
+        'B': [((-16.833,-12.773),(-9.59,-15.15),(-1.766,-16.294)),
+              ((-1.773,-10.827),(-9.963,-9.581),(-15.691,-7.891))],
+        'TL': [((-8.648,7.194),(-3.578,13.552),(.853,17.788)),
+               ((-2.812,21.208),(-8.546,16.054),(-13.222,10.118))],
+        'R': [((10.398,4.147),(13.72,-4.638),(15.233,-11.347)),
+              ((20.284,-10.545),(18.286,-1.305),(15.128,6.877))]}
+    def arc(points):
+        p=np.array(points);q=p[1:]-p[0]
+        c=p[0]+np.linalg.solve(2*q,(q*q).sum(axis=1))
+        r=np.linalg.norm(p[0]-c)
+        a,b=np.unwrap(np.arctan2(*(p-c).T[::-1]))[[0,-1]]
+        n=math.ceil(abs(a-b)/(2*math.acos(1-.012/r)))
+        angles=np.linspace(a,b,n+1)
+        return (c+r*np.c_[np.cos(angles),np.sin(angles)]).round(3).tolist()
+    assert set(sides)==set(rects)
+    return [dict(core=k,page=35,z0=LEVELS['E0'],z1=ROOF_TOP,holes=[],
+                 outer=arc(v[0])+arc(v[1])) for k,v in sides.items()]
 
 # ---- the two stairs in the round void (hall 4 on p.35, 'Luftraum Faszination Technik') ----
 # A: ±0.00 to Level 1 +5.62, landings +1.80 and +3.60 (marks p.34); flights read on p.35
@@ -1081,21 +1095,8 @@ def main():
     data['spans']['L8'] = [iv for iv in contact_span(env, traced['L8']['legend1']) if iv[0] <= -7 <= iv[1]]
     data['spans']['terrace'] = contact_span(env, traced['L8']['terrace'])
     data['cores'] = cores()
-    # Actual cut-wall fills, independently on every floor. Do not turn shaft
-    # interiors and stairs into a solid rectangular block.
-    data['core_walls'] = []
-    for k, cfg in PLANS.items():
-        z0 = LEVELS[cfg['z']]
-        z1 = LEVELS.get('E' + str(int(k[1:]) + 1), ROOF_TOP)
-        walls = unary_union(grey_walls(cfg['page']))
-        for c in data['cores'].values():
-            boundary = Polygon([(x * PT_PER_M + CX, -n * PT_PER_M + CY) for x, n in c])
-            clipped = walls.intersection(boundary)
-            for g in getattr(clipped, 'geoms', [clipped]):
-                if g.geom_type == 'Polygon' and g.area > 0.5:
-                    data['core_walls'].append(dict(z0=z0,z1=z1,source_page=cfg['page'],
-                        outer=to_m(list(g.exterior.coords)),
-                        holes=[to_m(list(h.coords)) for h in g.interiors]))
+    from struct_walls import add_shafts            # p.81's three yellow shafts (2026-12-15)
+    add_shafts(data, grey_walls, PLANS, LEVELS, ROOF_TOP, CX, CY, PT_PER_M, to_m)
     data['twist_section'] = twist_sections()
     # Legend floors: the Legend room on plan k is the 'void above legend' on plan k+1
     # (its upper half) plus the facade band in front of it, inside its closed-wall span;
@@ -1123,8 +1124,9 @@ def main():
         else:
             leg = None
         if leg is not None and not leg.is_empty:
+            # L3 p.38 has a continuous floor up to the ramp. Only the actual ramp footprint replaces it.
             # Level 2 runs out to its own edge (the user, 2026-12-14): no open strip there
-            pieces.append((leg if k == 'L2' else leg.difference(rim.intersection(sector)), LEGEND_Z[k]))
+            pieces.append((leg if k in ('L2','L3') else leg.difference(rim.intersection(sector)), LEGEND_Z[k]))
             plate = plate.difference(leg)
         pieces.append((plate, z0))
         f['parts'] = []
@@ -1189,11 +1191,20 @@ def main():
         keep = []
         for p in f['parts']:
             g = Polygon(p['outer'], p.get('holes') or []).buffer(0)
-            if 'zs' not in p and g.area < 2 and g.buffer(-0.3).is_empty: gone.append((key, p.get('z'), round(g.area, 2)))
+            if key != 'L3' and 'zs' not in p and g.area < 2 and g.buffer(-0.3).is_empty: gone.append((key, p.get('z'), round(g.area, 2)))
             elif g.area < 1e-4: gone.append((key, 'slope', 0.0))
             else: keep.append(p)
         f['parts'] = keep
     print('slivers removed', gone)
+    # p.38 Legend 6 is continuous. The strips between its floor and the ramp
+    # are portions of the floor, even if individually narrower than 60 cm.
+    l3 = data['floors']['L3']
+    for z in [17.28,18.36]:
+        matching = [p for p in l3['parts'] if p.get('z') == z]
+        merged = unary_union([Polygon(p['outer'],p.get('holes') or []).buffer(0) for p in matching])
+        l3['parts'] = [p for p in l3['parts'] if p.get('z') != z]
+        for g in _polys(merged):
+            l3['parts'].append(dict(z=z,outer=list(g.exterior.coords), holes=[list(h.coords) for h in g.interiors]))
     from fair_edges import fair_all
     fair_all(data)
     with open(os.path.join(OUT, 'mbm-data.js'), 'w') as f:

@@ -119,7 +119,7 @@ def add_legend_ramp(data):
     report = {}
     for k in LEVEL_ORDER:
         if not cut[k]: continue
-        c = unary_union(cut[k]).buffer(0.005)
+        c = unary_union(cut[k]).buffer(0 if k == 'L3' else 0.005)
         parts, removed = [], 0.0
         for part in data['floors'][k]['parts']:
             if 'zs' in part:

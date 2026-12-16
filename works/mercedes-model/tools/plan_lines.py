@@ -40,9 +40,9 @@ def flat_tops(parts):
 
 def surfaces(data, k):
     """[(polygon (m), z function of x, y arrays)] for the floor tops of level k (2L: Level 2's
-    own levels, data l2l; Level 2 itself is flat)"""
+    own levels, data l2l; both views use the measured heights)"""
     out = []
-    parts = data['l2l']['parts'] if k == '2L' else data['floors'][k]['parts']
+    parts = data['l2l']['parts'] if k in ('2L', 'L2') else data['floors'][k]['parts']
     for p in parts:
         g = Polygon(p['outer'], p.get('holes', [])).buffer(0)
         if 'zs' in p:
@@ -83,7 +83,7 @@ def lift_zone(data, k):
     key = {'2L': 'L2'}.get(k, k)
     U = [Polygon(r).buffer(0.35) for r in data.get('lifts', {}).get(key, [])]
     if not U: return None
-    cores = [Polygon(c['outer']).buffer(0) for c in data['core_levels'] if c['page'] == PAGES[k]]
+    cores = [Polygon(c['outer']).buffer(0) for c in data['core_levels']]
     return shapely.unary_union(U).difference(shapely.unary_union(cores)) if cores else shapely.unary_union(U)
 
 def drape(polyline, surf, skip=None):

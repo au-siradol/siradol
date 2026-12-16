@@ -128,7 +128,7 @@ def extract(job, page, spot):
     if rect is not None:
         s = open(os.path.join(HERE, '..', 'mbm-data.js')).read()
         data = json.loads(s[s.index('{'):s.rindex('}') + 1])
-        model = [to_pt(c['outer']) for c in data['core_levels'] if c['core'] == spot and c['page'] == page]
+        model = [to_pt(c['outer']) for c in data['core_levels'] if c['core'] == spot]
     kinds = [dict(key=k, name=n, note=t, color=c) for _, k, n, t, c in PENS] + \
             [dict(key=k, name=n, note=t, color=c) for k, n, t, c in AREAS + OTHER]
     for kd in kinds:

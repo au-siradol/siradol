@@ -1,0 +1,165 @@
+"""Trace two interpretive walks on the verified mesh, in Blender metres."""
+from pathlib import Path
+import json
+import numpy as np
+import shapely as sh
+from scipy.interpolate import CubicSpline
+from scipy.ndimage import gaussian_filter1d
+from scipy.spatial import cKDTree
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra, connected_components
+root = Path(__file__).resolve().parents[3]
+base=root/'outputs/mbm-ref/blender/master'
+src=base/'Geometry'
+mesh=np.load(src/'five-final.npz')
+meta=json.loads((src/'five-final.json').read_text())
+control=json.loads((base/'data/geometry.json').read_text())['control']
+points=np.load(src/'nav.npy')
+for i in (77,78,79,80,83,84):
+    edge=sh.MultiPoint(mesh['v'+str(i)][:,:2]).convex_hull.buffer(.12)
+    points=points[~sh.contains_xy(edge,points[:,0],points[:,1])]
+def rails(name):
+    r=np.array(control[name])[::-1]
+    return np.column_stack([(r[:,:2]+r[:,2:4])*.5,r[:,4:].mean(axis=1)])
+
+def path(way,lo,hi,ids):
+    # prefer wide routes, penalise lateral excursions onto display surfaces
+    p=points[(points[:,2]>=lo)&(points[:,2]<=hi)&np.isin(points[:,3],ids)]
+    xyz=p[:,:3]
+    tree=cKDTree(xyz)
+    e=tree.query_pairs(.327,output_type='ndarray')
+    v=xyz[e[:,1]]-xyz[e[:,0]]
+    e=e[(np.abs(v[:,2])<=.213)&(np.linalg.norm(v[:,:2],axis=1)<.24)]
+    density=np.bincount(e.ravel(),minlength=len(p))
+    edge_distance=cKDTree(xyz[density<8]).query(xyz)[0]
+    cost=1+6*np.maximum(0,1-edge_distance/1.4)**2
+    dist=np.linalg.norm(xyz[e[:,0]]-xyz[e[:,1]],axis=1)
+    graph=csr_matrix((dist*cost[e].mean(1),tuple(e.T)),shape=(len(p),len(p)))
+    _,label=connected_components(graph,directed=False)
+    d,ix=tree.query(np.array(way))
+    result=[]
+    print('plan',lo, 'nearest', np.round(d,2), 'regions',label[ix],flush=True)
+    for a,b in zip(ix,ix[1:]):
+        if label[a]!=label[b]:
+            raise ValueError(f'Unconnected anchors {p[a]} and {p[b]}')
+        _,pred=dijkstra(graph,directed=False,indices=a,return_predecessors=True)
+        indices=[b]
+        while indices[-1]!=a:indices.append(pred[indices[-1]])
+        result.extend(indices[:0:-1])
+    result.append(ix[-1])
+    return p[result]
+
+def ramp(k):
+    return rails('mythos'+str(k))
+def stair(k):
+    return np.array(control['stair '+['A1','B1','C1','A2'][k]]).mean(axis=1)[::-1]
+E=[0,5.62,11.34,17.28,21.96,26.64,31.32,36,41.58]
+foot=np.array(control['foot']).mean(axis=1)
+landing=np.array(control['link_end']).mean(axis=1)
+guide=[
+    ([[-36,15.8,5.62],[-29.62,12.64,5.62],[-20.6,8.55,5.62],[-10,6.2,5.62],[-5,8,5.62]],5.6,5.65,[1]),
+    ([[-5,8,41.58],[1,6,41.58],[7,8.35,41.58],[15,9,41.58],[23,4,41.58],[24,-3,41.58],[19,-11.8,41.58],[7,-15.4,41.58],[-5,-18,41.58],[-14,-17.6,41.58],ramp(7)[0]],41.54,41.61,[70,71,62]),
+    ([ramp(7)[-1],[-24,14,37.08],rails('link7')[0]],37.06,37.12,[67,61,50,62,60]),
+    ([rails('link7')[-1],[-7,-31,36],np.r_[landing[3],36.54]],35.96,36.56,[66,54,69,60]),
+    ([np.r_[foot[3],31.32],[-29,14,31.32],np.r_[landing[2],31.86]],31.3,31.88,[48,55,43,59,69,54]),
+    ([np.r_[foot[2],26.64],[26,15,26.64],np.r_[landing[1],27.18]],26.62,27.2,[37,44,32,47,59,43]),
+    ([np.r_[foot[1],21.96],[0,-31,21.96],np.r_[landing[0],22.50]],21.94,22.52,[26,33,19,36,47,32]),
+    ([np.r_[foot[0],17.28],[-26,12,17.28],[1.92,18.56,17.28]],17.26,18.39,[19,36,25,14,24,20,18]),
+    ([ramp(3)[-1],[21,-13,18.05],[21,-22,17.5],[2,-41,13.7],[-13.76,-34.4,11.52],[-23,-20,11.34]],11.31,18.39,[25,20,14,24,18,6,19,7]),
+    ([[1.92,18.4,18.36],ramp(3)[-1]],18.33,18.39,[25])
+]
+# Points without a supporting walk (lift and unconfirmed transition) are
+# explicitly dashed. The hand-picked room centres are editorial waypoints.
+labels = {
+    0: {0:'Entrance · E1', -1:'Atrium lift'},
+    1: {0:'Arrival · E8', 2:'Preshow', 4:'Mythos 1'},
+    3: {1:'Collection 1'}, 4: {1:'Collection 2'}, 5: {1:'Collection 3'},
+    6: {1:'Collection 4'}, 7: {1:'Collection 5'},
+    8: {2:'South stair', -1:'Mythos 7 · Races and Records'}
+}
+def section(pts,level,marks):
+    return [[round(float(x),3),round(float(z),3),round(float(-y),3),marks.get(j),level]
+            for j,(x,y,z) in enumerate(pts)]
+def walk(j):
+    anchors,lo,hi,ids = guide[j]
+    surface = points[(points[:,2]>=lo)&(points[:,2]<=hi)&np.isin(points[:,3],ids)]
+    tree = cKDTree(surface[:,:3])
+    # Enter through the southern revolving door on p.35. Cross E8 north
+    # of the east core to avoid doubling back through Mythos 1 (p.43).
+    if j in (0,1):
+        a = np.array(anchors)
+        s = np.r_[0, np.linalg.norm(np.diff(a,axis=0),axis=1).cumsum()]
+        t = np.unique(np.r_[s, np.arange(0,s[-1],.36)])
+        q = CubicSpline(s,a,bc_type='natural')(t)
+        d = tree.query(q)[0]
+        print(j, 'direct', s[-1], d.max(), q[d.argmax()])
+        assert d.max() < .15
+        return section(q,1 if j==0 else 8,{int(t.searchsorted(s[k])):v for k,v in labels[j].items()})
+    raw=path(*guide[j])
+    p,p_ids=raw[:,:3],raw[:,3]
+    # Round grid turns only as far as the local walking surface permits.
+    # Taper the endpoint corrections to keep the measured joins fixed.
+    q = p.copy()
+    indices = np.arange(len(p))
+    for sigma in (18,14,10,7,5,3,2):
+        smooth = gaussian_filter1d(p,sigma,axis=0,mode='mirror')
+        for idx in (0,-1):
+            dist = np.abs(indices - indices[idx])
+            smooth += np.exp(-.5*(dist/sigma)**2)[:,None]*(p[idx]-smooth[idx])
+        smooth[[0,-1]] = p[[0,-1]]
+        if tree.query(smooth)[0].max() < .145:
+            q = smooth
+            break
+    print('fair',j,sigma,np.linalg.norm(np.diff(q,axis=0),axis=1).sum().round(1))
+    marks={int(np.argmin(np.linalg.norm(p-guide[j][0][i],axis=1))):label
+           for i,label in labels.get(j,{}).items()}
+    keep=sorted(set(range(0,len(p),4)) | set(marks) | {len(p)-1})
+    result=section(q,[1,8,7,7,6,5,4,3,3,3][j],marks)
+    if j==8:
+        for row,id_ in zip(result,p_ids):
+            row[4]=int(meta[str(int(id_))][2])
+    return [result[i] for i in keep]
+
+def build():
+    first=walk(0)+['gap']+walk(1)
+    for k in range(7,2,-1):
+        p=ramp(k)
+        # The first straight landing can span nearly six metres. Sample it
+        # from the joint so the next storey begins there when exploded.
+        count=int(np.ceil(np.linalg.norm(p[1]-p[0])/.35))
+        p=np.vstack([np.linspace(p[0],p[1],count+1)[1:],p[2:]])
+        leg=section(p,k,{len(p)-1:f'Mythos {9-k}'})
+        if k==7:
+            first+=leg
+            mythos=[]
+        else:
+            mythos+=leg
+    collection=walk(2)[1:]+section(rails('link7')[1:-1],7,{})
+    for k in range(3,-1,-1):
+        collection+=walk(6-k)
+        # 29 nosings, three flights. The landing on the link sits one step above.
+        p=np.vstack([landing[k],stair(k),foot[k]])
+        mid=(p[:-1]+p[1:])*.5
+        z=E[k+3]+.18*np.arange(29,-1,-1)
+        collection+=section(np.c_[mid,z],k+4,{})
+    collection+=walk(7)+['gap']+walk(9)
+    collection[-1][3]='Mythos 6'
+    end=walk(8)[1:]
+    tree=cKDTree(points[:,:3])
+    lines=['// Generated by museum_routes.py. Metres [east, elevation, south, station, storey].']
+    for name,rows in [('start',first),('mythos',mythos),('collection',collection),('finish',end)]:
+        probes=[]
+        chain=rows if name=='start' else ([mythos[-1]] if name=='finish' else [first[-1]])+rows
+        for a,b in zip(chain,chain[1:]):
+            if 'gap' in [a,b]:continue
+            u,v=[np.array([r[0],-r[2],r[1]]) for r in [a,b]]
+            probes.extend(np.linspace(u,v,max(2,1+int(np.ceil(np.linalg.norm(u-v)/.15)))))
+        d,_=tree.query(probes)
+        print(name,len(rows),len(probes),'max grid distance',d.max(),probes[np.argmax(d)])
+        assert d.max()<.20
+        lines.append('const '+name+' = [\n'+',\n'.join(json.dumps(a,ensure_ascii=False,separators=(',',':')) for a in rows)+'\n];')
+    lines.append('export const routes = [mythos, collection].map(path => ({route: [...start, ...path, ...finish]}));')
+    (root/'works/mercedes-benz-museum/promenade.js').write_text('\n'.join(lines)+'\n')
+
+if __name__=='__main__':
+    build()

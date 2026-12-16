@@ -25,7 +25,7 @@ def _thin(ring, others):
     """a ring's points thinned to TOL, holding every point that lies on another part's edge"""
     pts = list(ring.coords)[:-1]
     if len(pts) < 5: return pts
-    lock = [others is not None and others.distance(Point(q)) < 0.01 for q in pts]
+    lock = [others is not None and others.distance(Point(q)) < 0.01 for q in pts]   # others: lines, or areas (already widened)
     # also hold sharp corners (> 30 deg): they are the plan's corners, not noise
     import math
     for i in range(len(pts)):
@@ -41,6 +41,9 @@ def _thin(ring, others):
         run = pts[i:j + 1] if j < n else pts[i:] + [pts[0]]
         out += list(LineString(run).simplify(TOL).coords)[:-1] if len(run) > 2 else run[:-1]
         i = j
+    from shapely.geometry import LinearRing
+    if len(out) < 3 or not LinearRing(out).is_simple:      # thinning made the ring cross itself: keep it
+        return list(ring.coords)[:-1]
     return out
 
 
@@ -52,7 +55,13 @@ def _simplify(parts):
         if 'zs' in p or g.geom_type != 'Polygon' or g.is_empty: continue   # sloped parts: each point has its level
         others = unary_union([geoms[j].boundary for j in range(len(parts)) if j != k and geoms[j].distance(g) < 0.05]) if len(parts) > 1 else None
         if others is not None and others.is_empty: others = None
-        ext = _thin(g.exterior, others); holes = [_thin(h, others) for h in g.interiors]
+        # a ring also holds its points near the part's own other rings (a hole close to the outline)
+        rings = [g.exterior] + list(g.interiors)
+        def held(i):
+            own = unary_union([r for j, r in enumerate(rings) if j != i]) if len(rings) > 1 else None
+            near = [x for x in (others, own) if x is not None and not x.is_empty]
+            return unary_union(near).buffer(0.05) if near else None
+        ext = _thin(g.exterior, held(0)); holes = [_thin(h, held(i + 1)) for i, h in enumerate(g.interiors)]
         g2 = Polygon(ext, [h for h in holes if len(h) >= 3])
         if not g2.is_valid: g2 = g2.buffer(0)                                # a hole's thinned edge touching the outline
         if g2.geom_type != 'Polygon' or abs(g2.area - g.area) > 0.02 * g.area or g.hausdorff_distance(g2) > 0.1:

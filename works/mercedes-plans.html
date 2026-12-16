@@ -45,7 +45,7 @@ canvas#view:focus { outline: none; }
   <div class="bar">
     <div class="seg" id="levels">
       <button type="button" data-k="L1" title="Level 1, plan PDF p. 35">Level 1</button>
-      <button type="button" data-k="L2" title="Level 2, plan PDF p. 36, flat at +11.34">Level 2</button>
+      <button type="button" data-k="L2" title="Level 2, plan PDF p. 36, race hall +11.34, offices +10.62">Level 2</button>
       <button type="button" data-k="2L" title="Level 2 with its own levels (the race hall bank +11.84 to +14.33) and the +14.22 mezzanine, plans PDF pp. 36-37">Level 2L</button>
       <button type="button" data-k="L3" title="Level 3, plan PDF p. 38">Level 3</button>
     </div>
@@ -60,6 +60,7 @@ canvas#view:focus { outline: none; }
   <p class="note" id="note">Everything above the chosen level is cut away; the plan's own lines lie on that level's floors, raised or sloped with them. Lines over voids are left out.</p>
 </div>
 
+<script src="mercedes-model/geometry.js"></script>
 <script src="mercedes-model/mbm-data.js"></script>
 <!-- the plans' lines come from the book: generated locally by tools/plan_lines.py, not in git -->
 <script src="../outputs/mbm-ref/plans/plan-L1.js" onerror="void 0"></script>
@@ -72,7 +73,7 @@ canvas#view:focus { outline: none; }
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const D = window.MBM;
 const L = D.levels;
@@ -80,42 +81,7 @@ const ROOF_TOP = D.roof.top, ROOF_BOT = D.roof.bottom;
 
 const SLAB = 0.7;            // floor slab, as the model
 
-/* a plan polygon (with holes) extruded between two heights */
-function slab(part, z0, z1) {
-  const sh = new THREE.Shape(part.outer.map(([x, n]) => new THREE.Vector2(x, n)));
-  for (const h of part.holes || []) sh.holes.push(new THREE.Path(h.map(([x, n]) => new THREE.Vector2(x, n))));
-  const g = new THREE.ExtrudeGeometry(sh, { depth: z1 - z0, bevelEnabled: false, curveSegments: 1 });
-  g.rotateX(-Math.PI / 2); g.translate(0, z0, 0);
-  return g.index ? g.toNonIndexed() : g;
-}
-const clean = g => { if (g.getAttribute('uv')) g.deleteAttribute('uv'); return g; };
-
-/* a sloped plan polygon: a level at every corner (part.zs), a slab SLAB thick under it */
-function slopedSlab(part) {
-  let ring = part.outer.map(([x, n], i) => [x, n, part.zs[i]]);
-  let area = 0;
-  ring.forEach(([x, n], i) => { const [x2, n2] = ring[(i + 1) % ring.length]; area += x * n2 - x2 * n; });
-  if (area < 0) ring = ring.reverse();                                // counter-clockwise in plan
-  const tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, n]) => new THREE.Vector2(x, n)), []);
-  const pos = [];
-  const v = (i, dz = 0) => { const [x, n, z] = ring[i]; return [x, z + dz, -n]; };
-  const tri = (A, B, C, out) => {                                     // face pointing along `out`
-    const e1 = new THREE.Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]), e2 = new THREE.Vector3(C[0] - A[0], C[1] - A[1], C[2] - A[2]);
-    if (e1.cross(e2).dot(out) < 0) [B, C] = [C, B];
-    pos.push(...A, ...B, ...C);
-  };
-  const up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0);
-  for (const [a, b, c] of tris) { tri(v(a), v(b), v(c), up); tri(v(a, -SLAB), v(b, -SLAB), v(c, -SLAB), down); }
-  for (let i = 0; i < ring.length; i++) {
-    const j = (i + 1) % ring.length, [x, n] = ring[i], [x2, n2] = ring[j];
-    const out = new THREE.Vector3(n2 - n, 0, x2 - x);                 // right of the edge = outside
-    tri(v(i), v(i, -SLAB), v(j, -SLAB), out); tri(v(i), v(j, -SLAB), v(j), out);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return g;
-}
+const {slab,floors,merge}=window.museumGeometry(THREE,mergeGeometries,mergeVertices,toCreasedNormals,SLAB);
 
 /* a wall along a plan polyline (m), t thick, from z0 up to a top given at every point */
 function wall(pts, t, z0, tops) {
@@ -155,28 +121,14 @@ if (D.l1) {
   for (const w of D.l1.walls) solid.push(wall(w.pts, D.l1.wall_t, L.E1, w.top));
 }
 const mezzSolid = D.mezzanine.parts.map(part => slab(part, D.mezzanine.z - SLAB, D.mezzanine.z));   // shown from Level 3 up
-const floorGeo = part => part.zs ? slopedSlab(part) : slab(part, part.z - SLAB, part.z);   // sloped parts follow their marks
-for (const [k, f] of Object.entries(D.floors)) {
-  if (k === 'L1' || k === 'L2') continue;                            // Level 1 above; Level 2 flat or as 2L, below
-  for (const part of f.parts) solid.push(floorGeo(part));
-}
-// Level 2: flat at +11.34 (Level 2 and up), or with its own levels (Level 2L: trough, bank, offices, landing, slot)
-const l2Flat = D.floors.L2.parts.map(floorGeo), l2Levels = (D.l2l ? D.l2l.parts : D.floors.L2.parts).map(floorGeo)
-  .concat((D.l2_walls || []).map(w => slab(w, w.z0, w.z1)));      // the ring room's wall at the bank's head
+const levelThree=merge(floors(D.floors.L3.parts));
+const l2Levels=floors(D.l2l.parts).concat(D.l2_walls.map(w=>slab(w,w.z0,w.z1)));
 // the two stairs in the round void (p.34-36): treads and landings
 if (D.drum_stairs) for (const st of Object.values(D.drum_stairs))
   for (const b of st.blocks) solid.push(slab({ outer: b.outer, holes: [] }, b.z - b.t, b.z));
-// roof: the outline less the atrium (glass roof left open, as the model) and the L8 terrace
-const roofHoles = [D.floors.L7.rooms.atrium, D.floors.L8.rooms.terrace];
-const roofGeo = clean(slab({ outer: D.envelope, holes: roofHoles }, ROOF_BOT, ROOF_TOP));
-// cores: each core on each plan as its cut walls give it there (D.core_levels), floor to floor;
-// the three rectangles Level 0 to the roof where that is not in the data
-if (D.core_levels) for (const c of D.core_levels) solid.push(slab({ outer: c.outer, holes: c.holes || [] }, c.z0, c.z1));
-else for (const c of Object.values(D.cores)) solid.push(slab({ outer: c, holes: [] }, L.E0, ROOF_TOP));
-// (the Legend rooms' sloped edge and closed wall read from p.56 are left out: the floors run to the outline)
-const model = mergeGeometries(solid.map(clean), false);
-const mezzGeo = mergeGeometries(mezzSolid.map(clean), false);
-const l2FlatGeo = mergeGeometries(l2Flat.map(clean), false), l2LevelsGeo = mergeGeometries(l2Levels.map(clean), false);
+const model=merge(solid), mezzGeo=merge(mezzSolid), l2LevelsGeo=merge(l2Levels);
+// Scale a closed unit extrusion to the cut. Shader clipping alone leaves hollow cut faces.
+const coreGeo=merge(D.core_levels.map(c=>slab(c,0,1)));
 
 /* ---------- scene ---------- */
 const canvas = document.getElementById('view');
@@ -193,15 +145,15 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.target.set(0, 22, 0);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.9));
-const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+scene.add(new THREE.HemisphereLight(0xe7edff, 0x9aabc9, 1.35));
+const sun = new THREE.DirectionalLight(0xfff9f2, 1.32);
 sun.position.set(20, 120, 110);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 300 });
-sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.25;
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-90, 40, -40); scene.add(fill);
+const fill = new THREE.DirectionalLight(0xc6d8ff, 0.45); fill.position.set(-90, 40, -40); scene.add(fill);
 
 // everything above the chosen level is cut away; faces pushed back a little so the plan lines stay on top
 const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
@@ -213,15 +165,10 @@ scene.add(mesh);
 const mezz = new THREE.Mesh(mezzGeo, white);
 mezz.castShadow = mezz.receiveShadow = true;
 scene.add(mezz);
-const l2 = { flat: new THREE.Mesh(l2FlatGeo, white), levels: new THREE.Mesh(l2LevelsGeo, white) };
-for (const m of Object.values(l2)) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+const l3=new THREE.Mesh(levelThree,white), l2=new THREE.Mesh(l2LevelsGeo,white), cores=new THREE.Mesh(coreGeo,white);
+for(const m of [l2,l3,cores]) {m.castShadow=m.receiveShadow=true;scene.add(m);}
 
-// the roof: off at first, as the study model on p. 2 is shown open
-const roof = new THREE.Mesh(roofGeo, white);
-roof.visible = false;   // never shown here
-scene.add(roof);
-
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.ShadowMaterial({ opacity: 0.55 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.ShadowMaterial({ opacity: 0.16 }));
 ground.rotation.x = -Math.PI / 2; ground.position.y = L.E0 - 0.01; ground.receiveShadow = true;
 scene.add(ground);
 
@@ -230,9 +177,9 @@ scene.add(ground);
 // Level 3 tribune slab 15.50, Level 4 slab 21.26); the Z2 mezzanine (+14.22) shows from Level 3
 const LEVELS = {
   L1: { z: L.E1, cut: 9.4, mezz: false, l2: 'flat' },
-  L2: { z: L.E2, cut: 15.4, mezz: false, l2: 'flat' },
+  L2: { z: L.E2, cut: 15.65, mezz: false, l2: 'levels' },
   '2L': { z: L.E2, cut: 15.65, mezz: true, l2: 'levels' },     // Level 2's own levels and the +14.22 mezzanine, to join the floors
-  L3: { z: L.E3, cut: 21.2, mezz: true, l2: 'levels' },
+  L3: { z: L.E3, cut: 22.1, mezz: true, l2: 'levels' },
 };
 const PLAN = window.MBM_PLAN || {};
 const ink = { heavy: new THREE.LineBasicMaterial({ color: 0x1a1a1a }), light: new THREE.LineBasicMaterial({ color: 0x8a8a86 }) };
@@ -254,7 +201,7 @@ function apply() {
   const Lv = LEVELS[state.level];
   cut.constant = Lv.cut;
   mezz.visible = Lv.mezz;
-  for (const [k, m] of Object.entries(l2)) m.visible = Lv.l2 === k;
+  l3.visible=state.level==='L3'; l2.visible=state.level!=='L1'; cores.scale.y=Lv.cut-.001;
   for (const [k, g] of Object.entries(lines)) g.visible = false;
   const g = planLines(state.level);
   if (g) g.visible = state.lines;
@@ -281,8 +228,18 @@ const qs = new URLSearchParams(location.search);
 if (LEVELS[qs.get('level')]) state.level = qs.get('level');
 if (qs.get('view') === 'top') state.view = 'top';
 resize(); apply();
-window.mbm = { scene, camera, controls, renderer, state, apply };
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+window.mbm = { scene, camera, controls, renderer, state, apply:()=>{apply();invalidate();} };
+// Only render while moving, resizing or changing the model.
+let pending=false;
+function invalidate(){
+  if(pending)return;
+  pending=true;
+  requestAnimationFrame(()=>{pending=false;controls.update();renderer.render(scene,camera);});
+}
+controls.addEventListener('change',invalidate);
+new ResizeObserver(invalidate).observe(canvas);
+document.querySelector('.panels').addEventListener('click',invalidate);
+invalidate();
 </script>
 </body>
 </html>

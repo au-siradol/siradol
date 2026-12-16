@@ -1,0 +1,172 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { routes } from '../works/mercedes-benz-museum/promenade.js';
+
+const read = name => readFileSync(new URL('../' + name, import.meta.url));
+const url = 'works/mercedes-benz-museum';
+
+test('The Index and the museum viewer use the current files', () => {
+  assert.ok(read('index.html').includes('href="' + url + '.html"'));
+  const page = read(url + '.html').toString();
+  for (const file of ['mercedes-benz-museum.glb', 'promenade.js']) {
+    assert.ok(page.includes('mercedes-benz-museum/' + file));
+  }
+  assert.ok(!page.includes('corbusier/mercedes-'));
+});
+
+test('Each storey has indexed surfaces and matching linework', () => {
+  const data = read(url + '/mercedes-benz-museum.glb');
+  assert.equal(data.toString('ascii', 0, 4), 'glTF');
+  assert.equal(data.readUInt32LE(4), 2);
+  assert.equal(data.readUInt32LE(8), data.length);
+  const end = 20 + data.readUInt32LE(12);
+  const gl = JSON.parse(data.toString('utf8', 20, end));
+  const body = [];
+  for (const node of gl.nodes) {
+    const { level, layer } = node.extras;
+    assert.ok(['body', 'wall', 'glass'].includes(layer));
+    if (layer === 'body') body.push(level);
+    const primitives = gl.meshes[node.mesh].primitives;
+    assert.deepEqual(primitives.map(p => p.mode), [4, 1]);
+    const extra = node.extras.explodedPairs;
+    assert.ok(Number.isInteger(extra) && extra >= 0 && extra * 2 < gl.accessors[primitives[1].indices].count);
+    if (layer !== 'body') assert.equal(extra, 0);
+    for (const { attributes, indices, mode } of primitives) {
+      const position = gl.accessors[attributes.POSITION];
+      const index = gl.accessors[indices];
+      assert.equal(index.componentType, 5123);
+      assert.equal(index.count % (mode === 4 ? 3 : 2), 0);
+      const offset = end + 8 + gl.bufferViews[index.bufferView].byteOffset;
+      for (let i = 0; i < index.count; i++) {
+        assert.ok(data.readUInt16LE(offset + i * 2) < position.count);
+      }
+    }
+  }
+  assert.deepEqual(body, [0,1,2,3,4,5,6,7,8]);
+  assert.ok(gl.nodes.some(n => n.extras.layer === 'glass' && n.extras.level === 9));
+});
+
+for (const [i, { route }] of routes.entries()) {
+  test(['Mythos','Collection'][i] + ' keeps the lift and uncertain transitions dashed', () => {
+    const stops = route.filter(row => row !== 'gap' && row[3]);
+    assert.equal(stops.length, i ? 14 : 12);
+    assert.equal(stops[0][4], 1);
+    assert.equal(stops.at(-1)[4], 2);
+    const gaps = [];
+    for (const [j, row] of route.entries()) {
+      if (row === 'gap') {
+        gaps.push(Math.round((route[j+1][1] - route[j-1][1])*100));
+        continue;
+      }
+      assert.ok(row.slice(0,3).every(Number.isFinite));
+      assert.ok(Number.isInteger(row[4]) && row[4] >= 1 && row[4] <= 8);
+      if (j && route[j-1] !== 'gap') {
+        assert.ok(Math.abs(row[1] - route[j-1][1]) < .6);
+        assert.ok(Math.hypot(row[0]-route[j-1][0],row[2]-route[j-1][2]) < 4);
+      }
+    }
+    assert.deepEqual(gaps, i ? [3596,108] : [3596]);
+  });
+}
+
+test('Both walks enter via the revolving door and reach the lift directly', () => {
+  for (const { route } of routes) {
+    const foyer = route.slice(0, route.indexOf('gap'));
+    let length = 0;
+    for (let i = 0; i < foyer.length; i++) {
+      const [east, z, south] = foyer[i];
+      assert.equal(z, 5.62);
+      if (!i) continue;
+      const [x, , y] = foyer[i-1];
+      assert.ok(east > x);
+      length += Math.hypot(east - x, south - y);
+    }
+    assert.ok(length < 34);
+    assert.ok(foyer.some(([x, , y]) => Math.hypot(x + 29.62, y + 12.64) < .1));
+    assert.equal(foyer.at(-1)[3], 'Atrium lift');
+  }
+});
+
+test('The E1 web mesh omits the curved screen and keeps both wall returns', () => {
+  const data = read(url + '/mercedes-benz-museum.glb');
+  const end = 20 + data.readUInt32LE(12);
+  const gl = JSON.parse(data.toString('utf8', 20, end));
+  const node = gl.nodes.find(n => n.name === 'E1-body');
+  const primitive = gl.meshes[node.mesh].primitives[0];
+  const pos = gl.accessors[primitive.attributes.POSITION];
+  const start = end + 8 + gl.bufferViews[pos.bufferView].byteOffset;
+  const ys = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = data.readFloatLE(start + 12*i);
+    const z = data.readFloatLE(start + 12*i + 4);
+    const y = -data.readFloatLE(start + 12*i + 8);
+    if (x < -23 && z > 5.63 && y > 4) ys.push(y);
+  }
+  assert.ok(ys.some(y => y < 6) && ys.some(y => y > 23));
+  assert.ok(!ys.some(y => y > 5.95 && y < 23.57));
+});
+
+test('The join over Collection 3 is drawn only when E5 and E6 separate', () => {
+  const data = read(url + '/mercedes-benz-museum.glb');
+  const end = 20 + data.readUInt32LE(12);
+  const gl = JSON.parse(data.toString('utf8', 20, end));
+  const start = a => end + 8 + gl.bufferViews[gl.accessors[a].bufferView].byteOffset;
+  for (const level of [5, 6]) {
+    const node = gl.nodes.find(n => n.name === 'E' + level + '-body');
+    const {attributes, indices} = gl.meshes[node.mesh].primitives[1];
+    const pos = start(attributes.POSITION), idx = start(indices);
+    const count = gl.accessors[indices].count / 2;
+    const near = (i, p) => {
+      const at = pos + data.readUInt16LE(idx + 2*i)*12;
+      return p.every((v, k) => Math.abs(data.readFloatLE(at + 4*k) - v) < .002);
+    };
+    const a = [26.611,31.7,5.039], b = [35.303,31.7,6.686];
+    let found = false;
+    for (let j = 0; j < count; j++) {
+      if ((near(2*j,a) && near(2*j+1,b)) || (near(2*j,b) && near(2*j+1,a))) {
+        assert.ok(j >= count - node.extras.explodedPairs);
+        found = true;
+      }
+    }
+    assert.ok(found);
+  }
+});
+
+test('Entrance and Preshow keep wall contacts while the atrium face stays clear', () => {
+  const data = read(url + '/mercedes-benz-museum.glb');
+  const end = 20 + data.readUInt32LE(12);
+  const gl = JSON.parse(data.toString('utf8', 20, end));
+  const offset = id => end + 8 + gl.bufferViews[gl.accessors[id].bufferView].byteOffset;
+  for (let level = 1; level <= 8; level++) {
+    const node = gl.nodes.find(n => n.name === 'E' + level + '-body');
+    const {attributes, indices} = gl.meshes[node.mesh].primitives[1];
+    const pos = offset(attributes.POSITION), idx = offset(indices);
+    const point = i => {
+      const at = pos + data.readUInt16LE(idx + 2*i)*12;
+      return [data.readFloatLE(at), data.readFloatLE(at+4), -data.readFloatLE(at+8)];
+    };
+    const count = gl.accessors[indices].count / 2 - node.extras.explodedPairs;
+    let contact = false;
+    for (let j = 0; j < count; j++) {
+      const a = point(j*2), b = point(j*2+1);
+      if (level === 1 || level === 8) {
+        const z = level === 1 ? 5.62 : 41.58;
+        const near = (p,x,y) => Math.hypot(p[0]-x,p[1]-z,p[2]-y) < .003;
+        if ([a,b].some(p=>near(p,.853,17.788)) && [a,b].some(p=>near(p,-2.812,21.208))) contact = true;
+      } else {
+        // Midpoints along the exposed east core face must remain free
+        // of the old horizontal bands facing the lift.
+        const x = (a[0]+b[0])/2, y = (a[2]+b[2])/2;
+        if (Math.abs(a[1]-b[1]) > .001 || y < -8.8 || y > 3.5) continue;
+        const face = [[14.81,-9.06],[14.297,-6.791],[13.693,-4.545],[13,-2.324],
+                      [12.219,-.133],[11.351,2.025],[10.398,4.147]];
+        const k = face.findIndex(p => p[1] >= y);
+        const [x0,y0] = face[k-1], [x1,y1] = face[k];
+        const wall = x0+(x1-x0)*(y-y0)/(y1-y0);
+        assert.ok(x < wall-.15 || x > wall+1, 'E'+level+' line across core');
+      }
+    }
+    if (level === 1 || level === 8) assert.ok(contact, 'E'+level+' wall base');
+  }
+});

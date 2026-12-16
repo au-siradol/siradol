@@ -43,11 +43,16 @@ INK = {'heavy': (0x1a / 255,) * 3, 'light': (0x8a / 255, 0x8a / 255, 0x86 / 255)
 # as the page: z of the level, cut height (just under the next floor up), mezzanine, Level 2 flat or with its levels
 LEVELS = {
     'L1': dict(z='E1', cut=9.4, mezz=False, l2='flat'),
-    'L2': dict(z='E2', cut=15.4, mezz=False, l2='flat'),
+    'L2': dict(z='E2', cut=15.65, mezz=False, l2='levels'),
     '2L': dict(z='E2', cut=15.65, mezz=True, l2='levels'),
     'L3': dict(z='E3', cut=21.2, mezz=True, l2='levels'),
     # the whole building, nothing cut (2026-12-15): Level 2 with its levels, the mezzanine, no plan lines
     'ALL': dict(z='E4', cut=200.0, mezz=True, l2='levels'),
+    # as the study model on p.58 (upper picture): one storey, Levels 4 and 5 cut over Level 5's raised floors,
+    # nothing else but the cores and the Legend walls, the camera high from the south-west
+    'P58': dict(z='E4', cut=28.6, mezz=False, l2='levels', cam=(-31.6, -86.8, 140.2),
+                only=('Level 4', 'Level 5', 'Core B', 'Core R', 'Core TL', 'Legend walls on the ramp',
+                      'Shaft north', 'Shaft west', 'Shaft south')),
 }
 
 # ---------- the Legend walls at the facade, as the page (mercedes-model.html) ----------
@@ -165,7 +170,7 @@ def add_floor(bm, part):
         pts, zs = [pts[i] for i in keep], [zs[i] for i in keep]
         if len(pts) > 1 and pts[0] == pts[-1]:
             pts, zs = pts[:-1], zs[:-1]
-        add_prism(bm, [pts], zs, [z - SLAB for z in zs])
+        add_prism(bm, [pts], zs, [part.get('base', z - SLAB) for z in zs])
     else:
         add_slab(bm, part, part['z'] - SLAB, part['z'])
 
@@ -246,7 +251,7 @@ def solid(coll, name, fill, mat, smooth=True):
     # smooth by angle: the curved edges are many narrow faces, shaded flat they show as stripes;
     # faces meeting at less than SMOOTH_ANGLE shade as one surface, sharper corners stay sharp
     if smooth:                # floors only: the cores and stairs are straight walls, flat shading suits them
-        me.shade_smooth()
+        for face in me.polygons: face.use_smooth = abs(face.normal.z) < 0.01
         me.set_sharp_from_angle(angle=math.radians(SMOOTH_ANGLE))
     me.materials.append(mat)
     ob = bpy.data.objects.new(name, me)
@@ -370,6 +375,12 @@ def build(level='L2'):
             solids.append(solid(c_parts, 'Core ' + name,
                                 lambda bm, c=c: add_slab(bm, {'outer': c}, Lz['E0'], D['roof']['top']), mat, smooth=False))
 
+    if D.get('shafts'):          # p.81's three yellow shafts, storey by storey from the plans
+        for name in sorted({w['name'] for w in D['shafts']}):
+            solids.append(solid(c_parts, name.capitalize(), lambda bm, name=name: [
+                add_slab(bm, {'outer': w['outer'], 'holes': w.get('holes') or []}, w['z0'], w['z1'])
+                for w in D['shafts'] if w['name'] == name], mat, smooth=False))
+
     c_legend = sub(root, 'MBM Legend walls')
     solids.append(solid(c_legend, 'Legend walls on the ramp', lambda bm: legend_walls(bm, D), mat, smooth=False))
 
@@ -457,8 +468,19 @@ def set_level(level):
         if ob.name.startswith('Plan %s ' % level):
             ob.hide_viewport = ob.hide_render = False
 
+    # 'only': show these parts and hide the other parts of the model (any other view shows them all again)
+    for c in bpy.data.collections:
+        if c.name in ('MBM floors', 'MBM cores and stairs', 'MBM Legend walls', 'MBM mezzanine and roof', 'MBM Level 2'):
+            for ob in c.objects:
+                if 'only' in Lv:
+                    ob.hide_viewport = ob.hide_render = ob.name not in Lv['only']
+                elif c.name in ('MBM floors', 'MBM cores and stairs', 'MBM Legend walls') or ob.name == 'Roof':
+                    ob.hide_viewport = ob.hide_render = ob.name == 'Roof'
+    gr = bpy.data.objects.get('MBM ground (shadow catcher)')
+    if gr: gr.hide_viewport = gr.hide_render = 'only' in Lv
+
     cam = bpy.data.objects['MBM camera']
-    cam.location = (70, -95, z + 75)
+    cam.location = Lv.get('cam') or (70, -95, z + 75)
     aim(cam, (0, 0, z))
     scene['mbm_level'] = level
 
