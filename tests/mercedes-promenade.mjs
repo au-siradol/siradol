@@ -7,7 +7,8 @@ const read = name => readFileSync(new URL('../' + name, import.meta.url));
 const url = 'works/mercedes-benz-museum';
 
 test('The Index and the museum viewer use the current files', () => {
-  assert.ok(read('index.html').includes('href="' + url + '.html"'));
+  const index = read('index.html').toString().replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(index.includes('href="' + url + '.html"'));
   const page = read(url + '.html').toString();
   for (const file of ['mercedes-benz-museum.glb', 'promenade.js']) {
     assert.ok(page.includes('mercedes-benz-museum/' + file));

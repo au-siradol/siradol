@@ -1092,14 +1092,6 @@ body.page-emerging-grid-catenoid .reference-notes summary { padding:3px 0; }
             for (let k = 0; k < E.length; k += 2) { const a = E[k], b = E[k + 1]; nb[fill[a]++] = b; nb[fill[b]++] = a; }
             return { start, nb, E };
         }
-        // which catenoid each vertex of a smoothed mesh belongs to
-        function tubeOfVertex(m, C) {
-            const byTag = [];
-            for (const [k, t] of C.catIndex) { const tb = C.flags.get(k); if (tb) byTag[t] = tb; }
-            const vt = new Int32Array(m.nV).fill(-1);
-            m.faces.forEach((f, fi) => { const t = m.tags[fi]; if (t >= 0 && byTag[t]) for (const v of f) vt[v] = t; });
-            return { byTag, vt };
-        }
         // Fixed nominal display thickness only; curvature limits the visual
         // offset to avoid folds. This is not a structural thickness specification.
         const T_DD = 0.23;
@@ -1320,7 +1312,6 @@ body.page-emerging-grid-catenoid .reference-notes summary { padding:3px 0; }
             const t = byArea(tubes.filter(t => t.g === 2 && outsideSite(t.lo.poly))) || byArea(tubes.filter(t => t.g === 2)) || tubes[0];
             S.sel = t ? { i: t.i, g: t.g } : null;
         }
-        const findSel = tubes => S.sel && tubes.find(t => t.i === S.sel.i && t.g === S.sel.g);
         // a catenoid drawn as a tube: rings and meridians that pinch at the
         // middle and flare to the flanges, not straight lines between corners
         const TUBE_S = [0, 0.18, 0.36, 0.5, 0.64, 0.82, 1];
