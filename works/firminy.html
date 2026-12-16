@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Saint-Pierre de Firminy — Le Corbusier / José Oubrerie</title>
+<style>
+body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; color: #111; margin: 0; padding: 0 24px 8px; height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
+body > :is(.study-bar, .canvas-container, .panels) { width: 100%; flex-shrink: 0; }
+.study-bar { max-width: 960px; margin: 0 auto; padding: 14px 0 8px; border-bottom: 1px solid #111; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; box-sizing: border-box; }
+.study-bar a { color: #111; text-decoration: none; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
+.study-bar a:hover { color: #1976d2; }
+.study-bar .titlegroup { flex: 1 1 0; display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; min-width: 0; }
+.study-bar .idx { font-size: 11px; color: #999; letter-spacing: 1px; flex: none; }
+.study-bar .titleline { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; text-align: right; }
+.study-bar .titleline b { font-weight: 600; }
+.study-bar .titleline .sep { color: #ccc; margin: 0 7px; }
+.study-bar .titleline .sub { color: #666; }
+
+.canvas-container { max-width: 960px; margin: 16px auto 0; position: relative; flex: 1 1 0 !important; min-height: 160px; }
+canvas#view { display: block; width: 100%; height: 100%; background: #fff; border: 1px solid #eaeaea; box-sizing: border-box; cursor: grab; touch-action: none; }
+canvas#view:active { cursor: grabbing; }
+canvas#view:focus { outline: none; }
+
+.panels { max-width: 960px; margin: 8px auto 0; font-size: 11px; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 8px; }
+.pro { display: flex; align-items: center; gap: 6px; }
+.dot-key { width: 14px; height: 2px; background: #e02a1f; display: inline-block; vertical-align: middle; margin-right: 7px; }
+.tog { height: 28px; border: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
+.tog:not(.active) { color: #999; }
+.tog:not(.active) .dot-key { background: #ccc; }
+.tog:hover { background: #f0f0f0; }
+#steps button { font-size: 14px; padding: 0 10px; }
+#steps button:disabled { color: #ccc; cursor: default; background: #fff; }
+.seg { display: inline-flex; border: 1px solid #b5b5b5; }
+.seg button { height: 28px; border: none; border-right: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px; font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; white-space: nowrap; }
+.seg button:last-child { border-right: none; }
+.seg button.active { background: #111; color: #fff; }
+.seg button:hover:not(.active) { background: #f0f0f0; }
+.stn { position: absolute; left: 0; top: 0; width: 20px; height: 20px; margin: -10px 0 0 -10px; box-sizing: border-box; user-select: none; border-radius: 50%; border: 1.5px solid #fff;
+  background: #e02a1f; color: #fff; font: 600 10px/17px 'Helvetica Neue', Helvetica, Arial, sans-serif; text-align: center; padding: 0; cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.stn:hover, .stn.on { background: #111; }
+.stn::after { content:''; position:absolute; left:50%; top:100%; width:1px; height:var(--leader,0); background:#e02a1f88; pointer-events:none; }
+.stn[hidden] { display: none; }
+#overview { position: absolute; left: 10px; top: 10px; height: 28px; border: 1px solid #b5b5b5; background: #fff; cursor: pointer; padding: 0 12px;
+  font: inherit; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; color: #111; }
+#overview:hover { background: #f0f0f0; }
+#stnName { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: rgba(255,255,255,.9); padding: 4px 10px; font-size: 11px; white-space: nowrap; }
+@media (max-width: 700px) {
+  body { padding: 0 16px 8px; }
+  .bar { flex-wrap: wrap; }
+}
+/* no frames (the same rules as the end of works/corbusier/promenade.css; change both together): white all over, no frame round the view, buttons as words without boxes
+   (off: grey; on: black; the chosen look underlined). html body.study-page: site-typography.css loads after this file, so these rules need to be more specific */
+html body.study-page { background: #fff; }
+html body.study-page canvas#view { border: none; }
+html body.study-page :is(.tog, .seg, .seg button, #overview) { border: none; background: none; }
+html body.study-page :is(.tog, .seg button, #overview) { padding: 4px 8px; }
+html body.study-page :is(.tog, .seg button, #overview):hover { color: #111; background: none; }
+html body.study-page .tog:disabled { color: #ddd; }
+html body.study-page .tog:not(.active):hover .dot-key { background: #e02a1f; }
+html body.study-page .seg button { color: #999; }
+html body.study-page .seg button.active { color: #111; background: none; text-decoration: underline; text-underline-offset: 4px; }
+html body.study-page #steps button { color: #111; font-size: 16px !important; padding: 0 8px; } /* the arrows: site-typography.css sets every button size with !important */
+html body.study-page #steps button:disabled { color: #ccc; }
+html body.study-page #tAxo { color: #999; }                         /* back to the axonometric: shown only while at a station */
+html body.study-page #tAxo[hidden] { display: none; }
+html body.study-page #overview { left: 0; top: 0; color: #999; }
+#planCuts {position:absolute;right:0;top:0;background:#fff;font-size:11px;}
+#planCuts[hidden] {display:none;}
+@media(max-width: 540px) {
+  .titleline :is(.sep,.sub) { display:none; }
+  .bar { gap: 3px; }
+  .pro { gap: 0; }
+  html body.study-page :is(.tog,.seg button,#steps button) { padding-inline: 4px; }
+  .pro { width:100%; }
+  #steps { margin-left:auto; }
+  #tAxo { margin-left:auto; }
+}
+</style>
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-firminy">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">20</span>
+    <span class="titleline"><b>Saint-Pierre de Firminy</b><span class="sep">&mdash;</span><span class="sub">Le Corbusier / José Oubrerie, 1961–2006 &middot; 25.50 × 25.50 m · 33 m</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of Saint-Pierre de Firminy with the promenade in red; drag to orbit, scroll to zoom"></canvas>
+  <div id="stations" hidden></div>
+  <div id="stnName" hidden></div>
+  <div class="seg" id="planCuts" hidden aria-label="Plan level">
+    <button type="button" data-cut="Nave">Nave</button>
+    <button type="button" data-cut="Chapel">Chapel</button>
+  </div>
+</div>
+
+<div class="panels">
+  <div class="bar">
+    <div class="pro">
+      <button type="button" class="tog" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <div class="seg" id="steps">
+        <button type="button" id="prev" title="Previous station" aria-label="Previous station">&lsaquo;</button>
+        <button type="button" id="next" title="Next station" aria-label="Next station">&rsaquo;</button>
+      </div>
+      <button type="button" class="tog" id="tAxo" title="Back to the axonometric of the whole building (Esc)" hidden>Axonometric</button>
+    </div>
+    <div class="seg" id="looks">
+      <button type="button" data-l="solid" class="active">Solid</button>
+      <button type="button" data-l="plan">Plan</button>
+      <button type="button" data-l="roof">Roof</button>
+      <button type="button" data-l="explode">Exploded</button>
+    </div>
+    <button type="button" class="tog" id="tLine" title="The white model with grey lines (again for black)">Line</button>
+  </div>
+</div>
+
+<script src="three-r160.min.js"></script>
+<script src="orbit-controls-r160.js"></script>
+<script src="firminy-model.js"></script>
+<script>
+(()=>{
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+/* two cameras, as on the Le Corbusier pages (works/corbusier/viewer.js): the overview, and the model turned and zoomed by
+   hand, are a true axonometric (orthographic); walking the stations is a perspective at eye height. `camera` is the one
+   in use. The axonometric's depth range is wide on purpose: a face's constant depth offset is one step of it, and 50 km
+   makes that step about the perspective's at 120 m, so the faces still sit behind their edge lines. */
+const persp = new THREE.PerspectiveCamera(30, 1, 0.045, 2000);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 50000);   // near: it flies right in to a station's eye  // a view 2 units high at zoom 1: zoom = 2 / height in metres
+let camera = persp;
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.985;
+
+const groups = { ground: new THREE.Group(), floors: true, roof: true, columns: true };   // only the ground is drawn as a group
+scene.add(groups.ground);
+
+/* materials */
+const MAT = {
+  glass: new THREE.MeshBasicMaterial({ color: 0xb5ced5, transparent: true,
+    opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }),
+  solid: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+  ground: new THREE.MeshBasicMaterial({ color: 0xc9cbcc, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+  columns: new THREE.MeshBasicMaterial({ color: 0xc4c8ca }),
+  edge: new THREE.LineBasicMaterial({ color: 0x7d8285 }),
+  groundEdge: new THREE.LineBasicMaterial({ color: 0xa9acae })
+};
+
+
+const GAP=6;
+const levels = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); scene.add(g); return g; });
+let ex = 0, exTo = 0;
+const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+const off = (L, e = ex) => L * GAP * smooth(e);                     // how far level L is lifted
+
+buildFirminy(levels,groups.ground,MAT);
+let planView=false,roofView=false;
+const cuts=document.getElementById('planCuts');
+function planCut(name){
+  for(const button of cuts.children){
+    const selected=button.dataset.cut===name;
+    button.classList.toggle('active',selected);
+    button.setAttribute('aria-pressed',String(selected));
+    levels[1].getObjectByName(button.dataset.cut).visible=!planView||selected;
+  }
+}
+for(const button of cuts.children) button.addEventListener('click',()=>planCut(button.dataset.cut));
+function setLook(l) {
+  exTo=l==='explode'?1:0;
+  planView=l==='plan';
+  roofView=l==='roof';
+  levels[2].visible=levels[3].visible=!planView;
+  groups.ground.visible=!planView;
+  controls.enableRotate=!planView;
+  cuts.hidden=!planView;
+  planCut('Nave');
+  document.querySelectorAll('#looks button').forEach(b=>b.classList.toggle('active',b.dataset.l===l));
+}
+document.querySelectorAll('#looks button').forEach(b => b.addEventListener('click', () => {
+  const reset=planView||roofView||['plan','roof'].includes(b.dataset.l);
+  setLook(b.dataset.l);
+  if(reset) goOverview();
+  else if(current>=0) flyTo(eyeView(stations[current],facing));
+  else toOverview();
+}));
+
+
+// All stations lie on the ramp and nave assembly.
+const main=[], stations=[], LIFT=.22;
+function P(x,y,z){ main.push(new THREE.Vector3(x,y,z)); }
+function S(name,x,y,z,...aim){
+  P(x,y,z);
+  stations.push({name,line:0,i:main.length-1,aim:new THREE.Vector3(...aim)});
+}
+const approach=firminyApproach();
+approach.forEach((p,i)=>{
+  if(i===0) S('South approach',...p.toArray(),-10,3.55,27.8);
+  else if(i===1+BEND_STEPS/2) S('The bend',...p.toArray(),-18.05,5.45,19.4);
+  else if(i===BEND_STEPS+1) S('West bridge',...p.toArray(),-18,8,0);
+  else P(...p.toArray());
+});
+S('West portico',-18.05,5.4,0,-10,7,0);
+P(-10,5.4,0);
+S('Beneath the gallery',-6,naveY(-6),.55,5.5,8,0);
+S('High altar',2.4,naveY(2.4),.55,5.5,8,0);
+S('Orion',-1.2,naveY(-1.2),.55,8,13.2,0);
+S('Sun and Moon',-3,naveY(-3),.55,-6,27,1.5);
+S('The curved gallery',1.6,naveY(1.6),1.6,-8,9.4,0);
+S('West light cannon',-.2,naveY(-.2),.15,-12.5,14.9,-6.25);
+class Polyline extends THREE.Curve {
+  constructor(pts) { super(); this.pts = pts; this.len = [0];
+    for (let i = 1; i < pts.length; i++) this.len.push(this.len[i - 1] + pts[i].distanceTo(pts[i - 1])); }
+  getPoint(t, out = new THREE.Vector3()) {
+    const L = t * this.len[this.len.length - 1]; let i = 1;
+    while (i < this.len.length - 1 && this.len[i] < L) i++;
+    const a = this.len[i - 1], b = this.len[i];
+    return out.lerpVectors(this.pts[i - 1], this.pts[i], b > a ? (L - a) / (b - a) : 0);
+  }
+}
+const RED = 0xe02a1f;
+const routeG = new THREE.Group(); routeG.visible = false; scene.add(routeG);   // shown once the floors are in
+const tubeMat = new THREE.MeshBasicMaterial({ color: RED });
+// the same line, faint, through whatever hides it, so the whole circuit reads in the solid model too
+const ghostMat = new THREE.MeshBasicMaterial({ color: RED, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
+/* a line: every turn rounded (a quadratic curve starting and ending up to 1.5 m from the corner, never more than
+   45% of either leg; a station on a corner moves to its middle), drawn as a 14 cm tube with its faint double */
+function makeLine(pts) {
+  const lifted = pts.map(p => p.clone().setY(p.y + LIFT));
+  const rounded = [lifted[0]], at = [0];                           // at[i]: where point i ended up in the rounded line
+  for (let i = 1; i < lifted.length - 1; i++) {
+    const a = lifted[i - 1], b = lifted[i], c = lifted[i + 1];
+    const u = a.clone().sub(b), w = c.clone().sub(b), d1 = u.length(), d2 = w.length();
+    const r = i<approach.length?0:Math.min(1.5, 0.45 * d1, 0.45 * d2);
+    if (r < 1e-3 || u.clone().normalize().dot(w.clone().normalize()) < -0.9995) { at.push(rounded.length); rounded.push(b); continue; }
+    const p1 = b.clone().addScaledVector(u.normalize(), r), p2 = b.clone().addScaledVector(w.normalize(), r);
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8, q = p1.clone().multiplyScalar((1 - t) ** 2).addScaledVector(b, 2 * t * (1 - t)).addScaledVector(p2, t * t);
+      if (k === 4) at.push(rounded.length);
+      rounded.push(q);
+    }
+  }
+  at.push(rounded.length); rounded.push(lifted[lifted.length - 1]);
+  const curve = new Polyline(rounded), total = curve.len[curve.len.length - 1];
+  const geo = new THREE.TubeGeometry(curve, Math.ceil(total / 0.15), 0.042, 8, false);   // route tube
+  for (const mat of [tubeMat, ghostMat]) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; if (mat === ghostMat) m.renderOrder = 5; routeG.add(m); }
+  const attr = geo.attributes.position, segs = geo.parameters.tubularSegments;
+  return { rounded, at, curve, total, attr, y0: Float32Array.from({ length: attr.count }, (_, i) => attr.getY(i)),
+    segs, ring: geo.parameters.radialSegments + 1, ringL: new Uint8Array(segs + 1) };
+}
+const lines = [makeLine(main)];
+const ringAt = (ln, t) => ln.ringL[Math.round(Math.min(1, Math.max(0, t)) * ln.segs)];
+stations.forEach(s => { const ln = lines[s.line]; s.j = ln.at[s.i]; s.here = ln.curve.len[s.j];
+  s.p = ln.rounded[s.j].clone().setY(ln.rounded[s.j].y - LIFT); s.L = 0; });   // s.p: the floor under the station
+const capGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.04, 24);
+const capMat = new THREE.MeshBasicMaterial({ color: RED });
+const caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
+
+lines[0].ringL.fill(1);
+stations.forEach(s=>s.L=1);
+function applyExplode() {
+  lines.forEach(ln => {
+    for (let i = 0; i <= ln.segs; i++) {
+      const d = off(ln.ringL[i]);
+      for (let v = i * ln.ring; v < (i + 1) * ln.ring; v++) ln.attr.setY(v, ln.y0[v] + d);
+    }
+    ln.attr.needsUpdate = true;
+  });
+  levels.forEach((g, L) => { g.position.y = off(L); });
+  stations.forEach((s, n) => { caps[n].position.y = s.p.y + 0.03 + off(s.L); });
+}
+
+/* ================= cameras ================= */
+
+const AXO_UP=27*Math.PI/180, AXO_FROM=new THREE.Vector3(1,0,1.05);
+const axoDir = (() => { const az = Math.atan2(AXO_FROM.x, AXO_FROM.z);
+  return new THREE.Vector3(Math.sin(az) * Math.cos(AXO_UP), Math.sin(AXO_UP), Math.cos(az) * Math.cos(AXO_UP)); })();
+let boxes = null;                                                  // [box, level]: each level's pieces
+function axoFit(e) {
+  if (!boxes) {
+    boxes = [];
+    levels.forEach((g, L) => { const y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(g); g.position.y = y; g.updateMatrixWorld(true); if (!b.isEmpty()) boxes.push([b, L]); });
+  }
+  const right = new THREE.Vector3(0, 1, 0).cross(axoDir).normalize(), up = axoDir.clone().cross(right).normalize();
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], p = new THREE.Vector3(), all = new THREE.Box3();
+  for (const [b, L] of boxes) for (let i = 0; i < 8; i++) {
+    p.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+    p.y += off(L, e);
+    all.expandByPoint(p);
+    [p.dot(right), p.dot(up), p.dot(axoDir)].forEach((v, k) => { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); });
+  }
+  const tgt = right.clone().multiplyScalar((lo[0] + hi[0]) / 2).addScaledVector(up, (lo[1] + hi[1]) / 2).addScaledVector(axoDir, (lo[2] + hi[2]) / 2);
+  const asp = Math.max(0.1, persp.aspect), H = 1.15 * Math.max(hi[1] - lo[1], (hi[0] - lo[0]) / asp);
+  return { pos: tgt.clone().addScaledVector(axoDir, all.getSize(p).length() * 2), tgt, zoom: 2 / H, ortho: true };
+}
+function overview(){
+  if(roofView){
+    const tgt=new THREE.Vector3(-5.7,27.4,1.35);
+    return {pos:tgt.clone().add(new THREE.Vector3(13,38,30)),tgt,
+      zoom:2/Math.max(23,22/persp.aspect),ortho:true};
+  }
+  if(!planView) return axoFit(exTo);
+  const tgt=new THREE.Vector3(-4,5,9.5);
+  return {pos:tgt.clone().add(new THREE.Vector3(-.001,90,0)),tgt,
+    zoom:2/Math.max(39,50/persp.aspect),ortho:true};
+}
+
+function useCam(c) {
+  if (camera === c) return;
+  camera = c; controls.object = c; firminy.camera = c;
+  ghostMat.visible = c === ortho;                                  // the faint line through the building: the axonometric only
+}
+function setOrtho(o) { useCam(ortho); ortho.position.copy(o.pos); controls.target.copy(o.tgt); ortho.zoom = o.zoom; ortho.updateProjectionMatrix(); controls.update(); }
+function setPersp(o) { useCam(persp); persp.position.copy(o.pos); controls.target.copy(o.tgt); persp.fov = o.fov; persp.updateProjectionMatrix(); controls.update(); }
+const perspH = () => 2 * camera.position.distanceTo(controls.target) * Math.tan(camera.fov / 2 * Math.PI / 180);
+/* into a station from the axonometric: the axonometric flies to the station's eye, turned to its view and zoomed to show
+   what the eye will see at its target, and turns perspective only there (as works/corbusier/viewer.js) */
+function axoInto(end) {
+  const H = 2 * end.pos.distanceTo(end.tgt) * Math.tan(end.fov / 2 * Math.PI / 180);
+  flyTo({ pos: end.pos, tgt: end.tgt, zoom: 2 / H, ortho: true, persp: end });
+  ghostMat.visible = false;                                        // flying in is walking already: no faint line, no numbers (placeDots)
+}
+// back to the overview: from a station, it turns axonometric where it stands, then flies out
+function toOverview() {
+  if (camera !== ortho) { camAnim = null; setOrtho({ pos: camera.position.clone(), tgt: controls.target.clone(), zoom: 2 / perspH() }); }
+  ghostMat.visible = true;
+  flyTo(overview());
+}
+const EYE = 1.6;
+let camAnim = null, current = -1, facing = 1;
+function flyTo(to) {
+  camAnim = { from: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, zoom: camera.zoom }, to, t0: performance.now() };
+}
+
+function eyeView(s) {
+  const pos=s.p.clone(); pos.y+=off(1,exTo)+EYE;
+  const dir=s.aim.clone().setY(s.aim.y+off(1,exTo)).sub(pos).normalize();
+  return {pos,tgt:pos.clone().addScaledVector(dir,2.5),fov:72};
+}
+const WALK = 3.2, WALK_MIN = 1.2, WALK_MAX = 8, AHEAD = 4, BLEND = 600;
+function eyeOn(ln, s, out) {                                       // the eye on line ln at s metres along it
+  const T = ln.total, n = ln.segs, ds = T / n, W = 3;
+  ln.curve.getPoint(Math.min(1, Math.max(0, s / T)), out);
+  let o = 0;                                                       // its level's lift averaged over the 6 m round it
+  for (let i = Math.floor((s - W) / ds); i <= Math.ceil((s + W) / ds); i++) {
+    const a = Math.max(s - W, (i - 0.5) * ds), b = Math.min(s + W, (i + 0.5) * ds);
+    if (b > a) o += off(ln.ringL[Math.min(n, Math.max(0, i))], exTo) * (b - a);
+  }
+  out.y += o / (2 * W) - LIFT + EYE; return out;
+}
+function walkCost(ln) {                                            // each 25 cm costs 1 + its turn in degrees a metre / 30
+  if (ln.cost) return ln.cost;
+  const T = ln.total, n = Math.ceil(T / 0.25), c = [0], a = new THREE.Vector3(), b = new THREE.Vector3(), d0 = new THREE.Vector3(), d1 = new THREE.Vector3();
+  for (let i = 1; i <= n; i++) {
+    ln.curve.getPoint(Math.max(0, (i - 1.5) / n), a); ln.curve.getPoint(Math.min(1, (i - 0.5) / n), b); d0.subVectors(b, a).setY(0);
+    ln.curve.getPoint(Math.max(0, (i - 0.5) / n), a); ln.curve.getPoint(Math.min(1, (i + 0.5) / n), b); d1.subVectors(b, a).setY(0);
+    const turn = d0.lengthSq() > 1e-8 && d1.lengthSq() > 1e-8 ? d0.angleTo(d1) * 180 / Math.PI / (T / n) : 0;
+    c.push(c[i - 1] + (T / n) * (1 + turn / 30));
+  }
+  return (ln.cost = { n, T, c });
+}
+const costAt = (C, s) => { const k = Math.min(C.n, Math.max(0, s / C.T * C.n)), i = Math.floor(k), f = k - i;
+  return i >= C.n ? C.c[C.n] : C.c[i] + (C.c[i + 1] - C.c[i]) * f; };
+const sAt = (C, q) => { let lo = 0, hi = C.n; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (C.c[m] < q) lo = m; else hi = m; }
+  const f = (q - C.c[lo]) / ((C.c[hi] - C.c[lo]) || 1); return (lo + Math.min(1, Math.max(0, f))) / C.n * C.T; };
+function walkTo(s0, to, d) {
+  const ln = lines[to.line], C = walkCost(ln), q0 = costAt(C, s0), q1 = costAt(C, to.here);
+  camAnim = { walk: true, ln, C, q0, q1, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
+    dur: Math.min(WALK_MAX, Math.max(WALK_MIN, Math.abs(q1 - q0) / WALK)) * 1000, t0: performance.now(), tl: performance.now(),
+    p0: camera.position.clone(), fov0: camera.fov, look: controls.target.clone().sub(camera.position).normalize() };
+}
+const ease = k => { const a = 0.15, m = 2 * a * (1 - a); return k < a ? k * k / m : k > 1 - a ? 1 - (1 - k) * (1 - k) / m : (k - a / 2) / (1 - a); };
+const sstep = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const wP = new THREE.Vector3(), wQ = new THREE.Vector3(), wD = new THREE.Vector3();
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const angles = v => [Math.atan2(v.x, v.z), Math.asin(Math.max(-1, Math.min(1, v.y / (v.length() || 1))))];
+const TURN = 100 * Math.PI / 180;
+function walkStep(A, now) {
+  const el = now - A.t0, k = Math.min(1, el / A.dur), s = A.s = sAt(A.C, A.q0 + (A.q1 - A.q0) * ease(k));
+  const dt = Math.min(0.1, Math.max(0.001, (now - A.tl) / 1000)); A.tl = now;
+  if (A.yaw === undefined) [A.yaw, A.pitch] = angles(A.look);
+  const [yE, pE] = angles(wD.copy(A.end.tgt).sub(A.end.pos));
+  let yT = yE, pT = pE;
+  if (k < 1) {
+    eyeOn(A.ln, s, wP);
+    wD.copy(eyeOn(A.ln, s + A.dir * AHEAD, wQ)).sub(wP);
+    if (wD.lengthSq() > 1e-6) { wD.y *= 0.68; [A.yT, A.pT] = angles(wD); }
+    const w1 = sstep(1 - (A.dur - el) / Math.min(1500, A.dur * 0.5));
+    if (A.yT !== undefined) { yT = A.yT + wrap(yE - A.yT) * w1; pT = A.pT + (pE - A.pT) * w1; }
+    wP.lerp(A.p0, 1 - sstep(el / BLEND)).lerp(A.end.pos, sstep(1 - (A.dur - el) / BLEND));
+  } else wP.copy(A.end.pos);
+  const g = 1 - Math.exp(-dt / 0.2), lim = TURN * dt;
+  A.yaw += Math.max(-lim, Math.min(lim, wrap(yT - A.yaw) * g)); A.pitch += Math.max(-lim, Math.min(lim, (pT - A.pitch) * g));
+  camera.position.copy(wP);
+  controls.target.copy(wP).add(wD.set(Math.sin(A.yaw) * Math.cos(A.pitch), Math.sin(A.pitch), Math.cos(A.yaw) * Math.cos(A.pitch)).multiplyScalar(2.5));
+  camera.fov = A.fov0 + (A.end.fov - A.fov0) * sstep(el / BLEND); camera.updateProjectionMatrix();
+  if (k >= 1 && Math.abs(wrap(yE - A.yaw)) < 0.003 && Math.abs(pE - A.pitch) < 0.003) {
+    camera.position.copy(A.end.pos); controls.target.copy(A.end.tgt); camera.fov = A.end.fov; camera.updateProjectionMatrix(); return true; }
+  return false;
+}
+const box = document.getElementById('stations'), nameEl = document.getElementById('stnName');
+const dots = stations.map((s, n) => {
+  const b = document.createElement('div');               // not a <button>: the site's button rules would square it off
+  b.className = 'stn'; b.tabIndex = 0; b.setAttribute('role', 'button'); b.textContent = n + 1; b.title = `${n + 1}. ${s.name}`;
+  b.addEventListener('click', () => (current === n ? goOverview() : goStation(n, 1)));
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } });
+  box.appendChild(b);
+  return b;
+});
+
+const SEQ=stations.map((_,i)=>[i,1]);
+let step = -1;
+function goStation(n, d = 1, k) {
+  if(planView||roofView) setLook('solid');
+  let target = stations[n], start = stations[current];
+  const sameLine = current >= 0 && start.line === target.line;
+  const from = camAnim && camAnim.walk ? (camAnim.ln === lines[target.line] ? camAnim.s : null) : sameLine ? start.here : null;
+  current = n; facing = d;
+  step = k !== undefined ? k : SEQ.findIndex(([m, e]) => m === n && e === d);
+  if (camera === ortho) axoInto(eyeView(stations[n], d));          // in from the overview: perspective on arrival
+  else if (from !== null && Math.abs(from - target.here) > 0.5) {
+    walkTo(from, target, d);
+    camAnim.end = eyeView(stations[n], d);
+  }   // along the line
+  else flyTo(eyeView(stations[n], d));                             // to the other line, or turning on the spot
+  updateSteps();
+  dots.forEach((dot, m) => dot.classList.toggle('on', m === n));
+  nameEl.hidden = false; nameEl.textContent = `${n + 1}. ${stations[n].name}${d < 0 ? ' · back' : ''}`;
+  axoBtn.hidden = false;
+}
+function goOverview() {
+  touched=false;
+  current = -1; facing = 1; step = -1; toOverview(); updateSteps();
+  dots.forEach(d => d.classList.remove('on'));
+  nameEl.hidden = true; axoBtn.hidden = true;
+}
+const goStep = k => { const [n, d] = SEQ[k]; goStation(n, d, k); };
+/* back to the overview: the word Axonometric in the bar, shown only while at a station, or Esc; also ‹ at the first
+   station, or the dot of the station stood at (as works/corbusier/viewer.js) */
+const axoBtn = document.getElementById('tAxo');
+axoBtn.addEventListener('click', goOverview);
+addEventListener('keydown', e => { if (e.key === 'Escape' && current >= 0) goOverview(); });
+const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next'), routeBtn = document.getElementById('tRoute');
+function updateSteps() {
+  const on = routeG.visible;
+  prevBtn.disabled = !on || current < 0; nextBtn.disabled = !on;
+}
+prevBtn.addEventListener('click', () => (step <= 0 ? goOverview() : goStep(step - 1)));
+nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : step===SEQ.length-1 ? goOverview() : goStep(step+1)));
+routeG.visible = false; box.hidden = true; routeBtn.classList.remove('active');   // off until the Promenade button
+routeBtn.addEventListener('click', () => {
+  routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
+  box.hidden = !routeG.visible; updateSteps();
+});
+updateSteps();
+
+let touched=false;
+controls.addEventListener('start', () => { camAnim = null; touched = true; });
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
+  renderer.setSize(w, h, false);
+  persp.aspect = w / h; persp.updateProjectionMatrix();
+  ortho.left = -w / h; ortho.right = w / h; ortho.updateProjectionMatrix();
+  if(camera===ortho && !camAnim && !touched) setOrtho(overview());
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+resize();
+const v = new THREE.Vector3(), w3 = new THREE.Vector3();
+/* in perspective (at or between the stations) a station's number shows only where nothing of the building stands
+   between it and the eye: a ray to it, checked every 0.15 s while the camera moves and again once it stops */
+const occRay = new THREE.Raycaster(); let occAt = 0, occ = [], occMeshes = null;
+function updateOcclusion(now) {
+  if (camera === ortho) { occ = []; return; }
+  if (camAnim && now - occAt < 150) return;
+  if (!camAnim && occ.stopped && now - occAt < 1000) return;      // standing still: the answer stands
+  occAt = now;
+  // the building's pieces, gathered once they are in: the page opens in perspective while the model loads, and a list
+  // gathered then was empty for good, so no number was ever hidden
+  if (!occMeshes || !occMeshes.length) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh && o.material !== MAT.glass) occMeshes.push(o); })); }
+  if (!occMeshes.length) { occ = []; return; }
+  occ = stations.map(s => {
+    w3.copy(s.p).setY(s.p.y + off(s.L) + LIFT).sub(camera.position);
+    const d = w3.length(); if (d < 0.5) return false;
+    occRay.set(camera.position, w3.divideScalar(d)); occRay.far = d - 0.3;
+    return occRay.intersectObjects(occMeshes, false).length > 0;
+  });
+  occ.stopped = !camAnim;
+}
+function placeDots() {
+  if(!routeG.visible) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const placed=[];
+  updateOcclusion(performance.now());
+  const flyingIn = !!(camAnim && camAnim.to && camAnim.to.persp);    // on the way in from the axonometric to a station
+  stations.forEach((s, n) => {
+    v.copy(s.p).setY(s.p.y + off(s.L) + LIFT).project(camera);
+    const away = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05 || n === current || occ[n] || flyingIn;
+    dots[n].hidden = away;
+    if (away) return;
+    const x=(v.x+1)*w/2, y=(1-v.y)*h/2;
+    let dy=0;
+    while(placed.some(([a,b])=>Math.hypot(a-x,b-y-dy)<22)) dy-=22;
+    placed.push([x,y+dy]);
+    dots[n].style.transform = `translate(${x}px, ${y+dy}px)`;
+    dots[n].style.setProperty('--leader', -dy+'px');
+  });
+}
+
+let lastFrame=performance.now();
+renderer.setAnimationLoop(now => {
+  const delta=Math.max(0,now-lastFrame)/950;
+  lastFrame=now;
+  if (camAnim && camAnim.walk) { if (walkStep(camAnim, now)) camAnim = null; }
+  else if (camAnim) {
+    const k = Math.min(1, (now - camAnim.t0) / 1100), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, e);
+    controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, e);
+    if (camera.isOrthographicCamera) camera.zoom = camAnim.from.zoom * Math.pow(camAnim.to.zoom / camAnim.from.zoom, e);   // zoom evenly
+    else camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * e;
+    camera.updateProjectionMatrix();
+    if (k >= 1) { const to = camAnim.to; camAnim = null; if (to.persp) setPersp(to.persp); }
+  }
+  if (ex !== exTo) {                                       // ease the floors apart or together over about a second
+    ex = exTo > ex ? Math.min(exTo, ex + delta) : Math.max(exTo, ex - delta);
+    applyExplode();
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  placeDots();
+});
+window.firminy = { scene, groups, lines, stations, SEQ, moving:()=>!!camAnim, getStep: () => step, LIFT, levels, off, getEx: () => ex, goStation, goOverview, setLook, camera, controls };
+/* Black, the page's own look: the floors inverted, black with thin white edges on the white page, the promenade still
+   red, as the promenade pages draw it (works/corbusier/viewer.js setInk). Line (#tLine) turns it back to the white model
+   with grey lines, underlined while it is. The page draws every frame, so a change of colour is all. */
+{
+  const lineBtn = document.getElementById('tLine');
+  const INK = { solid: 0x111111, columns: 0x111111, edge: 0xe8e8e8, ground: 0xdcdedf, groundEdge: 0xa9acae };
+  const PAPER = {}; for (const k in INK) PAPER[k] = MAT[k].color.getHex();
+  firminy.setInk = on => { MAT.stars.color.setHex(on?0xffffff:0x111111); const pal = on ? INK : PAPER; for (const k in pal) MAT[k].color.setHex(pal[k]); lineBtn.classList.toggle('active', !on); };
+  lineBtn.addEventListener('click', () => firminy.setInk(lineBtn.classList.contains('active')));
+  firminy.setInk(true);
+}
+setOrtho(overview());
+})();
+</script>
+</body>
+</html>
