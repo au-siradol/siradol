@@ -41,11 +41,11 @@ function canvasRenderer(T,canvas){
       const tint=new T.Color();
       const ramp=new Uint32Array(513);
       const bias=camera.isPerspectiveCamera?.000012:.0004;
-      for(const pass of [0,1,2])scene.traverseVisible(o=>{
-        const edge=pass===1;
+      for(const pass of [0,1,2,3])scene.traverseVisible(o=>{
+        const edge=pass%2===1;
         if(edge?!o.isLineSegments:!o.isMesh)return;
-        if((o.material.depthTest===false)!==(pass===2))return;
-        if(pass===2)overlay={mask:new Uint8Array(W*H),alpha:o.material.opacity};
+        if((o.material.depthTest===false)!==(pass>=2))return;
+        if(pass>=2)overlay={mask:new Uint8Array(W*H),alpha:o.material.opacity};
         const g=o.geometry,color=o.material.color.getHex();
         if(g.attributes.color)for(let j=0;j<=512;j++)ramp[j]=tint.copy(o.material.color).multiplyScalar(j/256).getHex();
         const edgeBias=o.userData.joints?bias*5:bias;

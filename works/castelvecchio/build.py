@@ -27,7 +27,8 @@ def script(match):
     return '<script>\n' + code.replace('</script','<\\/script') + '\n</script>'
 
 local = re.sub(r'<script src="([^"]+)"></script>', script, template)
-local = re.sub('<link rel="stylesheet"[^>]*>', lambda m:'<style>'+(out.parent/'assets/site-typography.css').read_text()+'</style>',local)
+local = re.sub(r'<link rel="stylesheet" href="([^"?]+)[^"]*">', lambda m:'<style>'+(out/m[1]).read_text()+'</style>',local)
+local = re.sub(r'<style>(.*?)</style>',compact_style,local,flags=re.S)
 local = local.replace('PREVIEW_DATA',base64.b64encode((src/'preview.png').read_bytes()).decode())
 local = local.replace('../index.html','../../index.html')
 (out.parent/'studies/Castelvecchio/Castelvecchio-Offline.html').write_text(local)

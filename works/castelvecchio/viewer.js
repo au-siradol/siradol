@@ -5,7 +5,7 @@ let renderer;
 try {renderer=new T.WebGLRenderer({canvas,antialias:true})}
 catch(error) {renderer=canvasRenderer(T,canvas)}
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-const scene=new T.Scene(), {root,wires,layers,path,stops,paper,pen,old}=castelvecchio(T,survey,true);
+const scene=new T.Scene(), {root,wires,layers,path,stops,paper,pen,site,old}=castelvecchio(T,survey,true);
 scene.background=new T.Color(0xffffff); scene.add(root);
 // Batch by level and material, preserving the intervention colour switch.
 function batch(g){
@@ -108,11 +108,15 @@ let mode='solid',step=-1,show=false,white=false,animation=null;
 const red=0xe02a1f, route=new T.Group();
 scene.add(route);
 const ink=new T.MeshBasicMaterial({side:T.DoubleSide,color:red});
-const ghost=new T.MeshBasicMaterial({side:T.DoubleSide,color:red,depthWrite:false,depthTest:false,transparent:true,opacity:.46});
-const marker=new T.Mesh(new T.SphereGeometry(.35,12,8),ink);
-route.add(marker);
+const ghost=new T.MeshBasicMaterial({side:T.DoubleSide,color:red,depthWrite:false,depthTest:false,transparent:true,opacity:.28});
+// Match the shared promenade viewer: 50 mm tube, single-pixel overview guide.
+const radius=.025,guide=new T.LineBasicMaterial({color:red,linewidth:1,depthTest:false,depthWrite:false,transparent:true,opacity:.84});
+const centre=new T.LineSegments(new T.BufferGeometry(),guide);
+centre.renderOrder=6;
+let tube,hiddenRoute;
+route.add(centre);
 let explodedPath=false;
-const liftAt=node=>node.p.clone().add(V(0,.27+(explodedPath?node.lift*15:0),0));
+const liftAt=node=>node.p.clone().add(V(0,.3+(explodedPath?node.lift*15:0),0));
 function drawRoute(exploded){
  explodedPath=exploded;
  // Keep each bend as an explicit vertex, even on a short landing.
@@ -124,16 +128,22 @@ function drawRoute(exploded){
   const right=dir.clone().cross(up).normalize(),normal=right.clone().cross(dir);
   for(let j=0;j<8;j++){
    const a=Math.PI*j/4;
-   positions.push(...point.clone().addScaledVector(right,.24*Math.cos(a)).addScaledVector(normal,.24*Math.sin(a)).toArray());
+   positions.push(...point.clone().addScaledVector(right,radius*Math.cos(a)).addScaledVector(normal,radius*Math.sin(a)).toArray());
    const u=i*8+j,v=i*8+(j+1)%8;
    if(i)indices.push(u-8,v-8,v,v,u,u-8);
   }
  });
- if(route.children.length>1){route.children[1].geometry.dispose();route.remove(route.children[1])}
+ if(tube){tube.geometry.dispose();route.remove(tube)}
+ centre.geometry.dispose();
+ centre.geometry=new T.BufferGeometry().setFromPoints(points);
+ const pairs=[];
+ for(let i=1;i<points.length;i++)pairs.push(i-1,i);
+ centre.geometry.setIndex(pairs);
  const geom=new T.BufferGeometry();
  geom.setAttribute('position',new T.Float32BufferAttribute(positions,3));geom.setIndex(indices);
- const mesh=new T.Mesh(geom,ink);
- mesh.add(new T.Mesh(geom,ghost));route.add(mesh);
+ tube=new T.Mesh(geom,ink);
+ hiddenRoute=new T.Mesh(geom,ghost);hiddenRoute.renderOrder=5;
+ tube.add(hiddenRoute);route.add(tube);
 }
 drawRoute(false);
 const endDistance=path.at(-1).d;
@@ -141,13 +151,18 @@ function locationAt(d){
  d=Math.max(0,Math.min(endDistance,d));
  let i=1;while(i<path.length-1&&d>path[i].d)i++;
  const a=path[i-1],b=path[i];
- return a.p.clone().lerp(b.p,(d-a.d)/(b.d-a.d));
+ const t=(d-a.d)/(b.d-a.d);
+ const p=a.p.clone().lerp(b.p,t);
+ if(mode==='explode')p.y+=15*T.MathUtils.lerp(a.lift,b.lift,t);
+ return p;
 }
 const eyeAt=d=>locationAt(d).add(V(0,1.6,0));
 const turn=(pos,target)=>new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(pos,target,V(0,1,0)));
 let travelled=0;
 const dots=stops.map((s,i)=>{
-  const b=document.createElement('button');b.className='stn';b.textContent=i+1;b.title=(i+1)+'. '+s.name;b.setAttribute('aria-label',b.title);
+  const b=document.createElement('div');b.tabIndex=0;b.setAttribute('role','button');
+  b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click()}});
+  b.className='stn';b.textContent=i+1;b.title=(i+1)+'. '+s.name;b.setAttribute('aria-label',b.title);
   b.onclick=()=>go(i);el('stations').append(b);return b;
 });
 function fit(){
@@ -155,7 +170,7 @@ function fit(){
  const bounds=new T.Box3(),p=V(),q=V();
  root.updateMatrixWorld(true);
  root.traverseVisible(o=>{
-  if(!o.isMesh||show)return;
+  if(!o.isMesh)return;
   const a=o.geometry.attributes.position;
   for(let i=0;i<a.count;i++){
    p.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);
@@ -167,7 +182,7 @@ function fit(){
  const center=right.multiplyScalar(mid.x).addScaledVector(up,mid.y).addScaledVector(dir,mid.z);
  axo.position.copy(center).addScaledVector(dir,400);orbit.target.copy(center);
  axo.zoom=1;orbit.update();
- const half=Math.max(size.y,size.x/eye.aspect)*(show?.69:.57);
+ const half=Math.max(size.y,size.x/eye.aspect)*.57;
  axo.top=half;axo.bottom=-half;axo.left=-half*eye.aspect;axo.right=-axo.left;axo.updateProjectionMatrix();
 }
 function refresh(){
@@ -178,8 +193,8 @@ function refresh(){
  for(const g of Object.values(layers))g.position.y=exploded?g.userData.lift*15:0;
  renderer.clippingPlanes=[];
  if(explodedPath!==exploded)drawRoute(exploded);
- route.visible=show&&!detail;
- marker.position.copy(liftAt(stops[0]));
+ route.visible=show;
+ centre.visible=hiddenRoute.visible=!detail;
  el('stations').hidden=!show;
  el('tRoute').classList.toggle('active',show);el('tRoute').setAttribute('aria-pressed',show);
  el('prev').disabled=!show||!detail;el('next').disabled=!show;
@@ -189,10 +204,12 @@ function refresh(){
   b.classList.toggle('active',b.dataset.l===mode);b.setAttribute('aria-pressed',b.dataset.l===mode);
  }
 }
-function overview(m='solid'){manualView=false;step=-1;animation=null;mode=m;refresh();fit()}
+function overview(m=mode){manualView=false;step=-1;animation=null;mode=m;refresh();fit()}
 function go(i){
   if(i<0||i>=stops.length)return overview();
-  const dst=stops[i],end=eyeAt(dst.d),q=turn(end,dst.target);
+  const dst=stops[i],end=eyeAt(dst.d),target=dst.target.clone();
+ if(mode==='explode')target.y+=dst.lift*15;
+ const q=turn(end,target);
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const dist=Math.abs(dst.d-travelled);
  if(step<0||dist<.001||reduced){
@@ -201,11 +218,11 @@ function go(i){
   animation={start:performance.now(),duration:Math.min(11000,1000+dist*245),
     from:travelled,to:dst.d,origin:eye.quaternion.clone(),target:q};
  }
- mode='solid';step=i;show=true;eye.fov=dst.name==='Painting gallery'?42:dst.name==='Cangrande from below'?39:57;eye.updateProjectionMatrix();refresh();
+ step=i;show=true;eye.fov=dst.name==='Painting gallery'?42:dst.name==='Cangrande from below'?39:57;eye.updateProjectionMatrix();refresh();
 }
 el('prev').onclick=()=>go(step-1);el('next').onclick=()=>go(step+1);
 el('tAxo').onclick=()=>overview();
-el('tRoute').onclick=()=>{show=!show;refresh();if(step<0&&!manualView)fit()};
+el('tRoute').onclick=()=>{show=!show;refresh()};
 // Batching splits the historic wall from the inserted frames in the same group.
 let manualView=false;
 orbit.addEventListener('start',()=>{manualView=true});
@@ -221,13 +238,20 @@ el('tExisting').onclick=()=>{
  el('tExisting').classList.toggle('active',existing);
  el('tExisting').setAttribute('aria-pressed',String(existing));
  refresh();
- if(step<0&&!show&&!manualView)fit();
+ if(step<0&&!manualView)fit();
 };
 el('tLine').onclick=()=>{
-  white=!white;paper.color.setHex(white?0xffffff:0x111111);pen.color.setHex(white?0x505050:0xeeeeee);
+  white=!white;paper.color.setHex(white?0xffffff:0x111111);pen.color.setHex(white?0x7d8285:0xe8e8e8);
+  site[0].color.setHex(white?0xc9cbcc:0xdcdedf);
   el('tLine').classList.toggle('active',white);el('tLine').setAttribute('aria-pressed',white);refresh();
 };
-for(const b of document.querySelectorAll('[data-l]'))b.onclick=()=>overview(b.dataset.l);
+for(const b of document.querySelectorAll('[data-l]'))b.onclick=()=>{
+ const next=b.dataset.l;
+ if(mode===next)return;
+ if(step<0)return overview(next);
+ mode=next;animation=null;travelled=stops[step].d;
+ eye.position.copy(eyeAt(travelled));refresh();
+};
 addEventListener('keydown',e=>{
   if(step>=0&&e.key==='Escape')overview();
   if(show&&e.key==='ArrowRight')go(step+1);

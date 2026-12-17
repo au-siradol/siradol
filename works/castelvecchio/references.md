@@ -4,7 +4,7 @@
 
 [Archivio Carlo Scarpa, Museo di Castelvecchio](https://archiviocarloscarpa.it/en/digital-archives/rilievo-di-castelvecchio/) • architectural survey by Alberto Torsello and SAT Survey, May 2007. The model uses a courtyard-relative vertical datum. It does not reconstruct an exact date in 1964.
 
-The local study folder holds the original 25 sheets and the registration comparison. Running register.py there with Poppler, numpy, Pillow and reportlab regenerates survey.js and the comparison PDF. Run python3 works/castelvecchio/build.py to refresh the web page and studies/Castelvecchio/Castelvecchio-Offline.html. Keep the adjacent Three.js, OrbitControls, site stylesheet and preview with the web page. The embedded fallback still is preview.png. Re-render it when changing geometry.
+The local study folder holds the original 25 sheets and the registration comparison. Running register.py there with Poppler, numpy, Pillow and reportlab regenerates survey.js and the comparison PDF. Run python3 works/castelvecchio/build.py to refresh the web page and studies/Castelvecchio/Castelvecchio-Offline.html. Keep the adjacent Three.js, OrbitControls, shared corbusier/promenade.css, site stylesheet and preview with the web page. The embedded fallback still is preview.png. Re-render it when changing geometry.
 
 ## Scale and registration
 

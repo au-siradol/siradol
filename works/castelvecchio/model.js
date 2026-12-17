@@ -3,8 +3,8 @@ function castelvecchio(T,plans=typeof survey==='undefined'?require('./survey.js'
  const root=new T.Group(), S=4252/1100*.2*25.4/72, X=u=>(u-615)*S,Z=v=>(v-320)*S;
  const V=(...a)=>new T.Vector3(...a), P=(x,y,z)=>V(X(x),y,Z(z));
  const solid=c=>new T.MeshBasicMaterial({color:c,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
- const stroke=c=>new T.LineBasicMaterial({color:c});
- const old=[solid(0xbfbfbf),stroke(0x828282)], modern=[solid(0x111111),stroke(0xeaeaea)],site=[solid(0xeeeeee),stroke(0xc4c4c4)];
+ const stroke=c=>new T.LineBasicMaterial({color:c,linewidth:1});
+ const old=[solid(0xbfbfbf),stroke(0x828282)], modern=[solid(0x111111),stroke(0xe8e8e8)],site=[solid(0xdcdedf),stroke(0xa9acae)];
  const layers={};let group,mat;
  function layer(name,lift=0,material=old){
   group=layers[name]=new T.Group();group.name=name;group.userData.lift=lift;root.add(group);mat=material;
@@ -855,6 +855,6 @@ function castelvecchio(T,plans=typeof survey==='undefined'?require('./survey.js'
  }
  const route=typeof createPromenade==='function'?createPromenade:require('./route.js');
  const {path,stops}=route(P);
- return {root,wires,layers,path,stops,paper:modern[0],pen:modern[1],old,modern,S};
+ return {root,wires,layers,path,stops,paper:modern[0],pen:modern[1],site,old,modern,S};
 }
 if(typeof module!=='undefined')module.exports=castelvecchio;
