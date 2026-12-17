@@ -167,23 +167,47 @@ function castelvecchio(T,plans=typeof survey==='undefined'?require('./survey.js'
  layer('Reggia ceiling',3);
  slab(reggia,13.7,.31);
  layer('Roof structures',3);
- panel([382,214,13.9],[465,244,14],[517,246,14],[453,266,17.2]);
- panel([382,214,13.9],[406,250,14],[411,292,14],[453,266,17.2]);
- panel([411,292,14],[516,298,14],[453,266,17.2]);
- panel([516,298,14],[517,246,14],[453,266,17.2]);
- // Terminate the west roof at the exterior plane of the Reggia.
+ // RI.LE.05 in plan. Each closed volume has one plane above the attic.
+ // Triangulate the outline in plan so re-entrant corners stay open.
+ function pitch(base,height,...outline){
+  if(baked)return;
+  const ring=outline.map(([x,z])=>new T.Vector2(x,z));
+  if(T.ShapeUtils.isClockWise(ring))ring.reverse();
+  const n=ring.length,ids=[],v=ring.map(({x,y:z})=>[X(x),height(x,z),Z(z)]);
+  for(const [a,b,c] of T.ShapeUtils.triangulateShape(ring,[]))
+   ids.push(c,b,a,n+a,n+b,n+c);
+  for(let i=0;i<n;i++){const j=(i+1)%n;ids.push(i,j,i+n,j,j+n,i+n)}
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute([...v,...v.map(([x,,z])=>[x,base,z])].flat(),3));
+  g.setIndex(ids);g.computeVertexNormals();piece(g,0,0,0);
+ }
+ // Reggia. The ridge follows the long axis and stops at the returns.
+ const rise=(x,z)=>z-260.5-(x-411)*.137;
+ const leftR=[404,259.541],rightR=[519,275.296];
+ pitch(14,(x,z)=>17.2+.067*rise(x,z),[385,211],[467,241],[520,245],rightR,leftR,[403,251],[374,237]);
+ pitch(14,(x,z)=>17.2-.087*rise(x,z),leftR,rightR,[518,301],[406,296]);
+ // West wing and lower infill. The middle strip has a shallow fall.
  const eave=x=>296+(x-406)*5/112+1.51;
- panel([480,eave(480),8.6],[518,eave(518),11.4],[510,447,11.4],[473,448,8.6]);
- panel([473,448,8.6],[510,447,11.4],[516,494,11.4],[483,498,8.6]);
- panel([512,441,8.35],[561,441,8.35],[561,475,10.3],[516,475,10.3]);
- panel([518,365,7.7],[562,374,7.7],[562,403,6.25],[516,400,6.25]);
- panel([625,254,12.8],[795,257,12.8],[795,283,15.85],[625,282,15.85]);
- panel([795,257,12.8],[867,250,12.8],[881,282,15.85],[795,283,15.85]);
- panel([625,282,15.85],[795,283,15.85],[795,311,12.55],[625,312,12.55]);
- panel([795,283,15.85],[881,282,15.85],[848,311,12.55],[795,311,12.55]);
- panel([848,311,12.55],[881,282,15.85],[881,410,15.85],[848,417,12.55]);
- panel([881,282,15.85],[912,273,12.55],[912,407,12.55],[881,410,15.85]);
- panel([848,417,12.55],[881,410,15.85],[912,407,12.55],[881,412,12.5]);
+ const westPitch=(x,z)=>8.65+.076*(x-474+.05*(z-452));
+ pitch(8.5,westPitch,[481,eave(481)],[519,eave(519)],[509,421],[474,452]);
+ pitch(8.5,(x,z)=>westPitch(x,z)-.012*(z-452+(x-474)*31/35),
+  [474,452],[509,421],[509,441],[517,495],[485,498]);
+ const valley=[538,401],hipEnd=[561,378];
+ pitch(6.2,(x,z)=>6.5+.045*(401-z),[516,365],[561,375],hipEnd,valley,[513,401]);
+ pitch(6.2,(x,z)=>6.5+.02*(x-538)+.025*(401-z),valley,hipEnd,[561,401]);
+ pitch(6.2,(x,z)=>6.5+.012*(z-401),[513,401],valley,[538,444],[511,444]);
+ pitch(6.2,(x,z)=>6.5+.02*(x-538)+.012*(z-401),valley,[561,401],[561,444],[538,444]);
+ pitch(6.2,(x,z)=>7.016+.106*(z-444),[511,444],[538,444],[538,475],[516,475]);
+ pitch(6.2,(x,z)=>7.016+.02*(x-538)+.106*(z-444),[538,444],[561,444],[561,475],[538,475]);
+ // Two valleys at Torre 02 are the intersections of the three pitches.
+ const northSlope=3.05/28,southSlope=3.3/30,eastSlope=southSlope*28/27;
+ const junction=[875,282],roofCorner=[848,310],notch=[875-11*northSlope/eastSlope,271];
+ pitch(11.9,(x,z)=>15.85+northSlope*(z-282),[625,254],[795,257],[857,252],
+  [857,260],[864,260],notch,junction,[625,282]);
+ pitch(11.9,(x,z)=>15.85-southSlope*(z-282),[625,282],junction,roofCorner,[795,311],[625,312]);
+ const crest=15.85+8*eastSlope;
+ pitch(11.9,(x,z)=>crest+eastSlope*(x-883),roofCorner,junction,notch,[883,271],[883,408],[848,417]);
+ pitch(11.9,(x,z)=>crest-.145*(x-883),[883,271],[890,271],[890,276],[912,275],[912,407],[883,408]);
  layer('Attic',2);
  slab(gallery,11.7,.23);
  wall(618,259,792,262,11.85,1.04,6);wall(792,262,875,254,11.85,1.04,6);

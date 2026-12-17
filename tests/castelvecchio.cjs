@@ -107,6 +107,24 @@ for(let i=0;i<lines.count;i+=2){
  assert.ok(!segments.has(key),'duplicate Sacello stroke');segments.add(key);
 }
 assert.equal(segments.size,109);
+// A roof facet must stay planar, face upward and remain above its base.
+const pitches=layers['Roof structures'].children;
+for(const mesh of pitches){
+ const g=mesh.geometry,p=g.attributes.position,n=p.count/2;
+ const at=i=>new T.Vector3().fromBufferAttribute(p,i);
+ const plane=new T.Plane().setFromCoplanarPoints(...[0,1,2].map(i=>at(g.index.getX(i))));
+ assert.ok(plane.normal.y>0);
+ for(let i=0;i<n;i++){
+  assert.ok(Math.abs(plane.distanceToPoint(at(i)))<.0001,'folded roof facet');
+  assert.ok(at(i).y>at(i+n).y,'inverted roof fascia');
+ }
+}
+for(const [x,z] of [[395,230],[418,283],[470,256],[491,339],[499,476],[536,431],[550,417],[857,267],[873,278],[872,289],[897,349],[855,410]]){
+ const ray=new T.Raycaster(new T.Vector3((x-615)*S,0,(z-320)*S),up);
+ const faces=ray.intersectObjects(pitches,false).filter(h=>h.face.normal.y>0);
+ assert.equal(faces.length,1,'missing or overlapping slope at '+[x,z]);
+}
+console.log(pitches.length+' planar roof facets and coverage passed');
 const roofs=Object.entries(layers).filter(([k])=>/roof|cap|attic/i.test(k)).flatMap(([,g])=>g.children.filter(o=>o.isMesh));
 for(const [x0,x1,z0,z1,base,ceiling] of [[405,517,248,299,4.45,13.7],[637,852,269,300,.085,11.7]]){
  for(let x=x0;x<x1;x++)for(let z=z0;z<z1;z++){
