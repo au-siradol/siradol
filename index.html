@@ -25,7 +25,7 @@ small { font-size: 11px; }
 /* Study preview shares the reader pane's frame: same left edge, top and width, fixed to the screen. */
 .preview { position: fixed; z-index: 2; top: 38px; left: 620px; width: min(560px, calc(100vw - 662px), calc((100vh - 110px) * 1100 / 820)); margin: 0; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .18s ease, visibility .18s; }
 .preview.is-visible { visibility: visible; opacity: 1; }
-.preview-window { position: relative; width: 100%; aspect-ratio: 1100 / 820; overflow: hidden; background: #fff; box-shadow: 0 5px 25px #00000012; }
+.preview-window { position: relative; width: 100%; aspect-ratio: 1100 / 820; overflow: hidden; background: #fff center / contain no-repeat; box-shadow: 0 5px 25px #00000012; }
 .preview iframe { width: 1100px; height: 820px; border: 0; transform-origin: top left; pointer-events: none; }
 .writing-year-group { margin: 0 0 3px; }
 .writing-year-group[open] { margin-bottom: 18px; }
@@ -132,6 +132,7 @@ footer .rights a { text-decoration: underline; }
 <li><a href="works/villa-vpro.html">MVRDV: Villa VPRO</a></li>
 <li><a href="works/firminy.html">Le Corbusier / José Oubrerie: Saint-Pierre de Firminy</a></li>
 <li><a href="works/castelvecchio.html">Carlo Scarpa: Castelvecchio Museum Restoration</a></li>
+<li><a href="works/leca.html" data-poster="works/leca/preview.webp">Álvaro Siza: Leça Swimming Pools</a></li>
 </ul>
 </section>
 <section aria-labelledby="projects"><h2 id="projects">PROJECTS</h2>
@@ -281,9 +282,16 @@ function updatePreview() {
     if (link !== activeLink) {
       caption.textContent = link.textContent.trim();
       frame.title = `${caption.textContent} preview`;
-      frame.src = link.href;
+      // A static poster avoids building a second 3D scene on hover.
+      const poster = link.dataset.poster;
+      frame.hidden = Boolean(poster);
+      windowElement.style.backgroundImage = poster ? 'url("' + poster + '")' : '';
+      if (poster) frame.removeAttribute('src');
+      else frame.src = link.href;
     }
   } else {
+    windowElement.style.backgroundImage = '';
+    frame.hidden = false;
     // Release the previous page's WebGL context and animation loop.
     frame.removeAttribute('src');
   }
