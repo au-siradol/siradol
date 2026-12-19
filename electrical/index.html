@@ -13,7 +13,7 @@
 <div class="page">
   <h1>Electrical System</h1>
   <div id="modes">
-    <span role="group" aria-label="Electrical system">
+    <span role="group" aria-label="Electrical systems (select any combination)">
       <button data-m="normal" class="on">Normal power</button>
       <button data-m="emergency">Emergency power</button>
       <button data-m="lighting">Lighting</button>
@@ -587,15 +587,15 @@ const INFO = {
     { Category: 'Cable', System: 'Normal Power', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '20 A circuit-breaker · 30 mA RCD', Note: SIZE_NOTE }],
   socket: ['Socket-Outlet', 'Twin socket-outlet with earthing contacts, 30 cm above the floor.',
     { Category: 'Wiring Device', System: 'Normal Power', Rating: '16 A, 230 V' }],
-  gen: ['Diesel Generator', 'The generator starts after a utility supply failure. Emergency power shows the system after the ATS has transferred the emergency loads to the generator.',
+  gen: ['Diesel Generator', 'The generator starts after a utility supply failure. Select Emergency power alone to see the generator supply the emergency loads after transfer.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '500 kVA standby', Output: '400/230 V, 3-phase', Note: SIZE_NOTE }],
-  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Lighting shows the normal supply from the MDB. Emergency power shows the generator supplying the EMDB after transfer.',
+  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Select Emergency power alone to see generator operation. In combined views the MDB supplies the emergency board and the generator is on standby.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '800 A, 4-pole', Connections: 'Normal (MDB) · Generator · Out to EMDB', Note: SIZE_NOTE }],
   emdb: ['Emergency Main Distribution Board (EMDB)', 'The emergency board distributes power from the ATS to the emergency distribution boards, stair pressurisation fan and the example fire pump branch.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Incomer: '800 A', Outgoing: 'Fire pump · Fan · EDB-L01 to L04', Note: SIZE_NOTE }],
   genc: ['Generator Cable', 'From the generator\'s terminal box, across the ceiling of the plant room, to the generator side of the ATS.',
     { Category: 'Cable', System: 'Emergency Power', Size: '2 × (4 × 240 mm²) + PE', Note: SIZE_NOTE }],
-  atsn: ['Normal Supply to ATS', 'This feeder supplies the normal input of the ATS from the MDB. It is inactive in the emergency power view.',
+  atsn: ['Normal Supply to ATS', 'This feeder supplies the normal input of the ATS from the MDB. It is inactive when only Emergency power is selected.',
     { Category: 'Cable', System: 'Normal Power', Size: '2 × (4 × 240 mm²) + PE', Note: SIZE_NOTE }],
   link: ['ATS–EMDB Link', 'Short copper link from the ATS output to the EMDB incomer.', { Category: 'Busbar', System: 'Emergency Power' }],
   ef1: efInfo(1), ef2: efInfo(2), ef3: efInfo(3), ef4: efInfo(4),
@@ -625,14 +625,16 @@ const INFO = {
 /* ---------- state: systems, modes, selection ---------- */
 const $ = id => document.getElementById(id);
 const groupOn = { mv: true, lv: true, pwr: true, em: true, ltg: true, eml: true, e: true, tray: true, equip: true, building: true };
-let sel = null, MODE = 'normal';
+let sel = null;
+const selectedSystems = new Set();
 const VIEW = { target: [-3.1, 7.8, 0], size: 14.9 };
-const modeOk = m => m === 'all' || m.split('|').includes(MODE);
-const activePart = p => (!p.variant || p.variant===transformer) && modeOk(p.mode);
+const modeOk = m => m === 'all' ? selectedSystems.size > 0 :
+  m.split('|').some(name => selectedSystems.has(name));
+const activePart = p => (!p.variant || p.variant===transformer) && (p.group==='building' || modeOk(p.mode));
 // Keep inactive cables visible. Dots trace a single source through the ATS.
 function powered(f){
   if(!activePart(f) || !groupOn[SYS_GROUP[f.sys]]) return false;
-  if(MODE==='emergency') return f.sys==='em';
+  if(selectedSystems.size===1 && selectedSystems.has('emergency')) return f.sys==='em';
   return f.key!=='genc';
 }
 function applyVis() {
@@ -644,14 +646,19 @@ document.querySelectorAll('#systems button').forEach(b => b.onclick = () => {
   const g = b.dataset.g; groupOn[g] = !groupOn[g]; b.classList.toggle('off', !groupOn[g]);
   b.setAttribute('aria-pressed', String(groupOn[g])); applyVis();
 });
-function setMode(m) {
-  MODE = m;
+// Preserve the single-system API and support multiple active layers.
+function setMode(...names) {
+  selectedSystems.clear();
+  for (const name of names) selectedSystems.add(name);
+  refreshSystems();
+}
+function refreshSystems() {
   for (const b of document.querySelectorAll('[data-m]')) {
-    const active = b.dataset.m === m;
+    const active = selectedSystems.has(b.dataset.m);
     b.classList.toggle('on', active);
     b.setAttribute('aria-pressed', String(active));
   }
-  // the legend lists only the systems this mode has, including toggled-off ones
+  // the legend lists only the selected systems, including toggled-off ones
   const available = new Set(meshes.filter(o => activePart(o.userData)).map(o => o.userData.group));
   for (const b of document.querySelectorAll('[data-g]')) {
     b.hidden = !available.has(b.dataset.g);
@@ -666,9 +673,13 @@ document.querySelectorAll('[data-tx]').forEach(button=>button.onclick=()=>{
     b.classList.toggle('on',b===button);
     b.setAttribute('aria-pressed',String(b===button));
   }
-  setMode(MODE);
+  refreshSystems();
 });
-document.querySelectorAll('#modes [data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
+document.querySelectorAll('#modes [data-m]').forEach(b => b.onclick = () => {
+  const name = b.dataset.m;
+  if (!selectedSystems.delete(name)) selectedSystems.add(name);
+  refreshSystems();
+});
 renderer.domElement.addEventListener('dblclick', () => goCam(VIEW));
 function goCam(c, instant) {
   const toT = new THREE.Vector3(...c.target);
