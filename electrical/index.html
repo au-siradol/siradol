@@ -18,6 +18,10 @@
       <button data-m="emergency">Emergency power</button>
       <button data-m="lighting">Lighting</button>
     </span>
+    <span role="group" aria-label="Transformer type">
+      <button data-tx="dry" class="on" aria-pressed="true">Dry-type</button>
+      <button data-tx="oil" aria-pressed="false">Oil-immersed</button>
+    </span>
   </div>
 
   <div id="view">
@@ -28,14 +32,14 @@
 
   <div class="foot">
     <div id="systems">
-      <button data-g="mv"><i style="background:#b14dff"></i><b>MV</b><span>Medium Voltage 22 kV</span></button>
-      <button data-g="lv"><i style="background:#1f3bff"></i><b>LV</b><span>Feeder</span></button>
-      <button data-g="pwr"><i style="background:#00c8ff"></i><b>PWR</b><span>Socket Circuit</span></button>
+      <button data-g="mv"><i style="background:#b14dff"></i><b>MV</b><span>Medium Voltage</span></button>
+      <button data-g="lv"><i style="background:#1f3bff"></i><b>LV</b><span>Low Voltage</span></button>
+      <button data-g="pwr"><i style="background:#00c8ff"></i><b>PWR</b><span>Socket-Outlet Circuit</span></button>
       <button hidden data-g="em"><i style="background:#ff1f3d"></i><b>EM</b><span>Emergency Feeder</span></button>
       <button hidden data-g="ltg"><i style="background:#ffd400"></i><b>LTG</b><span>Lighting</span></button>
       <button hidden data-g="eml"><i style="background:#ff9a1a"></i><b>EML</b><span>Emergency Lighting</span></button>
-      <button data-g="e"><i style="background:#2bff3a"></i><b>E</b><span>Earth</span></button>
-      <button data-g="tray"><i class="g"></i><b>TRAY</b><span>Cable Tray</span></button>
+      <button data-g="e"><i style="background:repeating-linear-gradient(90deg,#009639 0 4px,#ffdd00 4px 7px)"></i><b>E</b><span>Earthing</span></button>
+      <button data-g="tray"><i class="g"></i><b>LAD</b><span>Cable Ladder</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
     </div>
@@ -82,14 +86,14 @@ function resize() {
 new ResizeObserver(resize).observe(glWrap);
 
 /* ---------- system colours (neon) ---------- */
-const SYS = { mv: 0xb14dff, lv: 0x1f3bff, pwr: 0x00c8ff, em: 0xff1f3d, ltg: 0xffd400, eml: 0xff9a1a, e: 0x2bff3a };
+const SYS = { mv: 0xb14dff, lv: 0x1f3bff, pwr: 0x00c8ff, em: 0xff1f3d, ltg: 0xffd400, eml: 0xff9a1a, e: 0x009639 };
 const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), 0.72).getHex()]));
 const SYS_GROUP = { mv: 'mv', lv: 'lv', pwr: 'pwr', em: 'em', ltg: 'ltg', eml: 'eml', e: 'e' };
 
 /* ---------- part registry ---------- */
 const meshes = []; const reg = {}; const clickables = [];
 // mode: 'all', or the modes a part belongs to joined by '|', e.g. 'normal|lighting'
-let CURM = 'all';
+let CURM = 'all', variant = null, transformer = 'dry';
 function mk(geo, pos, key, parent, opt = {}) {
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0,
     transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
@@ -98,7 +102,7 @@ function mk(geo, pos, key, parent, opt = {}) {
   parent.add(m);
   const role = opt.role || 'equip';
   const group = opt.group || (opt.sys ? SYS_GROUP[opt.sys] : (['struct', 'volume', 'ground', 'partition'].includes(role) ? 'building' : 'equip'));
-  m.userData = { key, role, finish: opt.finish, sys: opt.sys || null, group, mode: opt.mode || CURM };
+  m.userData = { key, role, variant, finish: opt.finish, sys: opt.sys || null, group, mode: opt.mode || CURM };
   if (opt.edges !== false) {
     const e = new THREE.LineSegments(edges(geo), new THREE.LineBasicMaterial({ transparent: true }));
     m.add(e); m.userData.edges = e;
@@ -118,9 +122,15 @@ function run(pts, t, key, parent, opt) {
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const len = Math.hypot(...d); if (len < 1e-6) continue;
-    const mid = a.map((v, j) => (v + b[j]) / 2);
-    const part = cyl(r, len, mid, 'y', key, parent, o);
-    part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...d).normalize());
+    // Alternate bands on the insulated earthing conductors, with green at each bend.
+    const count = key === 'earth' ? 2 * Math.max(1, Math.round(len / .32)) + 1 : 1;
+    const direction = new THREE.Vector3(...d).normalize();
+    for (let j = 0; j < count; j++) {
+      const mid = a.map((v, k) => v + d[k] * ((j + .5) / count));
+      const style = j % 2 ? { ...o, finish: 0xffdd00 } : o;
+      const part = cyl(r, len / count, mid, 'y', key, parent, style);
+      part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+    }
   }
   for (let i = 1; i < pts.length - 1; i++) mk(elbow, pts[i], key, parent, opt).scale.setScalar(r);
 }
@@ -129,7 +139,7 @@ const CABLES = [];
 function cable(pts, t, key, sys, mode, flow = true) {
   CURM = mode;
   run(pts, t, key, bld, { role: 'pipe', sys, edges: false });
-  CABLES.push({ pts, t, key, sys, mode, flow });
+  CABLES.push({ pts, t, key, sys, mode, flow, variant });
 }
 // drawn thickness (m): thicker than real so they read at building scale
 const TK = { mv: 0.09, feeder: 0.07, circuit: 0.04, light: 0.035, earth: 0.045 };
@@ -145,7 +155,7 @@ const ZW = -3.87;   // face of the back wall, where boards and sockets are fixed
 for (const [n, f] of FLOORS) {
   box(24, CEIL, 0.04, [0, f + CEIL / 2, -4.0], 'wall', bld, { role: 'partition', click: false });
   if (n === 1) continue;
-  // riser room on the upper floors: both risers, the floor board and the emergency board
+  // riser room on the upper floors: both risers, the floor distribution board and the emergency board
   box(0.04, CEIL, 1.1, [-5.6, f + CEIL / 2, -3.45], 'wall', bld, { role: 'partition', click: false });
   box(0.04, CEIL, 1.1, [-0.6, f + CEIL / 2, -3.45], 'wall', bld, { role: 'partition', click: false });
   box(2.4, CEIL, 0.04, [-4.4, f + CEIL / 2, -2.9], 'wall', bld, { role: 'partition', click: false });
@@ -174,73 +184,152 @@ function pumpAt(x, z, key, y = 0, m = '+x') {
 function cubicle(x, w, h, d, z, key, door = true) {
   box(w, h, d, [x, h / 2, z], key, bld);
   if (!door) return;
-  box(w - 0.08, h - 0.16, 0.012, [x, h / 2, z + d / 2 + 0.006], key, bld, D);
-  box(0.03, 0.18, 0.03, [x + w / 2 - 0.1, h / 2, z + d / 2 + 0.02], key, bld, D);
+  const face=z+d/2;
+  box(w-.025,.105,d+.01,[x,.055,z],key,bld,D);
+  box(w-.048,h-.18,.02,[x,h/2+.04,face+.01],key,bld);
+  for(const y of [.24,.29,.34,h-.16]) box(w*.69,.017,.016,[x,y,face+.026],key,bld,D);
+  if(key==='emdb'||(key==='mdb'&&x>-6))
+    for(const y of [.64,1.09,1.54]){
+      box(w-.14,.38,.026,[x,y,face+.032],key,bld);
+      box(.128,.09,.029,[x,y,face+.057],key,bld,{finish:0x767771,edges:false});
+    }
+  box(0.028, 0.16, 0.04, [x + w / 2 - 0.055, h / 2, z + d / 2 + 0.035], key, bld, D);
 }
 // wall-mounted board: box, door, small window over the breakers
 function wallBoard(x, y, w, h, key) {
   box(w, h, 0.18, [x, y, ZW], key, bld);
   box(w - 0.06, h - 0.06, 0.01, [x, y, ZW + 0.095], key, bld, D);
-  box(w - 0.16, 0.12, 0.012, [x, y + h * 0.18, ZW + 0.1], key, bld, { finish: 0x3a3f45, edges: false });
+  for(const row of [-1,1]){
+    box(w-.13,.105,.016,[x,y+row*.126,ZW+.11],key,bld,{finish:0x686967,edges:false});
+    for(let j=-2;j<=2;j++) box(.048,.052,.016,[x+j*.064,y+row*.126,ZW+.125],key,bld,D);
+  }
+  box(.022,.1,.024,[x+w/2-.055,y,ZW+.114],key,bld);
 }
 
-/* ---------- L01 electrical room: MV switchgear, transformer, main board ---------- */
-CURM = 'all';
-// ring main unit (MV switchgear): body, three panel fronts, mimic line, indicator windows
-box(1.0, 1.9, 0.9, [-11.4, 0.95, -3.35], 'rmu', bld);
-for (const x of [-11.72, -11.4, -11.08]) {
-  box(0.28, 1.2, 0.012, [x, 0.95, -2.894], 'rmu', bld, D);
-  box(0.1, 0.06, 0.015, [x, 1.4, -2.885], 'rmu', bld, { finish: 0x3a3f45, edges: false });
+// Illustrative 1 MVA units. Only one installation and its connections are visible.
+CURM='all';
+variant='dry';
+// Open cast-resin assembly. All parts select as one transformer.
+const coreX=-9.3, coreZ=-3.3;
+function dryTransformer(){
+  const body={edges:false};
+  const block=(w,h,d,x,y,z,opt=D)=>box(w,h,d,[x,y,z],'tx',bld,opt);
+  const round=(r,l,x,y,z,axis='y',opt=D)=>cyl(r,l,[x,y,z],axis,'tx',bld,opt);
+  // Rollers sit under the two rails, leaving the frame earth connection exposed.
+  for(const side of [-1,1]){
+    const z=coreZ+side*.33;
+    block(1.62,.085,.11,coreX,.1625,z);
+    for(const dx of [-.53,.53]){
+      round(.068,.086,coreX+dx,.068,z,'z');
+      round(.031,.094,coreX+dx,.068,z,'z',body);
+    }
+    block(.11,.076,.8,coreX+side*.53,.22,coreZ);
+  }
+  // Steel yokes and paired clamping channels.
+  for(const h of [.308,1.445]){
+    block(1.5,.132,.25,coreX,h,coreZ);
+    for(const side of [-1,1]){
+      block(1.58,.115,.06,coreX,h,coreZ+side*.15,body);
+      block(1.58,.018,.095,coreX,h+.062,coreZ+side*.15);
+    }
+    for(const dx of [-.7,-.265,.265,.7])
+      round(.023,.024,coreX+dx,h,coreZ+.185,'z');
+  }
+  for(const dx of [-.53,0,.53]){
+    const x=coreX+dx;
+    // Smooth resin jacket with recessed ends and winding supports.
+    round(.169,1.02,x,.875,coreZ);
+    round(.232,.88,x,.875,coreZ,'y',{...body,seg:36});
+    for(const h of [.445,1.305]) round(.237,.025,x,h,coreZ,'y',{...D,seg:36});
+    for(const h of [.4,1.347]) block(.115,.073,.416,x,h,coreZ,body);
+    // Compact tapping board with three paired studs and one bridging link.
+    block(.134,.245,.041,x,.865,coreZ+.244);
+    block(.082,.021,.014,x,.865,coreZ+.27,body);
+    for(const dy of [-.069,0,.069]) for(const sign of [-1,1])
+      round(.016,.026,x+sign*.039,.865+dy,coreZ+.276,'z',body);
+    // MV leads at the front, flat LV take-offs at the back.
+    round(.028,.342,x,1.461,coreZ+.212);
+    round(.052,.068,x,1.608,coreZ+.212,'y',body);
+    block(.086,.32,.033,x,1.455,coreZ-.209);
+    block(.112,.036,.106,x,1.604,coreZ-.209,body);
+  }
+  // Separate terminal housings transition to the single-line routes.
+  block(1.28,.095,.155,coreX,1.678,coreZ+.212,body);
+  block(1.32,.12,.205,coreX,1.673,coreZ-.209,body);
 }
-box(0.86, 0.02, 0.015, [-11.4, 1.62, -2.885], 'rmu', bld, { finish: 0x3a3f45, edges: false });
-// dry-type transformer: base frame on wheels, bottom and top yokes, three phase coils, terminals
-const TXX = [-9.9, -9.3, -8.7];
-box(1.8, 0.12, 0.9, [-9.3, 0.06, -3.3], 'tx', bld, D);
-box(1.8, 0.25, 0.35, [-9.3, 0.245, -3.3], 'tx', bld);
-box(1.8, 0.25, 0.35, [-9.3, 1.75, -3.3], 'tx', bld);
-for (const x of TXX) {
-  cyl(0.27, 1.25, [x, 1.0, -3.3], 'y', 'tx', bld, { seg: 32 });
-  cyl(0.2, 1.27, [x, 1.0, -3.3], 'y', 'tx', bld, { ...D, seg: 24 });
-  cyl(0.035, 0.1, [x, 1.92, -3.3], 'y', 'tx', bld, D);
+dryTransformer();
+variant='oil';
+// Pad outside the west facade, with a sealed ribbed tank and top bushings.
+const oilX=-13.65, oilZ=.25;
+box(2.38,.2,1.55,[oilX,-.05,oilZ],'oilTx',bld,D);
+box(1.87,.12,.96,[oilX,.11,oilZ],'oilTx',bld,D);
+box(1.74,1.14,.78,[oilX,.74,oilZ],'oilTx',bld);
+for(const side of [-1,1]){
+  for(let i=-9;i<=9;i++) box(.039,.94,.17,[oilX+i*.087,.75,oilZ+side*.465],'oilTx',bld,D);
+  box(.15,.69,.46,[oilX+side*.92,.82,oilZ],'oilTx',bld);
 }
+box(1.9,.075,1.08,[oilX,1.345,oilZ],'oilTx',bld);
+for(const side of [-1,1]) for(const dz of [-.3,0,.3]){
+  const x=oilX+side*.55;
+  cyl(.044,.38,[x,1.57,oilZ+dz],'y','oilTx',bld,D);
+  for(const y of [1.47,1.56,1.65]) cyl(.087,.029,[x,y,oilZ+dz],'y','oilTx',bld);
+}
+variant=null;
 // main distribution board: incomer (air circuit breaker), metering, two outgoing sections
 const MDBX = [-6.85, -6.15, -5.45, -4.75];
 for (const x of MDBX) cubicle(x, 0.7, 2.2, 0.8, -3.4, 'mdb');
-box(0.4, 0.3, 0.02, [-6.85, 1.2, -2.99], 'mdb', bld, { finish: 0x3a3f45, edges: false });   // ACB face
-for (const dx of [-0.15, 0, 0.15]) box(0.1, 0.1, 0.02, [-6.15 + dx, 1.6, -2.99], 'mdb', bld, { finish: 0x3a3f45, edges: false });   // meters
+box(0.4, 0.3, 0.02, [-6.85, 1.2, -2.966], 'mdb', bld, { finish: 0x3a3f45, edges: false });   // ACB face
+for (const dx of [-0.15, 0, 0.15]) box(0.1, 0.1, 0.02, [-6.15 + dx, 1.6, -2.966], 'mdb', bld, { finish: 0x3a3f45, edges: false });   // meters
 // main earth bar on the wall between transformer and board
 box(0.5, 0.08, 0.05, [-7.9, 0.6, -3.94], 'meb', bld, { group: 'e', mode: 'normal|emergency' });
 
 /* ---------- MV cable, transformer to board ---------- */
-cable([[-17, -0.9, -3.35], [-11.4, -0.9, -3.35], [-11.4, 0.0, -3.35]], TK.mv, 'mv', 'mv', 'all');
-cable([[-11.4, 1.9, -3.35], [-11.4, 2.5, -3.35], [-9.9, 2.5, -3.35], [-9.9, 1.97, -3.35]], TK.mv, 'mv', 'mv', 'all');
-// LV busduct: the transformer's low-voltage side straight into the board's incomer
-CURM = 'all';
-const BUS = [[-8.7, 1.88, -3.45], [-8.7, 2.65, -3.45], [-6.85, 2.65, -3.45], [-6.85, 2.2, -3.45]];
-for (let i = 0; i < BUS.length - 1; i++) seg(BUS[i], BUS[i + 1], 0.2, 'bus', bld, { role: 'duct', sys: 'lv' });
-CABLES.push({ pts: BUS, t: 0.2, key: 'bus', sys: 'lv', mode: 'all', flow: true });
+// Minimal street pole. One schematic line continues below the three phases.
+CURM='all';
+const poleX=-15.7, dropZ=-3.35;
+const polePart={group:'mv'};
+geo(new THREE.CylinderGeometry(.097,.175,10.95,8),[poleX,4.95,-3.56],'pole',polePart);
+box(2.7,.12,.15,[poleX,9.87,dropZ],'pole',bld,polePart);
+for(const offset of [-1.08,0,1.08]){
+  const x=poleX+offset;
+  cyl(.086,.25,[x,10.05,dropZ],'y','pole',bld,{...D,group:'mv'});
+  cable([[x,10.18,-9.4],[x,10.18,dropZ],[x,9.8,dropZ],[poleX,8.84,dropZ]],.045,'overhead','mv','all');
+}
+cable([[poleX,8.84,dropZ],[poleX,-.9,dropZ]],TK.mv,'mv','mv','all');
+variant='dry';
+cable([[poleX,-.9,dropZ],[-10.46,-.9,dropZ],[-10.46,1.91,dropZ],[-10.46,1.91,coreZ+.212],[-9.83,1.91,coreZ+.212],[-9.83,1.725,coreZ+.212]],TK.mv,'mv','mv','all');
+const BUS=[[-8.77,1.733,coreZ-.209],[-8.77,2.65,coreZ-.209],[-6.85,2.65,coreZ-.209],[-6.85,2.2,coreZ-.209]];
+for(let i=1;i<BUS.length;i++) seg(BUS[i-1],BUS[i],.2,'bus',bld,{role:'duct',sys:'lv'});
+CABLES.push({pts:BUS,t:.2,key:'bus',sys:'lv',mode:'all',flow:true,variant});
+cable([[-8.15,.6,-3.92],[-8.55,.6,-3.92],[-8.55,.6,-3.63],[-8.55,.13,-3.63]],TK.earth,'earth','e','normal|emergency',false);
+variant='oil';
+cable([[poleX,-.9,dropZ],[poleX,-.9,oilZ],[oilX-.92,-.9,oilZ],[oilX-.92,.48,oilZ]],TK.mv,'mv','mv','all');
+cable([[oilX+.92,.48,oilZ],[oilX+.92,-.74,oilZ],[-6.85,-.74,oilZ],[-6.85,-.74,-3.4],[-6.85,0,-3.4]],.135,'oilLV','lv','all');
+cable([[oilX+.75,.18,oilZ-.34],[oilX+.75,-.48,oilZ-.34],[-12.46,-.48,oilZ-.34],[-12.46,-.48,-3.92],[-7.9,-.48,-3.92],[-7.9,-.33,-3.92]],TK.earth,'earth','e','normal|emergency',false);
+variant=null;
 
 /* ---------- earthing: electrode below the slab, main earth bar, bonds ---------- */
 CURM = 'normal|emergency';
-cyl(0.03, 2.4, [-9.3, -1.5, -2.4], 'y', 'rod', bld, { role: 'pipe', sys: 'e', edges: false });
+cyl(0.03, 2.4, [-9.3, -1.5, -2.4], 'y', 'rod', bld, { role: 'pipe', sys: 'e', finish: 0x2bff3a, edges: false });
 box(0.45, 0.05, 0.45, [-9.3, -0.3, -2.4], 'rod', bld, { group: 'e' });
 cable([[-9.3, -0.33, -2.4], [-7.9, -0.33, -2.4], [-7.9, -0.33, -3.92], [-7.9, 0.56, -3.92]], TK.earth, 'earth', 'e', 'normal|emergency', false);
-cable([[-8.15, 0.6, -3.92], [-8.5, 0.6, -3.92], [-8.5, 0.6, -3.6], [-8.5, 0.13, -3.6]], TK.earth, 'earth', 'e', 'normal|emergency', false);
 cable([[-7.65, 0.6, -3.92], [-7.1, 0.6, -3.92], [-7.1, 0.6, -3.8]], TK.earth, 'earth', 'e', 'normal|emergency', false);
 
 /* ---------- risers: one ladder tray each, cables fixed in front of it ---------- */
 const ZR = -3.55;   // cable line in the risers
-function ladder(cx, w, y0, y1, key, mode) {
+// Width is measured between the inside faces of the rails.
+function ladder(cx, width, y0, y1, key, mode) {
+  const w=width+.05;
   CURM = mode;
   for (const s of [-1, 1]) box(0.05, y1 - y0, 0.08, [cx + s * w / 2, (y0 + y1) / 2, -3.62], key, bld, { group: 'tray' });
   for (let y = y0 + 0.15; y < y1; y += 0.3) box(w, 0.03, 0.05, [cx, y, -3.64], key, bld, { role: 'detail', edges: false, group: 'tray' });
 }
-ladder(-4.75, 0.84, 2.3, RY + 0.1, 'tray', 'normal|lighting');
-ladder(-2.325, 0.95, 2.3, RY + 0.1, 'etray', 'emergency|lighting');
+ladder(-4.675, 0.60, 2.3, 15.3, 'tray', 'normal|lighting');
+ladder(-2.325, 0.90, 2.3, RY + 0.1, 'etray', 'emergency|lighting');
 
-/* ---------- normal feeders: main board up the riser to each floor board ---------- */
+/* ---------- normal feeders: main board up the riser to each floor distribution board ---------- */
 // the cable that leaves first sits nearest the boards, so no cable crosses another
-const XN = { 1: -4.45, 2: -4.6, 3: -4.75, 4: -4.9, roof: -5.05 };
+const XN = { 1: -4.45, 2: -4.6, 3: -4.75, 4: -4.9 };
 const dbX = n => n === 1 ? 0.4 : -3.9, edbX = n => n === 1 ? 1.2 : -1.2;
 for (const [n, f] of FLOORS) {
   const x = XN[n];
@@ -251,31 +340,21 @@ for (const [n, f] of FLOORS) {
   CURM = 'normal|lighting';
   wallBoard(dbX(n), f + 1.5, 0.6, 1.0, 'db' + n);
 }
-// roof feeder to the rooftop air-conditioning plant, through an isolator beside it
-cable([[XN.roof, 2.2, ZR], [XN.roof, RY + 0.25, ZR], [XN.roof, RY + 0.25, -3.0], [6.3, RY + 0.25, -3.0], [6.3, RY + 0.25, -2.2], [6.3, RY + 0.38, -2.2]], TK.feeder, 'froof', 'lv', 'normal');
-cable([[6.43, RY + 0.55, -2.2], [6.6, RY + 0.55, -2.2]], TK.feeder, 'froof', 'lv', 'normal', false);
-CURM = 'normal';
-box(0.05, 0.4, 0.05, [6.3, RY + 0.2, -2.1], 'iso', bld, D);
-box(0.26, 0.36, 0.16, [6.3, RY + 0.55, -2.2], 'iso', bld);
-box(0.06, 0.1, 0.03, [6.3, RY + 0.58, -2.11], 'iso', bld, { finish: 0xff3b2f, edges: false });
-box(2.8, 0.12, 1.2, [8.0, RY + 0.06, -2.2], 'rtac', bld, D);
-box(2.8, 1.3, 1.2, [8.0, RY + 0.77, -2.2], 'rtac', bld);
-for (let i = 0; i < 7; i++) box(2.7, 0.02, 0.02, [8.0, RY + 0.3 + i * 0.16, -1.59], 'rtac', bld, D);
-for (const x of [7.3, 8.7]) {
-  geo(new THREE.CylinderGeometry(0.45, 0.45, 0.14, 32, 1, true), [x, RY + 1.49, -2.2], 'rtac');
-  const g = new THREE.Group(); g.position.set(x, RY + 1.5, -2.2); bld.add(g); fans.push(g);
-  for (let i = 0; i < 3; i++) box(0.8, 0.015, 0.12, [0, 0, 0], 'rtac', g, { rot: [0, i * Math.PI / 3, 0], role: 'detail', edges: false });
-}
-
 /* ---------- socket circuits (normal mode): along the back wall of every floor ---------- */
 const SKX = [2.5, 5.5, 8.5, 11.2];
 for (const [n, f] of FLOORS) {
   const x0 = dbX(n) + 0.15;
   cable([[x0, f + 2.0, ZW], [x0, f + 2.9, ZW], [x0, f + 2.9, -3.3], [SKX[SKX.length - 1], f + 2.9, -3.3]], TK.circuit, 'pwr', 'pwr', 'normal');
   for (const x of SKX) {
-    cable([[x, f + 2.9, -3.3], [x, f + 2.9, -3.93], [x, f + 0.47, -3.93]], TK.circuit, 'pwr', 'pwr', 'normal');
+    cable([[x, f + 2.9, -3.3], [x, f + 2.9, -3.96], [x, f + .342, -3.96]], TK.circuit, 'pwr', 'pwr', 'normal');
     CURM = 'normal';
-    box(0.17, 0.1, 0.03, [x, f + 0.4, -3.965], 'socket', bld, { group: 'pwr' });
+    const socketFace={group:'pwr',edges:false};
+    box(.148,.084,.026,[x,f+.3,-3.967],'socket',bld,{group:'pwr'});
+    for(const dx of [-.034,.034]){
+      cyl(.029,.008,[x+dx,f+.3,-3.951],'z','socket',bld,{...socketFace,role:'detail',seg:16});
+      for(const [a,h] of [[-.01,.005],[.01,.005],[0,-.011]])
+        cyl(.0038,.004,[x+dx+a,f+.3+h,-3.945],'z','socket',bld,{...socketFace,finish:0x555550,seg:8});
+    }
   }
 }
 
@@ -284,7 +363,11 @@ CURM = 'emergency|lighting';
 // generator set: base fuel tank, radiator, engine, alternator, terminal box, exhaust to the front wall
 box(3.4, 0.35, 1.3, [-9.8, 0.175, 1.9], 'gen', bld);
 box(0.3, 1.5, 1.15, [-11.3, 1.1, 1.9], 'gen', bld);
-for (let i = 0; i < 6; i++) box(0.02, 1.3, 1.0, [-11.14, 1.1, 1.9], 'gen', bld, D);
+for(let i=0;i<13;i++) box(.035,.038,1.02,[-11.46,.5+i*.1,1.9],'gen',bld,D);
+for(let i=0;i<6;i++) box(.194,.16,.7,[-10.87+i*.246,1.38,1.9],'gen',bld,D);
+for(const x of [-9.42,-8.51]) cyl(.45,.065,[x,.8,1.9],'x','gen',bld,D);
+box(.72,.12,.63,[-8.95,.4,1.9],'gen',bld,D);
+box(.51,.29,.22,[-10.38,.51,2.46],'gen',bld,D);
 box(1.5, 0.95, 0.9, [-10.25, 0.83, 1.9], 'gen', bld);
 cyl(0.42, 1.05, [-8.95, 0.8, 1.9], 'x', 'gen', bld, { seg: 32 });
 box(0.4, 0.3, 0.4, [-8.6, 1.33, 1.9], 'gen', bld);
@@ -295,9 +378,10 @@ mk(elbow, [-10.3, 2.42, 1.9], 'gen', bld, D).scale.setScalar(0.07);
 cyl(0.07, 0.25, [-10.3, 2.42, 2.03], 'z', 'gen', bld, { role: 'detail', edges: false, seg: 18 });
 // ATS beside the main board, emergency board beside the ATS
 cubicle(-3.75, 0.6, 2.0, 0.6, -3.5, 'ats');
-box(0.2, 0.12, 0.02, [-3.75, 1.4, -3.19], 'ats', bld, { finish: 0x3a3f45, edges: false });
+box(0.2, 0.12, 0.02, [-3.75, 1.4, -3.166], 'ats', bld, { finish: 0x3a3f45, edges: false });
 for (const x of [-2.95, -2.25]) cubicle(x, 0.7, 2.2, 0.8, -3.4, 'emdb');
 box(0.15, 0.12, 0.3, [-3.375, 1.7, -3.5], 'link', bld, { role: 'duct', sys: 'em' });
+CABLES.push({pts:[[-3.45,1.7,-3.5],[-3.3,1.7,-3.5]],t:.12,key:'link',sys:'em',mode:'emergency|lighting',flow:true});
 // generator output to the ATS, and the normal supply from the main board to the ATS
 cable([[-8.6, 1.48, 1.9], [-8.6, 3.5, 1.9], [-8.6, 3.5, -2.6], [-3.6, 3.5, -2.6], [-3.6, 3.5, -3.5], [-3.6, 2.0, -3.5]], TK.feeder, 'genc', 'em', 'emergency|lighting');
 cable([[-5.45, 2.2, -3.15], [-5.45, 2.55, -3.15], [-3.9, 2.55, -3.15], [-3.9, 2.55, -3.3], [-3.9, 2.0, -3.3]], TK.feeder, 'atsn', 'lv', 'emergency|lighting');
@@ -330,7 +414,7 @@ geo(new THREE.CylinderGeometry(0.4, 0.4, 0.12, 32, 1, true), [3.2, RY + 1.06, -2
 
 /* ---------- lighting (lighting mode): two rows of recessed panels on every floor ---------- */
 const LX = [-10.5, -7.5, -4.5, -1.5, 1.5, 4.5, 7.5, 10.5];
-const ROWS = [[-1.5, 3.1, 0.15], [1.5, 3.25, 0.3]];   // row z, cable height above the floor, offset from the board centre
+const ROWS = [[-1.5, 3.1, 0.15], [1.5, 3.25, 0.24]];   // row z, cable height above the floor, offset from the board centre
 const GLOW = new THREE.CylinderGeometry(0.28, 1.25, 2.0, 24, 1, true);
 for (const [n, f] of FLOORS) {
   for (const [z, h, dx] of ROWS) {
@@ -340,9 +424,9 @@ for (const [n, f] of FLOORS) {
     cable([[x0, f + h, z], [LX[LX.length - 1], f + h, z]], TK.light, 'ltg', 'ltg', 'lighting');
     CABLES.at(-1).flowPts = stem.concat([[LX[LX.length - 1], f + h, z]]);
     for (const x of LX) {
-      cable([[x, f + h, z], [x, f + CEIL + 0.09, z]], TK.light, 'ltg', 'ltg', 'lighting', false);
+      cable([[x, f + h, z], [x, f + CEIL + .049, z]], TK.light, 'ltg', 'ltg', 'lighting', false);
       CURM = 'lighting';
-      box(0.6, 0.1, 0.6, [x, f + CEIL + 0.04, z], 'lum', bld, { group: 'ltg' });
+      box(0.6, .06, 0.6, [x, f + CEIL + .019, z], 'lum', bld, { group: 'ltg' });
       box(0.56, 0.012, 0.56, [x, f + CEIL - 0.016, z], 'lum', bld, { role: 'lamp', group: 'ltg', edges: false });
       geo(GLOW, [x, f + CEIL - 1.02, z], 'lum', { role: 'glow', group: 'ltg', edges: false, click: false });
     }
@@ -444,15 +528,16 @@ class Flow {
     this.geo.attributes.position.needsUpdate = true;
   }
 }
-const flows = CABLES.filter(c => c.flow).map(c => new Flow(c.flowPts || c.pts, c.sys, c.mode,
-  c.sys === 'mv' ? { density: 1.2, speed: 2.6, size: 4.2 } : c.t < 0.05 ? { density: 1.4, speed: 2.6, size: 3.0 } : {}));
+const flows = CABLES.filter(c => c.flow).map(c => Object.assign(new Flow(c.flowPts || c.pts, c.sys, c.mode,
+  c.sys === 'mv' ? { density: 1.2, speed: 2.6, size: 4.2 } : c.t < 0.05 ? { density: 1.4, speed: 2.6, size: 3.0 } : {}),{variant:c.variant,key:c.key}));
 
 /* ---------- names shown on hover ---------- */
 const NAMES = {
-  mv: 'MV CABLE 22 kV', rmu: 'RING MAIN UNIT', tx: 'TRANSFORMER', bus: 'LV BUSDUCT', mdb: 'MDB', meb: 'MAIN EARTH BAR', earth: 'EARTH CONDUCTOR', rod: 'EARTH ELECTRODE',
-  tray: 'CABLE TRAY (NORMAL)', etray: 'CABLE TRAY (EMERGENCY)', db1: 'DB-L01', db2: 'DB-L02', db3: 'DB-L03', db4: 'DB-L04',
-  f1: 'FEEDER DB-L01', f2: 'FEEDER DB-L02', f3: 'FEEDER DB-L03', f4: 'FEEDER DB-L04', froof: 'FEEDER ROOF AC',
-  pwr: 'SOCKET CIRCUIT', socket: 'SOCKET OUTLET', rtac: 'ROOFTOP AC PLANT', iso: 'ISOLATOR',
+  pole:'UTILITY POLE', overhead:'OVERHEAD LINE',
+  mv: 'MV CABLE', tx: 'DRY-TYPE TRANSFORMER', oilTx:'OIL-IMMERSED TRANSFORMER', oilLV:'LV FEEDER', bus: 'LV BUSBAR TRUNKING', mdb: 'MDB', meb: 'MAIN EARTHING BAR', earth: 'EARTHING AND BONDING', rod: 'EARTH ELECTRODE',
+  tray: 'CABLE LADDER (NORMAL)', etray: 'CABLE LADDER (EMERGENCY)', db1: 'DB-L01', db2: 'DB-L02', db3: 'DB-L03', db4: 'DB-L04',
+  f1: 'FEEDER DB-L01', f2: 'FEEDER DB-L02', f3: 'FEEDER DB-L03', f4: 'FEEDER DB-L04',
+  pwr: 'SOCKET-OUTLET CIRCUIT', socket: 'SOCKET-OUTLET',
   gen: 'GENERATOR', ats: 'ATS', emdb: 'EMDB', genc: 'GENERATOR CABLE', atsn: 'NORMAL SUPPLY TO ATS', link: 'ATS–EMDB LINK',
   ef1: 'EM FEEDER EDB-L01', ef2: 'EM FEEDER EDB-L02', ef3: 'EM FEEDER EDB-L03', ef4: 'EM FEEDER EDB-L04', efp: 'FIRE PUMP FEEDER', efan: 'FAN FEEDER',
   edb1: 'EDB-L01', edb2: 'EDB-L02', edb3: 'EDB-L03', edb4: 'EDB-L04', fpc: 'FIRE PUMP CONTROLLER', fp: 'FIRE PUMP', fan: 'STAIR PRESSURISATION FAN',
@@ -460,91 +545,99 @@ const NAMES = {
 };
 
 /* ---------- info (properties) ---------- */
-const SIZE_NOTE = 'Typical size, not calculated.';
-const dbInfo = n => ['Distribution Board DB-L0' + n, 'The floor board. Its main breaker takes the feeder from the MDB; small breakers split it into the lighting and socket circuits of this floor. Socket circuits go through 30 mA residual-current breakers, which trip if current leaks to earth through a person.',
-  { Category: 'Electrical Equipment', Level: 'L0' + n, System: 'Normal Power', Main: '100 A, 3-phase', Feeds: 'Lighting · Sockets', Note: SIZE_NOTE }];
-const fInfo = n => ['Feeder to DB-L0' + n, 'Main cable from an outgoing breaker in the MDB, up the normal riser tray, to this floor\'s board. Every floor has its own cable, so a fault on one floor does not take the others off.',
-  { Category: 'Cable', System: 'Normal Power', Size: '4 × 35 mm² + E, XLPE', From: 'MDB', To: 'DB-L0' + n, Note: SIZE_NOTE }];
-const edbInfo = n => ['Emergency Board EDB-L0' + n, 'Takes power from the EMDB, so it stays on when the city supply fails and the generator takes over. It feeds the emergency luminaires and exit signs of this floor.',
+const SIZE_NOTE = 'Illustrative rating or size. Verify against the project design.';
+const dbInfo = n => ['Distribution Board DB-L0' + n, 'The distribution board on this floor supplies the lighting and socket-outlet circuits. The socket-outlet circuit includes a 30 mA residual current device (RCD) for additional protection.',
+  { Category: 'Electrical Equipment', Level: 'L0' + n, System: 'Normal Power', Main: '100 A, 3-phase', Feeds: 'Lighting · Socket-outlets', Note: SIZE_NOTE }];
+const fInfo = n => ['Feeder to DB-L0' + n, 'A separate feeder connects an outgoing circuit-breaker in the MDB to the distribution board on this floor.',
+  { Category: 'Cable', System: 'Normal Power', Size: '4 × 35 mm² + PE, XLPE', From: 'MDB', To: 'DB-L0' + n, Note: SIZE_NOTE }];
+const edbInfo = n => ['Emergency Distribution Board EDB-L0' + n, 'The EMDB supplies this floor through the emergency feeder. Local batteries support the emergency luminaires and exit signs during transfer.',
   { Category: 'Electrical Equipment', Level: 'L0' + n, System: 'Emergency Power', Main: '40 A, 3-phase', Feeds: 'Emergency lighting · Exit signs', Note: SIZE_NOTE }];
-const efInfo = n => ['Emergency Feeder to EDB-L0' + n, 'Fire-resistant cable that keeps working for a set time in a fire. It runs in its own riser, apart from the normal cables, so one fire cannot cut both supplies.',
-  { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 16 mm² + E, FRC', From: 'EMDB', To: 'EDB-L0' + n, Note: SIZE_NOTE }];
+const efInfo = n => ['Emergency Feeder to EDB-L0' + n, 'The fire-resistant feeder uses a separate cable ladder in the shared riser. The drawing does not show fire compartmentation or demonstrate circuit survival.',
+  { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 16 mm² + PE, FRC', From: 'EMDB', To: 'EDB-L0' + n, Note: SIZE_NOTE }];
 const INFO = {
-  mv: ['Medium-Voltage Cable (22 kV)', 'The utility\'s 22 kV supply arrives underground from the street, comes up into the ring main unit, then goes on to the transformer. Higher voltage carries the same power with less current, so the cable from the street can be smaller.',
-    { Category: 'Cable', System: 'Medium Voltage', Voltage: '22 kV, 3-phase', Size: '3 × 50 mm², XLPE', Route: 'Street → RMU → Transformer', Note: SIZE_NOTE }],
-  rmu: ['Ring Main Unit (RMU)', 'Medium-voltage switchgear. It can switch the 22 kV supply on and off, protects the transformer with fuses or a breaker, and holds the utility\'s meter.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Medium Voltage', Rating: '24 kV, 630 A', Connections: 'MV in · MV out to transformer' }],
-  tx: ['Transformer', 'Brings the 22 kV supply down to 400/230 V, the voltage the building uses. Dry-type: the coils are cast in resin, with no oil, so it can stand inside the building.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Medium → Low Voltage', Rating: '1000 kVA', Voltage: '22 kV / 400–230 V', Connections: 'MV in (top) · LV busduct out · Earth', Note: SIZE_NOTE }],
-  bus: ['LV Busduct', 'Copper bars in a steel case, from the transformer\'s low-voltage side to the MDB incomer. The current here is too large for an ordinary cable.',
-    { Category: 'Busduct', System: 'Normal Power', Rating: '1600 A', Note: SIZE_NOTE }],
-  mdb: ['Main Distribution Board (MDB)', 'The building\'s main board. The incomer (air circuit breaker) takes the whole supply, the metering section measures it, and the outgoing sections send one feeder to each floor board, one to the roof plant and one to the ATS.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Normal Power', Incomer: '1600 A ACB', Outgoing: 'DB-L01 to L04 · Roof AC · ATS', Note: SIZE_NOTE }],
-  meb: ['Main Earth Bar', 'A copper bar where every earth conductor meets: the earth electrode, the transformer neutral and frame, and the earth bar of the MDB.',
-    { Category: 'Earthing', Level: 'L01', System: 'Earth' }],
-  earth: ['Earth Conductor', 'Bare or green-yellow copper. It gives fault current a path back to the source, so breakers trip at once and metal cases never stay live.',
-    { Category: 'Cable', System: 'Earth', Size: '1 × 95 mm²', Note: SIZE_NOTE }],
-  rod: ['Earth Electrode', 'Copper-clad steel rods driven into the ground below the building, with an inspection pit at the top for testing. They tie the electrical system to the earth.',
-    { Category: 'Earthing', System: 'Earth', Length: '2.4 m', Target: '≤ 5 Ω' }],
-  tray: ['Cable Tray, Normal Riser', 'A steel ladder fixed in the riser shaft. The normal feeders are tied to it as they rise from the MDB; each leaves at its own floor.',
-    { Category: 'Cable Tray', System: 'Normal Power', Width: '600 mm' }],
-  etray: ['Cable Tray, Emergency Riser', 'A second ladder, kept apart from the normal one, for the fire-resistant emergency feeders.',
-    { Category: 'Cable Tray', System: 'Emergency Power', Width: '600 mm' }],
+  pole: ['Utility Pole (Riser Pole)', 'At the street, the overhead line connects to outdoor cable terminations. The supply continues down the pole and underground to the transformer.',
+    {Category:'Utility Infrastructure', System:'Medium Voltage', Location:'Outside the site', Note:'Schematic view. Protection and earthing details are omitted.'}],
+  overhead: ['Overhead Distribution Line', 'The three conductors carry the incoming three-phase supply. Follow the flow dots to the pole and down to the underground cable.',
+    {Category:'Utility Supply', Supply:'Three-phase AC', Connection:'Utility pole'}],
+  mv: ['Medium-Voltage Cable', 'The three-phase supply runs down the pole and underground to the selected transformer. One line represents all three phases.',
+    {Category:'Cable', System:'Medium Voltage', Route:'Utility pole → Transformer', Note:'Simplified routing. Switching, protection and metering are omitted.'}],
+  tx: ['Dry-Type Transformer', 'Each of the three cast-resin coils has a tapping link on its front face. The incoming cable connects at the front and low-voltage busbar trunking runs from the rear to the main distribution board.',
+    {Category:'Electrical Equipment',Location:'L01 · Indoor',Rating:'1000 kVA','LV output':'400/230 V, 3-phase',Note:SIZE_NOTE}],
+  oilTx: ['Oil-Immersed Transformer', 'Oil insulates the windings and transfers heat to the cooling fins. The outdoor unit supplies the main board through underground low-voltage cables.',
+    {Category:'Electrical Equipment',Location:'Outside · Ground level',Rating:'1000 kVA','LV output':'400/230 V, 3-phase',Note:'Example rating. Clearances, containment and protection are omitted.'}],
+  oilLV: ['Low-Voltage Feeder', 'The underground feeder runs from the outdoor transformer to the bottom of the main distribution board. One line represents the cable set.',
+    {Category:'Cable',System:'Low Voltage',Route:'Outdoor transformer → MDB'}],
+  bus: ['LV Busbar Trunking', 'Enclosed busbars carry power from the indoor transformer to the incoming circuit-breaker of the MDB.',
+    { Category: 'Busbar Trunking', System: 'Normal Power', Rating: '1600 A', Note: SIZE_NOTE }],
+  mdb: ['Main Distribution Board (MDB)', 'The building\'s main board. The incomer (air circuit breaker) takes the whole supply, the metering section measures it, and the outgoing sections send a feeder to each floor distribution board and another to the ATS.',
+    { Category: 'Electrical Equipment', Level: 'L01', System: 'Normal Power', Incomer: '1600 A ACB', Outgoing: 'DB-L01 to L04 · ATS', Note: SIZE_NOTE }],
+  meb: ['Main Earthing Bar', 'This bar connects the earthing conductor and protective conductors. The supply earthing arrangement and neutral connections are not shown.',
+    { Category: 'Earthing', Level: 'L01', System: 'Earthing' }],
+  earth: ['Earthing and Bonding Conductors', 'The green-and-yellow routes show connections between the earth electrode, main earthing bar and equipment enclosures. They represent several conductors with different functions.',
+    { Category: 'Cable', System: 'Earthing', Note: 'Conductor sizes depend on the earthing arrangement and fault conditions.' }],
+  rod: ['Earth Electrode', 'The earth rod connects to the main earthing bar. The required electrode arrangement depends on the installation and soil conditions.',
+    { Category: 'Earthing', System: 'Earthing', Length: '2.4 m', Note: SIZE_NOTE }],
+  tray: ['Cable Ladder, Normal Riser', 'A steel ladder fixed in the riser shaft. The normal feeders are tied to it as they rise from the MDB; each leaves at its own floor.',
+    { Category: 'Cable Ladder', System: 'Normal Power', Width: '600 mm' }],
+  etray: ['Cable Ladder, Emergency Riser', 'A second ladder, kept apart from the normal one, for the fire-resistant emergency feeders.',
+    { Category: 'Cable Ladder', System: 'Emergency Power', Width: '900 mm' }],
   db1: dbInfo(1), db2: dbInfo(2), db3: dbInfo(3), db4: dbInfo(4),
   f1: fInfo(1), f2: fInfo(2), f3: fInfo(3), f4: fInfo(4),
-  froof: ['Feeder to Rooftop AC Plant', 'The largest outgoing cable. It rises up the normal riser and runs along the roof to an isolator next to the plant.',
-    { Category: 'Cable', System: 'Normal Power', Size: '4 × 185 mm² + E, XLPE', From: 'MDB', To: 'Isolator → AC plant', Note: SIZE_NOTE }],
-  iso: ['Isolator', 'A lockable switch beside the plant. A technician switches it off and locks it before opening the unit, so nobody can switch it on from the MDB.',
-    { Category: 'Electrical Equipment', Level: 'Roof', System: 'Normal Power', Rating: '400 A' }],
-  rtac: ['Rooftop AC Plant', 'The biggest single load in the building: compressors and condenser fans of the air-conditioning system. Shown here only as the load the roof feeder serves.',
-    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Normal Power', Load: '≈ 250 kW' }],
-  pwr: ['Socket Circuit', 'Runs from the floor board along the ceiling void, then drops in the wall to each socket outlet.',
-    { Category: 'Cable', System: 'Normal Power', Size: '2 × 2.5 mm² + E, in conduit', Protection: '20 A + 30 mA RCD', Note: SIZE_NOTE }],
-  socket: ['Socket Outlet', 'Twin socket outlet with an earth pin, 30 cm above the floor.',
+  pwr: ['Socket-Outlet Circuit', 'Runs from the floor distribution board along the ceiling void, then drops in the wall to each socket-outlet.',
+    { Category: 'Cable', System: 'Normal Power', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '20 A circuit-breaker · 30 mA RCD', Note: SIZE_NOTE }],
+  socket: ['Socket-Outlet', 'Twin socket-outlet with earthing contacts, 30 cm above the floor.',
     { Category: 'Wiring Device', System: 'Normal Power', Rating: '16 A, 230 V' }],
-  gen: ['Diesel Generator', 'Starts by itself when the city supply fails and is ready to take the load within about 10 seconds. The base is its fuel tank; the radiator sits at the far end and the exhaust goes out through the front wall.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '500 kVA standby', Fuel: 'Base tank, ≈ 8 h', Note: SIZE_NOTE }],
-  ats: ['Automatic Transfer Switch (ATS)', 'Two inputs, one output. Normally it passes the supply from the MDB. When that fails it signals the generator to start, then switches the emergency loads over to it; when the city supply returns, it switches back.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '800 A, 4-pole', Connections: 'Normal (MDB) · Generator · Out to EMDB' }],
-  emdb: ['Emergency Main Distribution Board (EMDB)', 'Feeds only the loads that must keep running in a power cut or a fire: fire pump, stair pressurisation fan and emergency lighting.',
+  gen: ['Diesel Generator', 'The generator starts after a utility supply failure. Emergency power shows the system after the ATS has transferred the emergency loads to the generator.',
+    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '500 kVA standby', Output: '400/230 V, 3-phase', Note: SIZE_NOTE }],
+  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Lighting shows the normal supply from the MDB. Emergency power shows the generator supplying the EMDB after transfer.',
+    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '800 A, 4-pole', Connections: 'Normal (MDB) · Generator · Out to EMDB', Note: SIZE_NOTE }],
+  emdb: ['Emergency Main Distribution Board (EMDB)', 'The emergency board distributes power from the ATS to the emergency distribution boards, stair pressurisation fan and the example fire pump branch.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Incomer: '800 A', Outgoing: 'Fire pump · Fan · EDB-L01 to L04', Note: SIZE_NOTE }],
   genc: ['Generator Cable', 'From the generator\'s terminal box, across the ceiling of the plant room, to the generator side of the ATS.',
-    { Category: 'Cable', System: 'Emergency Power', Size: '2 × (4 × 240 mm²) + E', Note: SIZE_NOTE }],
-  atsn: ['Normal Supply to ATS', 'An outgoing breaker in the MDB feeds the normal side of the ATS. On a normal day the emergency loads run on city power through this cable.',
-    { Category: 'Cable', System: 'Normal Power', Size: '2 × (4 × 240 mm²) + E', Note: SIZE_NOTE }],
+    { Category: 'Cable', System: 'Emergency Power', Size: '2 × (4 × 240 mm²) + PE', Note: SIZE_NOTE }],
+  atsn: ['Normal Supply to ATS', 'This feeder supplies the normal input of the ATS from the MDB. It is inactive in the emergency power view.',
+    { Category: 'Cable', System: 'Normal Power', Size: '2 × (4 × 240 mm²) + PE', Note: SIZE_NOTE }],
   link: ['ATS–EMDB Link', 'Short copper link from the ATS output to the EMDB incomer.', { Category: 'Busbar', System: 'Emergency Power' }],
   ef1: efInfo(1), ef2: efInfo(2), ef3: efInfo(3), ef4: efInfo(4),
   edb1: edbInfo(1), edb2: edbInfo(2), edb3: edbInfo(3), edb4: edbInfo(4),
-  efp: ['Fire Pump Feeder', 'The fire pump has its own fire-resistant cable straight from the EMDB, with no other load on it, so the pump keeps running in a fire.',
-    { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 70 mm² + E, FRC', Note: SIZE_NOTE }],
-  fpc: ['Fire Pump Controller', 'Starts the fire pump when the pressure in the fire pipes drops. In a fire it keeps the pump running even if the motor overheats: losing the motor matters less than losing the water.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '75 kW' }],
+  efp: ['Fire Pump Feeder', 'This example shows a dedicated feeder to the fire pump controller. Supply independence, transfer equipment and protection require a project-specific fire safety design.',
+    { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 70 mm² + PE, FRC', Note: SIZE_NOTE }],
+  fpc: ['Fire Pump Controller', 'The controller starts and monitors the electric fire pump. A pressure drop is one possible start signal.',
+    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', 'Motor rating': '75 kW', Note: SIZE_NOTE }],
   fp: ['Fire Pump', 'Electric fire pump of the sprinkler and hose system (see the plumbing page). Shown here as the main load on the emergency board.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Emergency Power', Motor: '75 kW' }],
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Emergency Power', Motor: '75 kW', Note: SIZE_NOTE }],
   efan: ['Fan Feeder', 'Fire-resistant cable up the emergency riser to the stair pressurisation fan.',
-    { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 10 mm² + E, FRC', Note: SIZE_NOTE }],
-  fan: ['Stair Pressurisation Fan', 'In a fire it blows outdoor air into the stair, so the stair stays at a slightly higher pressure and smoke cannot get in while people escape.',
-    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Emergency Power', Motor: '11 kW' }],
-  ltg: ['Lighting Circuit', 'From the floor board through the ceiling void, along each row of luminaires, with a short drop to each one.',
-    { Category: 'Cable', System: 'Lighting', Size: '2 × 2.5 mm² + E, in conduit', Protection: '16 A', Note: SIZE_NOTE }],
-  lum: ['Recessed LED Panel', 'Sits in the ceiling grid. Rows are 3 m apart along the room and 3 m across, enough for an even light of about 500 lux on the desks.',
+    { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 10 mm² + PE, FRC', Note: SIZE_NOTE }],
+  fan: ['Stair Pressurisation Fan', 'The fan supplies outdoor air to the stair enclosure to help limit smoke entry during evacuation.',
+    { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Emergency Power', Motor: '11 kW', Note: SIZE_NOTE }],
+  ltg: ['Lighting Circuit', 'From the floor distribution board through the ceiling void, along each row of luminaires, with a short drop to each one.',
+    { Category: 'Cable', System: 'Lighting', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '16 A', Note: SIZE_NOTE }],
+  lum: ['Recessed LED Panel', 'Sits in the ceiling grid. The two rows illustrate the circuit layout. Actual illuminance depends on the fittings and room surfaces.',
     { Category: 'Luminaire', System: 'Lighting', Size: '600 × 600 mm', Power: '36 W LED' }],
   eml: ['Emergency Lighting Circuit', 'From the emergency board along the middle of the floor to the emergency luminaires and the exit signs.',
-    { Category: 'Cable (fire-resistant)', System: 'Emergency Lighting', Size: '2 × 2.5 mm² + E, FRC', Note: SIZE_NOTE }],
-  emlum: ['Emergency Luminaire', 'Twin spot heads with a battery inside. It lights the escape route when the power fails, for at least 2 hours, even before the generator has started. The green dot shows the battery is charging.',
-    { Category: 'Luminaire', System: 'Emergency Lighting', Battery: '≥ 2 h' }],
+    { Category: 'Cable (fire-resistant)', System: 'Emergency Lighting', Size: '2 × 2.5 mm² + PE, FRC', Note: SIZE_NOTE }],
+  emlum: ['Emergency Luminaire', 'Twin spot heads with a battery inside. It lights the escape route when the power fails, using stored battery energy during transfer. The green dot shows the battery is charging.',
+    { Category: 'Luminaire', System: 'Emergency Lighting', 'Example autonomy': '2 h' }],
   exit: ['Exit Sign', 'Lit green sign over the way out, with a battery of its own. It stays lit all the time, not only in an emergency.',
-    { Category: 'Luminaire', System: 'Emergency Lighting', Battery: '≥ 2 h' }],
+    { Category: 'Luminaire', System: 'Emergency Lighting', 'Example autonomy': '2 h' }],
 };
 
 /* ---------- state: systems, modes, selection ---------- */
 const $ = id => document.getElementById(id);
 const groupOn = { mv: true, lv: true, pwr: true, em: true, ltg: true, eml: true, e: true, tray: true, equip: true, building: true };
 let sel = null, MODE = 'normal';
-const VIEW = { target: [-0.8, 7.8, 0], size: 12.2 };
+const VIEW = { target: [-3.1, 7.8, 0], size: 14.9 };
 const modeOk = m => m === 'all' || m.split('|').includes(MODE);
+const activePart = p => (!p.variant || p.variant===transformer) && modeOk(p.mode);
+// Keep inactive cables visible. Dots trace a single source through the ATS.
+function powered(f){
+  if(!activePart(f) || !groupOn[SYS_GROUP[f.sys]]) return false;
+  if(MODE==='emergency') return f.sys==='em';
+  return f.key!=='genc';
+}
 function applyVis() {
-  for (const m of meshes) m.visible = groupOn[m.userData.group] && modeOk(m.userData.mode);
+  for(const f of flows) if(!powered(f)){f.mat.opacity=0;f.obj.visible=false;}
+  for (const m of meshes) m.visible = groupOn[m.userData.group] && activePart(m.userData);
   if (sel && !reg[sel].some(m => m.visible)) closeInfo();
 }
 document.querySelectorAll('#systems button').forEach(b => b.onclick = () => {
@@ -559,7 +652,7 @@ function setMode(m) {
     b.setAttribute('aria-pressed', String(active));
   }
   // the legend lists only the systems this mode has, including toggled-off ones
-  const available = new Set(meshes.filter(o => modeOk(o.userData.mode)).map(o => o.userData.group));
+  const available = new Set(meshes.filter(o => activePart(o.userData)).map(o => o.userData.group));
   for (const b of document.querySelectorAll('[data-g]')) {
     b.hidden = !available.has(b.dataset.g);
     b.setAttribute('aria-pressed', String(groupOn[b.dataset.g]));
@@ -567,7 +660,15 @@ function setMode(m) {
   hideHover();
   applyVis();
 }
-document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+document.querySelectorAll('[data-tx]').forEach(button=>button.onclick=()=>{
+  transformer=button.dataset.tx;
+  for(const b of document.querySelectorAll('[data-tx]')){
+    b.classList.toggle('on',b===button);
+    b.setAttribute('aria-pressed',String(b===button));
+  }
+  setMode(MODE);
+});
+document.querySelectorAll('#modes [data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
 renderer.domElement.addEventListener('dblclick', () => goCam(VIEW));
 function goCam(c, instant) {
   const toT = new THREE.Vector3(...c.target);
@@ -656,7 +757,7 @@ function frame() {
   controls.update();
   fans.forEach(f => f.rotation.y += dt * 5);
   const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
-  for (const f of flows) f.update(dt, zs, groupOn[SYS_GROUP[f.sys]] && modeOk(f.mode) ? 1 : 0);
+  for (const f of flows) f.update(dt, zs, powered(f) ? 1 : 0);
   updateVisuals(dt);
   renderer.render(scene, camera);
 }
