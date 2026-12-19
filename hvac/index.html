@@ -3,81 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HVAC System · Interactive 3D</title>
-<style>
-  * { box-sizing: border-box; font-family: Helvetica, "Helvetica Neue", Arial, sans-serif; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #111; -webkit-font-smoothing: antialiased; }
-  .page { max-width: 1032px; height: 100vh; height: 100dvh; margin: 0 auto; padding: 34px 48px 16px; display: flex; flex-direction: column;
-    border-left: 1px solid #ededed; border-right: 1px solid #ededed; }
-
-  h1 { margin: 0 0 8px; font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; color: #111; }
-  .lead { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }
-  .lead p { margin: 0; max-width: 680px; font-size: 13px; line-height: 1.4; color: #8a8a8a; }
-  /* mode switch: text tabs, the chosen one black and underlined */
-  #modes { flex: none; display: inline-flex; gap: 22px; }
-  #modes button { border: 0; border-bottom: 1.5px solid transparent; background: none; color: #9a9a9a; font-size: 14px; padding: 4px 0 5px;
-    cursor: pointer; white-space: nowrap; transition: color .2s, border-color .2s; }
-  #modes button:not(.on):hover { color: #444; }
-  #modes button.on { color: #111; border-bottom-color: #111; }
-
-  #view { position: relative; flex: 1; min-height: 0; margin-top: 12px; }
-  #gl { position: absolute; inset: 0; }
-  #gl canvas { display: block; touch-action: none; }
-
-  /* part name next to the mouse: text only */
-  #hover { position: absolute; left: 0; top: 0; pointer-events: none; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: #111; white-space: nowrap;
-    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; opacity: 0; transition: opacity .12s; }
-  #hover.on { opacity: 1; }
-
-  /* details after a click: text only, like the side notes in the reference */
-  #info { position: absolute; right: 0; bottom: 12px; width: 300px; font-size: 15px; line-height: 1.3; color: #8a8a8a;
-    text-shadow: 0 0 4px #fff, 0 0 4px #fff; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .25s, transform .25s; }
-  #info.show { opacity: 1; transform: none; pointer-events: auto; }
-  #info p { margin: 0; }
-  #info b { color: #222; font-weight: 400; }
-  #info table { border-collapse: collapse; margin-top: 10px; font-size: 12px; line-height: 1.35; }
-  #info td { padding: 2px 10px 2px 0; vertical-align: top; }
-  #info td:first-child { color: #b0b0b0; white-space: nowrap; }
-  #info td:last-child { color: #666; }
-  #infoX { position: absolute; top: -26px; right: 0; border: 0; background: none; font-size: 18px; color: #b0b0b0; cursor: pointer; padding: 0; }
-
-  .foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid #f0f0f0; }
-  #systems { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  #systems button { display: flex; align-items: center; gap: 7px; border: 0; background: none; padding: 3px 0; cursor: pointer;
-    font-size: 11px; letter-spacing: .08em; color: #222; transition: opacity .2s; }
-  #systems button i { display: inline-block; width: 18px; height: 3px; }
-  #systems button i.g { height: 0; border-top: 1px solid #9a9a9a; }
-  #systems button b { font-weight: 700; }
-  #systems button span { font-weight: 400; letter-spacing: .02em; color: #8a8a8a; }
-  #systems button.off { opacity: .28; }
-  #systems button.na { opacity: .12; pointer-events: none; }
-  #hint { font-size: 11px; color: #a8a8a8; }
-
-  @media (max-width: 760px) {
-    .page { padding: 18px 16px 10px; }
-    h1 { font-size: 24px; margin: 0 0 6px; }
-    .lead { flex-direction: column; align-items: flex-start; gap: 10px; }
-    #modes { gap: 18px; }
-    #modes button { font-size: 13px; }
-    #hint { display: none; }
-    #systems { gap: 2px 12px; }
-    #info { width: auto; left: 0; font-size: 13px; }
-  }
-  @media (max-height: 700px) { .page { padding-top: 20px; } h1 { font-size: 30px; margin: 0 0 6px; } }
-</style>
-<script type="importmap">
-{ "imports": {
-  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-} }
-</script>
+<title>Air Conditioning System · Interactive 3D</title>
+<link rel="stylesheet" href="../assets/building-systems.css">
+<script defer src="../assets/three-r160.min.js"></script>
+<script defer src="../assets/orbit-controls-r160.js"></script>
+<script defer src="../assets/building-geometry.js"></script>
 </head>
 <body>
 <div class="page">
   <h1>Air Conditioning System</h1>
-  <div class="lead">
-    <p id="lead">Chilled water, condenser water and air working together to cool a three-storey building. Point at any part to see its name, click it to see what it does.</p>
-    <div id="modes"><button data-m="water" class="on">Water-cooled</button><button data-m="air">Air-cooled</button><button data-m="vrf">VRF</button></div>
+  <div id="modes">
+    <span role="group" aria-label="Air conditioning system">
+      <button data-m="water" class="on">Water-cooled</button>
+      <button data-m="air">Air-cooled</button>
+      <button data-m="vrf">VRF</button>
+    </span>
   </div>
 
   <div id="view">
@@ -90,11 +30,11 @@
     <div id="systems">
       <button data-g="chw"><i style="background:linear-gradient(90deg,#1f3bff 50%,#00c8ff 50%)"></i><b>CHW</b><span>Chilled Water</span></button>
       <button data-g="cw"><i style="background:linear-gradient(90deg,#2bff3a 50%,#ff1f3d 50%)"></i><b>CW</b><span>Condenser Water</span></button>
-      <button data-g="rf"><i style="background:linear-gradient(90deg,#00ffc8 50%,#c6ff00 50%)"></i><b>RF</b><span>Refrigerant</span></button>
+      <button hidden data-g="rf"><i style="background:linear-gradient(90deg,#00ffc8 50%,#c6ff00 50%)"></i><b>RF</b><span>Refrigerant</span></button>
       <button data-g="sa"><i style="background:#ffe81a"></i><b>SA</b><span>Supply Air</span></button>
       <button data-g="ra"><i style="background:#ff3cc7"></i><b>RA</b><span>Return Air</span></button>
       <button data-g="oa"><i style="background:#ff9a1a"></i><b>OA</b><span>Outdoor Air</span></button>
-      <button data-g="ea"><i style="background:#9a9a9a"></i><b>EA</b><span>Exhaust Air</span></button>
+      <button hidden data-g="ea"><i style="background:#9a9a9a"></i><b>EA</b><span>Exhaust Air</span></button>
       <button data-g="mw"><i style="background:#b14dff"></i><b>MW</b><span>Make-up Water</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
@@ -104,8 +44,7 @@
 </div>
 
 <script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const { THREE, OrbitControls } = window;
 
 /* ---------- renderer / camera ---------- */
 const view = document.getElementById('view');
@@ -134,6 +73,7 @@ fill.position.set(18, 10, -14); scene.add(fill);
 function resize() {
   const w = glWrap.clientWidth, h = glWrap.clientHeight;
   if (!w || !h) return;
+  if (renderer.domElement.style.width === w + "px" && renderer.domElement.style.height === h + "px") return;
   renderer.setSize(w, h);
   const a = w / h, hh = BASE * Math.max(1, 1.15 / a);   // keep the whole building width on narrow screens
   camera.left = -hh * a; camera.right = hh * a; camera.top = hh; camera.bottom = -hh;
@@ -160,20 +100,14 @@ function mk(geo, pos, key, parent, opt = {}) {
   const group = opt.group || (opt.sys ? SYS_GROUP[opt.sys] : (['struct', 'volume', 'ground'].includes(role) ? 'building' : 'equip'));
   m.userData = { key, role, sys: opt.sys || null, group, floor: opt.floor || CURF, mode: opt.mode || CURM };
   if (opt.edges !== false) {
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ transparent: true }));
+    const e = new THREE.LineSegments(edges(geo), new THREE.LineBasicMaterial({ transparent: true }));
     m.add(e); m.userData.edges = e;
   }
   meshes.push(m); (reg[key] ??= []).push(m);
   if (opt.click !== false) clickables.push(m);
   return m;
 }
-const box = (w, h, d, pos, key, parent, opt) => mk(new THREE.BoxGeometry(w, h, d), pos, key, parent, opt);
-function cyl(r, len, pos, axis, key, parent, opt = {}) {
-  const g = new THREE.CylinderGeometry(r, r, len, opt.seg || 28);
-  if (axis === 'x') g.rotateZ(Math.PI / 2);
-  if (axis === 'z') g.rotateX(Math.PI / 2);
-  return mk(g, pos, key, parent, opt);
-}
+const { box, cyl, edges, elbow } = window.buildingGeometry(mk);
 function seg(a, b, t, key, parent, opt) {
   return box(Math.abs(b[0] - a[0]) + t, Math.abs(b[1] - a[1]) + t, Math.abs(b[2] - a[2]) + t,
     [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], key, parent, opt);
@@ -729,20 +663,25 @@ function applyVis() {
   if (sel && !reg[sel].some(m => m.visible)) closeInfo();
 }
 document.querySelectorAll('#systems button').forEach(b => b.onclick = () => {
-  const g = b.dataset.g; groupOn[g] = !groupOn[g]; b.classList.toggle('off', !groupOn[g]); applyVis();
+  const g = b.dataset.g; groupOn[g] = !groupOn[g]; b.classList.toggle('off', !groupOn[g]);
+  b.setAttribute('aria-pressed', String(groupOn[g])); applyVis();
 });
-const HOWTO = ' Point at any part to see its name, click it to see what it does.';
-const LEAD = {
-  water: 'Chilled water, condenser water and air working together. The plant room sits on the ground floor and cools the three floors above.',
-  air: 'An air-cooled chiller on the roof makes the chilled water and throws the heat straight to outdoor air, so there is no cooling tower.',
-  vrf: 'Refrigerant runs from outdoor units on the roof straight to ceiling units in each room. No chilled water, no AHU; an ERV on each floor brings in fresh air.',
-};
 function setMode(m) {
   MODE = m;
-  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-  $('lead').textContent = LEAD[m] + HOWTO;
-  const na = { cw: m !== 'water', chw: m === 'vrf', mw: m === 'vrf', rf: m !== 'vrf', ea: m !== 'vrf' };
-  for (const [g, v] of Object.entries(na)) document.querySelector(`#systems [data-g="${g}"]`).classList.toggle('na', v);
+  for (const b of document.querySelectorAll('[data-m]')) {
+    const active = b.dataset.m === m;
+    b.classList.toggle('on', active);
+    b.setAttribute('aria-pressed', String(active));
+  }
+  // Derive the legend from the parts for this mode, including toggled-off parts.
+  const available = new Set(meshes.filter(o => modeOk(o.userData.mode)).map(o => o.userData.group));
+  // VRF cassettes have supply and return air particles without duct meshes.
+  for (const f of flows) if (modeOk(f.mode)) available.add(SYS_GROUP[f.sys]);
+  for (const b of document.querySelectorAll('[data-g]')) {
+    b.hidden = !available.has(b.dataset.g);
+    b.setAttribute('aria-pressed', String(groupOn[b.dataset.g]));
+  }
+  hideHover();
   applyVis();
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
@@ -823,6 +762,7 @@ function updateVisuals(dt) {
 }
 function frame() {
   requestAnimationFrame(frame);
+  if (document.hidden) return;
   const dt = Math.min(clock.getDelta(), 0.05);
   if (tw) {
     tw.t += dt; const e = ease(Math.min(1, tw.t / tw.dur));
