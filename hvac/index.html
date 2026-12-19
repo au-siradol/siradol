@@ -36,6 +36,7 @@
       <button data-g="oa"><i style="background:#ff9a1a"></i><b>OA</b><span>Outdoor Air</span></button>
       <button hidden data-g="ea"><i style="background:#9a9a9a"></i><b>EA</b><span>Exhaust Air</span></button>
       <button data-g="mw"><i style="background:#b14dff"></i><b>MW</b><span>Make-up Water</span></button>
+      <button data-g="cd"><i style="background:#008e98"></i><b>CD</b><span>Condensate Drain</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
     </div>
@@ -82,17 +83,18 @@ function resize() {
 new ResizeObserver(resize).observe(glWrap);
 
 /* ---------- system colours (neon) ---------- */
-const SYS = { chws: 0x1f3bff, chwr: 0x00c8ff, cws: 0x2bff3a, cwr: 0xff1f3d, sa: 0xffe81a, ra: 0xff3cc7, oa: 0xff9a1a, mw: 0xb14dff, rfl: 0x00ffc8, rfg: 0xc6ff00, ea: 0x9a9a9a };   // neon
+const SYS = { cd:0x008e98, chws: 0x1f3bff, chwr: 0x00c8ff, cws: 0x2bff3a, cwr: 0xff1f3d, sa: 0xffe81a, ra: 0xff3cc7, oa: 0xff9a1a, mw: 0xb14dff, rfl: 0x00ffc8, rfg: 0xc6ff00, ea: 0x9a9a9a };   // neon
 // flow dots: the pipe's own colour, mixed toward white so they read as light running through it
 const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), 0.72).getHex()]));
-const SYS_GROUP = { chws: 'chw', chwr: 'chw', cws: 'cw', cwr: 'cw', sa: 'sa', ra: 'ra', oa: 'oa', mw: 'mw', rfl: 'rf', rfg: 'rf', ea: 'ea' };
+const SYS_GROUP = { cd:'cd', chws: 'chw', chwr: 'chw', cws: 'cw', cwr: 'cw', sa: 'sa', ra: 'ra', oa: 'oa', mw: 'mw', rfl: 'rf', rfg: 'rf', ea: 'ea' };
 
 /* ---------- part registry ---------- */
 const meshes = []; const reg = {}; const clickables = [];
 let CURF = 'riser', CURM = 'both';
 function mk(geo, pos, key, parent, opt = {}) {
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0,
-    transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0,
+    transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const m = opt.instances ? new THREE.InstancedMesh(geo,mat,opt.instances) : new THREE.Mesh(geo,mat);
   m.position.set(...pos);
   if (opt.rot) m.rotation.set(...opt.rot);
   parent.add(m);
@@ -112,7 +114,34 @@ function seg(a, b, t, key, parent, opt) {
   return box(Math.abs(b[0] - a[0]) + t, Math.abs(b[1] - a[1]) + t, Math.abs(b[2] - a[2]) + t,
     [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], key, parent, opt);
 }
-function run(pts, t, key, parent, opt) { for (let i = 0; i < pts.length - 1; i++) seg(pts[i], pts[i + 1], t, key, parent, opt); }
+// Round bends and share the centreline between tubes and flow particles.
+function centreline(pts,t) {
+  const v=pts.map(p=>new THREE.Vector3(...p)), path=[v[0]];
+  for(let i=1;i<v.length-1;i++){
+    const p=v[i], a=v[i-1].clone().sub(p), b=v[i+1].clone().sub(p);
+    const d=Math.min(t*1.35,a.length()*.43,b.length()*.43);
+    if(!d || a.normalize().dot(b.normalize())<-.999){path.push(p);continue;}
+    path.push(...new THREE.QuadraticBezierCurve3(a.multiplyScalar(d).add(p),p,b.multiplyScalar(d).add(p)).getPoints(5));
+  }
+  path.push(v.at(-1));
+  return path;
+}
+function run(pts,t,key,parent,opt) {
+  if(opt.role==='duct'){
+    for(let i=1;i<pts.length;i++) seg(pts[i-1],pts[i],t,key,parent,opt);
+    return;
+  }
+  const path=centreline(pts,t);
+  // One ring per sampled point, irrespective of straight run length.
+  const curve=new THREE.Curve();
+  curve.getPointAt=(u,target=new THREE.Vector3())=>target.copy(path[Math.round(u*(path.length-1))]);
+  curve.getTangentAt=u=>{
+    const i=Math.round(u*(path.length-1)),p=path[i];
+    const a=p.clone().sub(path[i-1]||p).normalize();
+    return a.add((path[i+1]||p).clone().sub(p).normalize()).normalize();
+  };
+  mk(new THREE.TubeGeometry(curve,path.length-1,t/2,12,false),[0,0,0],key,parent,opt);
+}
 const pipe = sys => ({ role: 'pipe', sys, edges: false });
 const duct = sys => ({ role: 'duct', sys });
 
@@ -134,24 +163,76 @@ CURF = 'L01';
 const RY = 16, B = 0;   // B: plant room floor (floor 1)
 const geo = (g, pos, key, opt) => mk(g, pos, key, bld, opt);
 const D = { role: 'detail', edges: false };
-// pump: base plate, volute, coupling, motor, fan cover; m = direction the motor points ('+x', '-z', '+z')
-function pumpAt(x, z, key, y = B, m = '-z') {
-  const ax = m[1], sg = m[0] === '-' ? -1 : 1;
-  const at = d => ax === 'x' ? [x + sg * d, 0, z] : [x, 0, z + sg * d];
-  const P3 = (d, h) => { const q = at(d); q[1] = y + h; return q; };
-  const L = (a, w, h) => ax === 'x' ? [a, h, w] : [w, h, a];
-  box(...L(1.35, 0.62, 0.08), P3(0.5, 0.04), key, bld);
-  cyl(0.3, 0.3, P3(0, 0.5), ax, key, bld, { seg: 32 });
-  box(...L(0.3, 0.3, 0.2), P3(0, 0.18), key, bld, D);
-  cyl(0.1, 0.22, P3(0.3, 0.5), ax, key, bld, D);
-  cyl(0.21, 0.6, P3(0.72, 0.5), ax, key, bld, { seg: 28 });
-  cyl(0.17, 0.1, P3(1.07, 0.5), ax, key, bld, D);
-  box(...L(0.5, 0.32, 0.22), P3(0.72, 0.19), key, bld, D);
+// Use the original equipment and detail finishes throughout.
+const shell={edges:false};
+// Repeated blades, grilles and fins share a single draw call per bank.
+const unitBox=new THREE.BoxGeometry();
+function bank(k,pos,dims,count,step,opt=D,rot=[0,0,0],parent=bld){
+  const m=mk(unitBox,pos,k,parent,{...opt,rot,edges:false,instances:count});
+  const matrix=new THREE.Matrix4();
+  for(let i=0;i<count;i++){
+    const j=i-(count-1)/2;
+    m.setMatrixAt(i,matrix.makeScale(...dims).setPosition(...step.map(d=>d*j)));
+  }
+}
+const blade=new THREE.Shape();
+blade.moveTo(.09,-.05);
+blade.bezierCurveTo(.38,-.13,.68,-.08,.94,.18);
+blade.quadraticCurveTo(.91,.34,.84,.39);
+blade.bezierCurveTo(.56,.18,.32,.12,.09,.08);
+blade.closePath();
+const foil=new THREE.ExtrudeGeometry(blade,{depth:.036,bevelEnabled:false,curveSegments:6}).rotateX(-Math.PI/2);
+const ring=new THREE.TorusGeometry(1,.019,5,40).rotateX(Math.PI/2);
+function rotor(parent,k,r,dy){
+  for(let i=0;i<6;i++) mk(foil,[0,0,0],k,parent,{...D,rot:[0,i*Math.PI/3,0]}).scale.setScalar(r);
+  cyl(.21*r,.17*r,[0,.04*r,0],'y',k,parent,D);
+  const {x,y,z}=parent.position;
+  for(const d of [.44,.72,.99]) geo(ring,[x,y+dy,z],k,D).scale.setScalar(r*d);
+  for(let i=0;i<3;i++) box(2*r,.022,.023,[x,y+dy,z],k,bld,{...D,rot:[0,i*Math.PI/3,0]});
+}
+// Local coordinates run from the suction port towards the motor.
+function pumpPair(x,y,z,k,roof=false) {
+  const axis=roof?'z':'x';
+  const sys=k==='cwp'?'cws':'chwr';
+  const at=(d,h,w)=>roof?[x+w,y+h,z+d]:[x-d,y+h,z+w];
+  const dim=(l,h,w)=>roof?[w,h,l]:[l,h,w];
+  const line=pts=>run(pts,.14,sys,bld,pipe(sys));
+  const branch=w=>[at(-.62,.5,w),at(0,.5,w),at(0,1.18,w)];
+  const spacing=roof?-1.04:-.92;
+  for(const point of [branch(0)[0],branch(0)[2]]) geo(elbow,point,sys,pipe(sys)).scale.setScalar(.087);
+  line([branch(0)[0],branch(spacing)[0]]);
+  line(branch(spacing));
+  line([branch(spacing)[2],branch(0)[2]]);
+  for(const w of [0,spacing]){
+    const p=(d,h,s=0)=>at(d,h,w+s);
+    box(...dim(1.44,.1,.65),p(.45,.05),k,bld,shell);
+    box(...dim(1.35,.06,.58),p(.45,.13),k,bld,D);
+    box(...dim(.34,.21,.34),p(0,.26),k,bld,shell);
+    cyl(.28,.33,p(0,.5),axis,k,bld,shell);
+    cyl(.15,.06,p(-.2,.5),axis,k,bld,D);
+    cyl(.11,.3,p(.3,.5),axis,k,bld,D);
+    box(...dim(.5,.17,.35),p(.76,.235),k,bld,D);
+    cyl(.205,.64,p(.76,.5),axis,k,bld,D);
+    for(const d of [.46,1.05]) cyl(.23,.045,p(d,.5),axis,k,bld,D);
+    for(let i=0;i<10;i++) box(...dim(.54,.033,.033),p(.76,.5+.21*Math.cos(i*.628),.21*Math.sin(i*.628)),k,bld,D);
+    cyl(.125,.135,p(0,.91),'y',k,bld,shell);
+    cyl(.14,.038,p(0,1.03),'y',k,bld,D);
+    cyl(.018,.15,p(0,1.26),'y',k,bld,D);
+    const q=p(0,1.39);
+    cyl(.093,.05,q,'z',k,bld,D);
+    cyl(.078,.018,[q[0],q[1],q[2]+.03],'z',k,bld,shell);
+    box(.014,.066,.01,[q[0]+(w?-.018:.018),q[1]+.018,q[2]+.043],k,bld,{...D,rot:[0,0,w ? .85 : -.75]});
+    cyl(.046,.03,[q[0],q[1]-.135,q[2]+.03],'z',k,bld,D);
+  }
+  return branch(0);
 }
 // expansion tank: vertical vessel, domed top, three legs
 function expTank(x, y, z, key) {
   cyl(0.3, 0.7, [x, y + 0.6, z], 'y', key, bld, { seg: 32 });
   geo(new THREE.SphereGeometry(0.3, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), [x, y + 0.95, z], key);
+  geo(elbow,[x,y+.25,z],key,shell).scale.set(.3,.16,.3);
+  cyl(.31,.04,[x,y+.6,z],'y',key,bld,D);
+  cyl(.09,.1,[x,y+1.25,z],'y',key,bld,D);
   for (let i = 0; i < 3; i++) { const t = i * 2.094; box(0.05, 0.25, 0.05, [x + Math.cos(t) * 0.22, y + 0.125, z + Math.sin(t) * 0.22], key, bld, D); }
 }
 
@@ -161,18 +242,20 @@ box(5.6, 0.45, 2.9, [7.2, RY + 0.23, -1.5], 'tower', bld);
 const fans = [];
 for (const x of [5.9, 8.5]) {
   box(2.5, 2.35, 2.6, [x, RY + 1.62, -1.5], 'tower', bld);
-  for (let i = 0; i < 5; i++) {
-    box(2.3, 0.025, 0.04, [x, RY + 0.7 + i * 0.22, -0.19], 'tower', bld, D);
-    box(2.3, 0.025, 0.04, [x, RY + 0.7 + i * 0.22, -2.81], 'tower', bld, D);
+  for(const side of [-1,1]){
+    const z=-1.5+side*1.31;
+    box(2.29,1.95,.035,[x,RY+1.6,z],'tower',bld,D);
+    bank('tower',[x,RY+1.9,z+side*.035],[.028,1.16,.04],35,[.063,0,0],shell);
+    bank('tower',[x,RY+1.01,z+side*.055],[2.29,.07,.11],6,[0,.132,0],shell);
+    for(const dx of [-1.14,0,1.14]) box(.045,1.98,.1,[x+dx,RY+1.6,z+side*.07],'tower',bld,shell);
   }
   box(2.5, 0.06, 2.6, [x, RY + 2.8, -1.5], 'tower', bld, D);
   geo(new THREE.CylinderGeometry(1.0, 0.82, 0.6, 40, 1, true), [x, RY + 3.1, -1.5], 'tower');
   const f = new THREE.Group(); f.position.set(x, RY + 3.2, -1.5); bld.add(f); fans.push(f);
-  for (let i = 0; i < 4; i++) box(1.55, 0.02, 0.17, [0, 0, 0], 'tower', f, { rot: [0, i * Math.PI / 4, 0], role: 'detail', edges: false });
-  cyl(0.12, 0.12, [0, 0, 0], 'y', 'tower', f, D);
+  rotor(f,'tower',.89,.21);
 }
 
-/* AHU: base rail, three sections (mixing + filter / coil / fan) with access doors */
+/* AHU: base rail, four sections with exposed components */
 CURM = 'both';
 const AHU = [['ahu2', 4, 'L02'], ['ahu3', 8, 'L03'], ['ahu4', 12, 'L04']];   // floor 1 is the plant room in the chiller modes
 const VRF_FLOORS = [['vrf1', 0, 'L01'], ['vrf2', 4, 'L02'], ['vrf3', 8, 'L03'], ['vrf4', 12, 'L04']];
@@ -180,12 +263,18 @@ const TOP = AHU[AHU.length - 1][1];   // top AHU floor: the CHW risers end at it
 for (const [k, f, n] of AHU) {
   CURF = n;
   box(3.2, 0.12, 2.4, [8, f + 0.06, -1.4], k, bld, D);
-  box(3.2, 1.72, 2.4, [8, f + 0.98, -1.4], k, bld);
-  for (const x of [7.25, 8.65]) box(0.03, 1.72, 0.03, [x, f + 0.98, -0.19], k, bld, D);
-  for (const [x, w] of [[6.82, 0.7], [7.95, 1.1], [9.12, 0.7]]) {
-    box(w, 1.25, 0.03, [x, f + 1.0, -0.19], k, bld);
-    box(0.05, 0.16, 0.04, [x + w / 2 - 0.12, f + 1.0, -0.17], k, bld, D);
-  }
+  // Front cutaway from left to right: fan, coil, filter, mixing dampers.
+  box(3.2,1.72,2.16,[8,f+.98,-1.52],k,bld);
+  for(const x of [6.43,7.31,8.48,8.94,9.57]) box(.056,1.71,.25,[x,f+.98,-.32],k,bld,D);
+  for(const h of [.18,1.78]) box(3.2,.115,.26,[8,f+h,-.32],k,bld,D);
+  cyl(.4,.15,[6.87,f+1,-.35],'z',k,bld,D);
+  for(let i=0;i<6;i++) box(.3,.075,.04,[6.87+.21*Math.cos(i*1.047),f+1+.21*Math.sin(i*1.047),-.25],k,bld,{...shell,rot:[0,0,i*1.047+.32]});
+  cyl(.1,.1,[6.87,f+1,-.24],'z',k,bld,D);
+  box(1.1,1.42,.09,[7.89,f+.99,-.38],k,bld,D);
+  bank(k,[7.89,f+1,-.3],[.024,1.34,.05],22,[.048,0,0],shell);
+  bank(k,[8.71,f+1,-.32],[.35,.046,.14],16,[0,.086,0],shell);
+  bank(k,[9.25,f+1,-.31],[.53,.085,.15],7,[0,.19,0],D);
+  box(1.12,.075,.33,[7.9,f+.28,-.29],k,bld,D);
 }
 
 /* water-cooled chiller (plant room, floor 1): base frame, evaporator + condenser shells, water boxes, compressor, control panel */
@@ -198,18 +287,27 @@ for (const z of [0.6, 1.9]) {
   cyl(0.6, 0.22, [-6.0, B + 0.75, z], 'x', 'chiller', bld, { seg: 36 });
 }
 cyl(0.36, 1.3, [-4.5, B + 1.62, 1.25], 'x', 'chiller', bld, { seg: 32 });
-box(0.65, 0.6, 0.65, [-3.45, B + 1.6, 1.25], 'chiller', bld);
+box(0.65, 0.6, 0.65, [-3.45, B + 1.6, 1.25], 'chiller', bld,shell);
 cyl(0.09, 0.5, [-3.0, B + 1.36, 1.6], 'y', 'chiller', bld, D);
-box(0.35, 1.5, 0.9, [-6.4, B + 0.87, 1.25], 'chiller', bld);
-pumpAt(1.1, 0.0, 'chwp', B, '-z');
-pumpAt(8.3, 3.2, 'cwp', B, '-z');
+box(0.35, 1.5, 0.9, [-6.4, B + 0.87, 1.25], 'chiller', bld,shell);
+for(const z of [.6,1.9]){
+  for(const x of [-5.89,-2.22]) cyl(.625,.07,[x,.75,z],'x','chiller',bld,D);
+  for(let i=0;i<12;i++) cyl(.036,.065,[-1.98,.75+.535*Math.cos(i*Math.PI/6),z+.535*Math.sin(i*Math.PI/6)],'x','chiller',bld,D);
+}
+for(const [h,z] of [[.7,.25],[1,.9],[.7,2.2],[1,1.7]]) cyl(.145,.16,[-1.93,h,z],'x','chiller',bld,D);
+for(const x of [-4.99,-4.1]) cyl(.39,.06,[x,1.62,1.25],'x','chiller',bld,D);
+run([[-4.9,1.12,.6],[-4.9,1.64,.6],[-4.9,1.64,1.25]],.18,'chiller',bld,D);
+run([[-3.45,1.6,1.25],[-3.45,1.6,1.9],[-3.45,1.16,1.9]],.15,'chiller',bld,D);
+const chilledDuty=pumpPair(1.1,B,0,'chwp');
+const towerDuty=pumpPair(8.3,B,3.2,'cwp');
 
 /* air-cooled chiller (roof): control end, V-shaped condenser coils, fan deck; CHW pump alongside */
 CURF = 'Roof'; CURM = 'air';
 for (const z of [-2.65, -0.35]) box(5.6, 0.15, 0.2, [7.2, RY + 0.075, z], 'achiller', bld, D);
 box(0.85, 1.75, 2.6, [4.83, RY + 1.02, -1.5], 'achiller', bld);
 for (const [z, r] of [[-2.35, -0.33], [-0.65, 0.33]]) {
-  box(4.75, 1.95, 0.08, [7.62, RY + 1.18, z], 'achiller', bld, { rot: [r, 0, 0] });
+  box(4.75, 1.95, 0.08, [7.62, RY + 1.18, z], 'achiller', bld, { ...D,rot: [r, 0, 0] });
+  bank('achiller',[7.62,RY+1.18,z],[4.71,.018,.103],37,[0,.05,0],shell,[r,0,0]);
   for (let i = 0; i < 6; i++) box(0.03, 1.8, 0.1, [5.6 + i * 0.8, RY + 1.18, z + (r > 0 ? -0.01 : 0.01)], 'achiller', bld, { rot: [r, 0, 0], role: 'detail', edges: false });
 }
 box(4.75, 0.3, 1.0, [7.62, RY + 0.3, -1.5], 'achiller', bld, D);
@@ -217,17 +315,20 @@ box(4.75, 0.12, 2.6, [7.62, RY + 2.16, -1.5], 'achiller', bld);
 for (const x of [5.85, 7.05, 8.25, 9.45]) {
   geo(new THREE.CylinderGeometry(0.52, 0.52, 0.28, 36, 1, true), [x, RY + 2.36, -1.5], 'achiller');
   const f = new THREE.Group(); f.position.set(x, RY + 2.4, -1.5); bld.add(f); fans.push(f);
-  for (let i = 0; i < 3; i++) box(0.92, 0.02, 0.14, [0, 0, 0], 'achiller', f, { rot: [0, i * Math.PI / 3, 0], role: 'detail', edges: false });
+  rotor(f,'achiller',.49,.115);
+  cyl(.25,.86,[x,RY+.88,-1.5],'y','achiller',bld,D);
+  cyl(.255,.06,[x,RY+1.23,-1.5],'y','achiller',bld,shell);
+  for(const z of [-2.65,-.35]) box(.32,.08,.29,[x,RY+.04,z],'achiller',bld,D);
 }
-pumpAt(2.4, -2.2, 'achwp', RY, '-x');
+const roofDuty=pumpPair(2.4,RY,-2.12,'achwp',true);
 CURM = 'both';
 
 /* ---------- water pipes ---------- */
 const P = {
   chwsMain: [[-1.9, 1.0, 0.9], [-1.2, 1.0, 0.9], [-1.2, 1.4, 0.9], [3.4, 1.4, 0.9], [3.4, 1.4, -3.0], [3.4, TOP + 1.2, -3.0]],
-  chwrMain: [[3.9, TOP + 0.7, -3.4], [3.9, 0.7, -3.4], [3.9, 0.7, 0.0], [-1.9, 0.7, 0.0]],
+  chwrMain: [[3.9, TOP + 0.7, -3.4], [3.9, 0.7, -3.4], [3.9,.5,0], ...chilledDuty, [-1.19,1.18,0],[-1.19,.7,0],[-1.19,.7,.25],[-1.9,.7,.25]],
   cwr: [[-1.9, 1.0, 1.7], [-1.0, 1.0, 1.7], [-1.0, 3.1, 1.7], [11.0, 3.1, 1.7], [11.0, 3.1, -3.0], [11.0, RY + 2.3, -3.0], [8.5, RY + 2.3, -3.0], [8.5, RY + 2.3, -2.8]],
-  cws: [[5.9, RY + 0.6, -2.8], [5.9, RY + 0.6, -3.6], [11.6, RY + 0.6, -3.6], [11.6, 0.7, -3.6], [11.6, 0.7, 3.2], [-1.4, 0.7, 3.2], [-1.4, 0.7, 2.2], [-1.9, 0.7, 2.2]],
+  cws: [[5.9, RY + 0.6, -2.8], [5.9, RY + 0.6, -3.6], [11.6, RY + 0.6, -3.6], [11.6, 0.7, -3.6], [11.6,.5,3.2], ...towerDuty,[-1.4,1.18,3.2],[-1.4,.7,3.2], [-1.4, 0.7, 2.2], [-1.9, 0.7, 2.2]],
 };
 const chwsBranch = f => [[3.4, f + 1.2, -3.0], [7.4, f + 1.2, -3.0], [7.4, f + 1.2, -2.6]];
 const chwrBranch = f => [[8.4, f + 0.7, -2.6], [8.4, f + 0.7, -3.4], [3.9, f + 0.7, -3.4]];
@@ -235,7 +336,7 @@ const T_PIPE = 0.14;
 /* air-cooled: supply drops from the roof chiller, return rises through the roof pump */
 const A = {
   chwsMain: [[4.4, RY + 0.9, -2.2], [3.4, RY + 0.9, -2.2], [3.4, RY + 0.9, -3.0], [3.4, 5.2, -3.0]],
-  chwrMain: [[3.9, 4.7, -3.4], [3.9, RY + 0.5, -3.4], [2.4, RY + 0.5, -3.4], [2.4, RY + 0.5, -1.0], [4.4, RY + 0.5, -1.0]],
+  chwrMain: [[3.9, 4.7, -3.4], [3.9, RY + 0.5, -3.4], [2.4, RY + 0.5, -3.4], ...roofDuty,[2.4,RY+1.18,-.5],[3.85,RY+1.18,-.5],[3.85,RY+.5,-.5],[3.85,RY+.5,-1], [4.4, RY + 0.5, -1.0]],
 };
 CURF = 'riser'; CURM = 'water';
 run(P.chwsMain, T_PIPE, 'chws', bld, pipe('chws'));
@@ -250,7 +351,9 @@ for (const [, f, n] of AHU) {
   CURF = n;
   run(chwsBranch(f), T_PIPE, 'chws', bld, pipe('chws'));
   run(chwrBranch(f), T_PIPE, 'chwr', bld, pipe('chwr'));
-  box(0.32, 0.32, 0.32, [8.4, f + 0.7, -3.05], 'valve', bld, { group: 'chw' });
+  cyl(.13,.29,[8.4,f+.7,-3.05],'z','valve',bld,{...D,group:'chw'});
+  cyl(.032,.18,[8.4,f+.89,-3.05],'y','valve',bld,{...D,group:'chw'});
+  box(.24,.18,.2,[8.4,f+1.04,-3.05],'valve',bld,{...D,group:'chw'});
 }
 
 /* ---------- make-up water (city water in, cooling tower top-up, CHW fill) + expansion tanks ---------- */
@@ -275,13 +378,21 @@ box(2.6, 1.9, 2.0, [-9.0, B + 1.15, -2.0], 'mwtank', bld);
 for (const x of [-9.65, -9.0, -8.35]) for (const z of [-0.99, -3.01]) box(0.025, 1.9, 0.02, [x, B + 1.15, z], 'mwtank', bld, D);
 for (const z of [-0.99, -3.01]) box(2.6, 0.025, 0.02, [-9.0, B + 1.15, z], 'mwtank', bld, D);
 cyl(0.25, 0.08, [-8.3, B + 2.14, -2.4], 'y', 'mwtank', bld, { seg: 28 });
-pumpAt(-6.8, -2.6, 'mwp', B, '+z');
+for(const x of [-10.31,-7.69]) {
+  bank('mwtank',[x,1.15,-2],[.03,1.9,.035],3,[0,0,.5]);
+  box(.03,.03,2,[x,1.15,-2],'mwtank',bld,D);
+}
+box(.49,.32,.5,[-6.8,.16,-2.6],'mwp',bld,shell);
+cyl(.19,.34,[-6.8,.48,-2.6],'y','mwp',bld,shell);
+cyl(.135,.46,[-6.8,.86,-2.6],'y','mwp',bld,D);
+for(const h of [.67,1.06]) cyl(.17,.048,[-6.8,h,-2.6],'y','mwp',bld,shell);
+cyl(.165,.36,[-6.8,1.26,-2.6],'y','mwp',bld,D);
 run(MW.toTank, T_MW, 'mw', bld, mwp());
 CURF = 'riser'; run(MW.toTower, T_MW, 'mw', bld, mwp()); CURF = 'L01';
 run(MW.fillW, T_MW, 'mw', bld, mwp());
 box(0.28, 0.28, 0.28, [-5, 2.8, -0.9], 'mwfill', bld, { group: 'mw' });
 expTank(2.6, B, -0.9, 'exptank');
-run([[2.6, 0.7, -0.6], [2.6, 0.7, 0.0]], T_PIPE, 'chwr', bld, pipe('chwr'));
+run([[2.6, 0.7, -0.6], [2.6,.5,0]], T_PIPE, 'chwr', bld, pipe('chwr'));
 CURM = 'air';
 CURF = 'riser'; run(MW.fillA, T_MW, 'mw', bld, mwp()); CURF = 'L01';
 box(0.28, 0.28, 0.28, [-5, 2.8, -3.85], 'mwfill', bld, { group: 'mw' });
@@ -298,16 +409,25 @@ const oaPath = f => [[10.4, f + 2.1, -4.0], [10.4, f + 2.1, -0.75], [10.4, f + 1
 const DROPS = [-8, -4, 0, 3], RAG = [-6, -2, 1.5];   // returns sit between the diffusers
 for (const [, f, n] of AHU) {
   CURF = n;
-  run(saPath(f), 0.55, 'sa', bld, duct('sa'));
+  // Step the supply down after the first two take-offs.
+  run(saPath(f).slice(0,3).concat([[.95,f+DH,-2]]),.55,'sa',bld,duct('sa'));
+  const reducer=new THREE.CylinderGeometry(.55/Math.SQRT2,.4/Math.SQRT2,.58,4)
+    .rotateY(Math.PI/4).rotateZ(-Math.PI/2);
+  geo(reducer,[.4,f+DH,-2],'sa',duct('sa'));
+  run([[-.08,f+DH,-2],[-10,f+DH,-2]],.4,'sa',bld,duct('sa'));
   run(raPath(f), 0.48, 'ra', bld, duct('ra'));
   seg([10.4, f + 2.1, -4.0], [10.4, f + 2.1, -0.85], 0.42, 'oa', bld, duct('oa'));
   box(0.8, 0.8, 0.06, [10.4, f + 2.1, -4.03], 'oa', bld, { group: 'oa' });
+  bank('oa',[10.4,f+2.1,-4.08],[.73,.045,.07],8,[0,.09,0],{...D,group:'oa'});
   for (const x of DROPS) {
     seg([x, f + DH, -2.0], [x, f + CEIL + 0.15, -2.0], 0.34, 'sa', bld, duct('sa'));
-    box(0.7, 0.06, 0.7, [x, f + CEIL, -2.0], 'diffuser', bld, { group: 'sa' });
+    box(.7,.06,.7,[x,f+CEIL,-2],'diffuser',bld,{group:'sa'});
+    for(const [w,h] of [[.61,.04],[.49,.065],[.35,.09],[.21,.115]])
+      box(w,.028,w,[x,f+CEIL-h,-2],'diffuser',bld,{group:'sa',role:w===.61?'detail':'equip'});
   }
   for (const x of RAG) {
     seg([x, f + DH, RZ], [x, f + CEIL + 0.12, RZ], 0.3, 'ra', bld, duct('ra'));
+    bank('ra',[x,f+CEIL-.044,RZ],[.47,.025,.024],9,[0,0,.054],{...D,group:'ra'});
     box(0.55, 0.06, 0.55, [x, f + CEIL, RZ], 'ra', bld, { group: 'ra' });
   }
 }
@@ -318,15 +438,20 @@ const ODU_X = [6.2, 7.8];
 for (const x of ODU_X) {
   for (const z of [-1.95, -1.25]) box(1.4, 0.15, 0.12, [x, RY + 0.075, z], 'odu', bld, D);
   box(1.3, 1.6, 0.85, [x, RY + 0.95, -1.6], 'odu', bld);
-  for (let i = 0; i < 6; i++) box(1.2, 0.02, 0.02, [x, RY + 0.42 + i * 0.2, -1.165], 'odu', bld, D);   // coil fins
+  box(.91,1.31,.035,[x-.135,RY+.96,-1.149],'odu',bld,D);
+  bank('odu',[x-.135,RY+.96,-1.12],[.91,.016,.02],30,[0,.042,0]);
+  for(const dx of [-.46,-.13,.2]) box(.018,1.32,.04,[x+dx,RY+.96,-1.10],'odu',bld,shell);
+  box(.26,1.31,.04,[x+.48,RY+.96,-1.14],'odu',bld);
+  box(.035,.14,.04,[x+.55,RY+1.1,-1.1],'odu',bld,D);
+  for(const dx of [-.66,.66]) bank('odu',[x+dx,RY+.96,-1.6],[.025,.024,.72],26,[0,.05,0],D);
   box(1.3, 0.06, 0.85, [x, RY + 1.78, -1.6], 'odu', bld, D);
   for (const dx of [-0.32, 0.32]) {
     geo(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 32, 1, true), [x + dx, RY + 1.87, -1.6], 'odu');
     const f = new THREE.Group(); f.position.set(x + dx, RY + 1.9, -1.6); bld.add(f); fans.push(f);
-    for (let i = 0; i < 3; i++) box(0.5, 0.015, 0.09, [0, 0, 0], 'odu', f, { rot: [0, i * Math.PI / 3, 0], role: 'detail', edges: false });
+    rotor(f,'odu',.258,.04);
   }
 }
-const T_RF = 0.1, rfp = s => ({ role: 'pipe', sys: s, edges: false });
+const T_RF = .062, T_GAS = .102, rfp = s => ({ role: 'pipe', sys: s, edges: false });
 // liquid (small pipe) goes down to the rooms, gas (large pipe) comes back up; points listed in the direction of flow
 const RF = {
   lHead: [[7.55, RY + 0.35, -2.03], [7.55, RY + 0.35, -2.4], [3.5, RY + 0.35, -2.4], [3.5, RY + 0.35, -3.5], [3.5, RFL, -3.5]],
@@ -337,11 +462,17 @@ const RF = {
 const CZ = 0;   // cassettes sit in the middle of the floor plate
 const lMain = f => [[3.5, f + RFL, -3.5], [3.5, f + RFL, CZ - 0.6], [-8.12, f + RFL, CZ - 0.6]];
 const gMain = f => [[-7.88, f + RFG, CZ - 0.9], [3.9, f + RFG, CZ - 0.9], [3.9, f + RFG, -3.5]];
-const lBr = (f, x) => [[x - 0.12, f + RFL, CZ - 0.6], [x - 0.12, f + CEIL + 0.18, CZ - 0.6], [x - 0.12, f + CEIL + 0.18, CZ - 0.42]];
-const gBr = (f, x) => [[x + 0.12, f + CEIL + 0.18, CZ - 0.42], [x + 0.12, f + CEIL + 0.18, CZ - 0.9], [x + 0.12, f + RFG, CZ - 0.9]];
+// The last unit terminates each main. Intermediate branches sweep off at 45 degrees.
+function tap(f,x,gas) {
+  const a=x+(gas ? .12 : -.12), h=f+(gas?RFG:RFL), z=gas?-.9:-.6;
+  const pts=[[a,h,z],[a,f+CEIL+.18,z],[a,f+CEIL+.18,-.42]];
+  if(x!==DROPS[0]) pts.splice(0,1,[a+.24,h,z],[a,h-.24,z]);
+  return pts;
+}
+const lBr=(f,x)=>tap(f,x,false), gBr=(f,x)=>tap(f,x,true).reverse();
 CURF = 'riser';
 for (const k of ['lHead', 'lStub']) run(RF[k], T_RF, 'rfl', bld, rfp('rfl'));
-for (const k of ['gHead', 'gStub']) run(RF[k], T_RF, 'rfg', bld, rfp('rfg'));
+for (const k of ['gHead', 'gStub']) run(RF[k], T_GAS, 'rfg', bld, rfp('rfg'));
 // ERV ducts: outdoor air in, fresh air to the rooms, room air back, exhaust out
 const V = {
   // fresh air runs high, exhaust low, so the two stay apart in the front view
@@ -354,23 +485,35 @@ const FAG = [-7, -2, 2], EAG = [-6, -1, 4];
 for (const [, f, n] of VRF_FLOORS) {
   CURF = n;
   run(lMain(f), T_RF, 'rfl', bld, rfp('rfl'));
-  run(gMain(f), T_RF, 'rfg', bld, rfp('rfg'));
+  run(gMain(f), T_GAS, 'rfg', bld, rfp('rfg'));
   for (const x of DROPS) {
     run(lBr(f, x), T_RF, 'rfl', bld, rfp('rfl'));
-    run(gBr(f, x), T_RF, 'rfg', bld, rfp('rfg'));
-    box(0.17, 0.17, 0.17, [x - 0.12, f + RFL, CZ - 0.6], 'refnet', bld, { group: 'rf' });
-    box(0.17, 0.17, 0.17, [x + 0.12, f + RFG, CZ - 0.9], 'refnet', bld, { group: 'rf' });
+    run(gBr(f, x), T_GAS, 'rfg', bld, rfp('rfg'));
+    if(x!==DROPS[0]) for(const gas of [false,true]){
+      const [p,q]=tap(f,x,gas);
+      const style={...D,group:'rf'};
+      cyl(gas ? .078 : .058,.42,p,'x','refnet',bld,style);
+      run([p,q],gas ? .138 : .098,'refnet',bld,style);
+    }
     // ceiling cassette: body above the ceiling, square panel with a centre intake and four outlet slots
     box(0.84, 0.3, 0.84, [x, f + CEIL + 0.18, CZ], 'cassette', bld);
     box(0.95, 0.04, 0.95, [x, f + CEIL, CZ], 'cassette', bld);
     box(0.4, 0.01, 0.4, [x, f + CEIL - 0.023, CZ], 'cassette', bld, D);
+    bank('cassette',[x,f+CEIL-.036,CZ],[.39,.018,.014],10,[0,0,.039],D);
     for (const [dx, dz, w, d] of [[0, 0.36, 0.6, 0.06], [0, -0.36, 0.6, 0.06], [0.36, 0, 0.06, 0.6], [-0.36, 0, 0.06, 0.6]])
-      box(w, 0.01, d, [x + dx, f + CEIL - 0.023, CZ + dz], 'cassette', bld, D);
+    {
+      box(w,.025,d,[x+dx,f+CEIL-.024,CZ+dz],'cassette',bld,D);
+      box(w,.018,d,[x+dx,f+CEIL-.051,CZ+dz],'cassette',bld,{...shell,rot:[dz*1.3,0,-dx*1.3]});
+    }
   }
   // ERV above the ceiling, hung from the slab
   box(1.6, 0.7, 1.2, [8.5, f + CEIL + 0.5, -2.6], 'erv', bld);
   box(0.9, 0.45, 0.02, [8.5, f + CEIL + 0.5, -1.99], 'erv', bld, D);
   for (const [dx, dz] of [[-0.7, -0.5], [0.7, -0.5], [-0.7, 0.5], [0.7, 0.5]]) box(0.03, 0.05, 0.03, [8.5 + dx, f + 4 - SLAB - 0.025, -2.6 + dz], 'erv', bld, D);
+  for(const x of [7.7,9.3]) for(const [h,z] of [[FA,-2.25],[EX,-2.95]])
+    box(.12,.37,.37,[x,f+h,z],'erv',bld,D);
+  for(const x of [8.13,8.87]) box(.65,.02,.98,[x,f+CEIL+.14,-2.6],'erv',bld);
+  bank('erv',[8.5,f+CEIL+.5,-1.96],[.72,.022,.03],6,[0,.059,0],D);
   run(V.oaIn(f), 0.3, 'voa', bld, duct('oa'));
   run(V.fa(f), 0.3, 'vfa', bld, duct('oa'));
   run(V.ra(f), 0.3, 'vea', bld, duct('ea'));
@@ -380,9 +523,34 @@ for (const [, f, n] of VRF_FLOORS) {
   for (const x of FAG) { seg([x, f + FA, -2.25], [x, f + CEIL + 0.12, -2.25], 0.2, 'vfa', bld, duct('oa')); box(0.45, 0.05, 0.45, [x, f + CEIL, -2.25], 'vfag', bld, { group: 'oa' }); }
   for (const x of EAG) { seg([x, f + EX, RZ], [x, f + CEIL + 0.12, RZ], 0.2, 'vea', bld, duct('ea')); box(0.45, 0.05, 0.45, [x, f + CEIL, RZ], 'veag', bld, { group: 'ea' }); }
 }
-CURM = 'both';
+// Separate condensate riser with an indirect outlet above the receptor.
+const drains=[];
+function drain(pts){
+  run(pts,.067,'cd',bld,pipe('cd'));
+  drains.push({pts,mode:CURM,floor:CURF});
+}
+const drainX=4.25;
+const fall=(f,x)=>f+3.54-(x+8)*.012;
+for(const [,f,n] of VRF_FLOORS){
+  CURF=n;
+  for(const x of DROPS) drain([[x,f+3.01,.4],[x,f+3.01,.64],[x,f+3.55,.64],[x,fall(f,x),.94]]);
+  drain([[-8,fall(f,-8),.94],[drainX,fall(f,drainX),.94],[drainX,fall(f,drainX)-.05,4.4]]);
+}
+CURF='riser';
+drain([[drainX,fall(12,drainX)-.05,4.4],[drainX,.18,4.4]]);
+CURM='both';
+for(const [,f,n] of AHU){
+  CURF=n;
+  drain([[7.9,f+.28,-.16],[7.9,f+.28,.17],[7.9,f+.085,.17],[7.9,f+.085,.41],
+    [7.9,f+.21,.41],[7.9,f+.18,1],[drainX,f+.155,1],[drainX,f+.11,4.4]]);
+}
+CURF='riser';
+drain([[drainX,12.11,4.4],[drainX,.18,4.4]]);
+CURM='all';
+geo(new THREE.CylinderGeometry(.19,.08,.14,18,1,true),[drainX,-.02,4.4],'cd',{...D,group:'cd'});
+CURM='both';
 
-/* ---------- look: clay, building 30 % opaque (70 % see-through), no shadows ---------- */
+/* ---------- materials ---------- */
 const S = {
   struct: [0xf6f5f2, 0.3], volume: [0xf6f5f2, 0.3], equip: [0xfbfaf8, 1], detail: 0xd2ccc1,
   edge: 0xb9b2a6, structEdge: 0.7, equipEdge: 0.35, ground: 0xffffff,
@@ -415,7 +583,8 @@ const DOT = (() => { const c = document.createElement('canvas'); c.width = c.hei
 class Flow {
   constructor(pts, sys, floor, { density = 3, speed = 2.2, size = 5, jit = 0.2 } = {}, mode = 'both') {
     this.sys = sys; this.floor = floor; this.mode = mode;
-    this.p = pts.map(a => new THREE.Vector3(...a));
+    const bore={cd:.067,rfl:T_RF,rfg:T_GAS,mw:T_MW}[sys]||T_PIPE;
+    this.p=centreline(pts,bore);
     this.cum = [0]; for (let i = 1; i < this.p.length; i++) this.cum.push(this.cum[i - 1] + this.p[i].distanceTo(this.p[i - 1]));
     this.L = this.cum[this.cum.length - 1];
     this.n = Math.max(6, Math.round(this.L * density)); this.speed = speed; this.size = size;
@@ -456,6 +625,7 @@ const chwrFull = f => chwrBranch(f).concat(P.chwrMain.slice(1));
 const airChwsFull = f => A.chwsMain.slice(0, 3).concat([[3.4, f + 1.2, -3.0]], chwsBranch(f).slice(1));
 const airChwrFull = f => chwrBranch(f).concat(A.chwrMain.slice(1));
 const flows = [
+  ...drains.map(d=>new Flow(d.pts,'cd',d.floor,{...W,density:.8,speed:.9,size:2.8},d.mode)),
   ...AHU.map(([, f]) => new Flow(chwsFull(f), 'chws', 'riser', W, 'water')),
   ...AHU.map(([, f]) => new Flow(chwrFull(f), 'chwr', 'riser', W, 'water')),
   new Flow(P.cwr, 'cwr', 'riser', W, 'water'), new Flow(P.cws, 'cws', 'riser', W, 'water'),
@@ -586,14 +756,15 @@ const LABELS = [
 
 
 /* ---------- info (properties) ---------- */
-const PUMP_NOTE = 'Shown as one pump. Real plants usually install two: one running (duty) and one standby, so the system keeps going during repair.';
+const PUMP_NOTE = 'Flow dots follow the duty pump. The second pump is on standby.';
 const ahuInfo = (lv) => ['AHU-L0' + lv + '-01', 'Return air enters the far end and mixes with outdoor air. The air is filtered, cooled by the chilled-water coil and pushed out the other end into the supply duct by the fan.',
-  { Category: 'Mechanical Equipment', Level: '0' + lv, System: 'Chilled Water · Air', Connections: 'CHWS / CHWR · SA / RA / OA' }];
+  { Category: 'Mechanical Equipment', Level: '0' + lv, System: 'Chilled Water · Air', Connections: 'CHWS / CHWR · SA / RA / OA · CD' }];
 const INFO = {
+  cd:['Condensate Drain','Moisture removed from room air collects in a drain pan. A trap serves each AHU. Cassette lift pumps raise the water to a sloping drain. The riser ends above a collection funnel with an air gap.',{Category:'Drainage',System:'Condensate'}],
   ahu2: ahuInfo(2), ahu3: ahuInfo(3), ahu4: ahuInfo(4),
   chiller: ['Water Cooled Chiller', 'The evaporator cools the chilled water to about 7 °C. The heat it takes out leaves through the condenser into the condenser water loop.',
     { Category: 'Mechanical Equipment', Level: 'L01', System: 'Chilled Water · Condenser Water', Connections: 'CHWS / CHWR · CWS / CWR' }],
-  chwp: ['Chilled Water Pump (CHWP)', 'Sits on the return side: it takes the warmer water coming back from the AHUs and pushes it into the chiller evaporator. Usually one duty, one standby.',
+  chwp: ['Chilled Water Pump (CHWP)', 'Sits on the return side: it takes the warmer water coming back from the AHUs and pushes it into the chiller evaporator.',
     { Category: 'Mechanical Equipment', Level: 'L01', System: 'Chilled Water', Connections: 'CHWR → Chiller', Note: PUMP_NOTE }],
   cwp: ['Condenser Water Pump (CWP)', 'Draws cooled water from the cooling tower basin and pushes it into the chiller condenser.',
     { Category: 'Mechanical Equipment', Level: 'L01', System: 'Condenser Water', Connections: 'CWS → Chiller', Note: PUMP_NOTE }],
@@ -624,7 +795,7 @@ const INFO = {
     { Category: 'Plumbing Equipment', Level: 'L01', System: 'Make-up Water', Serves: 'Cooling tower basin',
       'Why separate': 'The tower draws a lot of water all the time; a shared tank could run the building short. Separate also keeps treated tower water away from drinking water, and lets its use be metered on its own.' }],
   mwp: ['Make-up Water Pump', 'Lifts water from the make-up tank to the roof. A float valve in the cooling tower basin opens when the level drops and closes when it is full.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Make-up Water', Connections: 'Tank → Tower basin', Note: PUMP_NOTE }],
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Make-up Water', Connections: 'Tank → Tower basin', Type:'Vertical multistage' }],
   mw: ['Make-up Water Pipe (MW)', 'Water-cooled: replaces the water the cooling tower loses all the time to evaporation, spray carried off by the wind, and blowdown (draining some water to stop minerals building up). A small branch also tops up the chilled-water loop. Air-cooled: there is no tower, so only the small fill line to the chilled-water loop is left.',
     { Category: 'Pipe', System: 'Make-up Water', Source: 'City water' }],
   mwfill: ['Backflow Preventer & Pressure Reducing Valve', 'On the fill line to the chilled-water loop. It lowers city pressure to what the loop needs, tops the loop up automatically, and stops treated loop water flowing back into the city supply.',
@@ -637,7 +808,7 @@ const INFO = {
     { Category: 'Mechanical Equipment', System: 'VRF', Connections: 'Liquid · Gas · Condensate drain' }],
   erv: ['Energy Recovery Ventilator (ERV)', 'VRF units only cool the air already in the room, so fresh air needs a unit of its own. The ERV brings outdoor air in and sends stale room air out. Inside, the two streams pass each other, so the cool outgoing air pre-cools the hot air coming in.',
     { Category: 'Mechanical Equipment', System: 'Outdoor Air · Exhaust Air', Connections: 'OA in · Exhaust out · Fresh air to rooms · Room air back' }],
-  refnet: ['Branch Joint (Refnet)', 'A factory-made Y-fitting that splits the refrigerant to each indoor unit. It is used instead of an ordinary tee so every unit gets the right share.',
+  refnet: ['Refrigerant Branch Joint', 'A factory-made Y-fitting that splits the refrigerant to each indoor unit. It is used instead of an ordinary tee so every unit gets the right share.',
     { Category: 'Pipe Accessory', System: 'Refrigerant' }],
   rfl: ['Refrigerant Liquid Line', 'The smaller pipe. Carries liquid refrigerant from the outdoor unit to each indoor unit, where a valve lets it boil and soak up heat from the room air.',
     { Category: 'Pipe (insulated copper)', System: 'Refrigerant', Direction: 'Outdoor unit → indoor units' }],
@@ -652,7 +823,7 @@ const INFO = {
 
 /* ---------- state: systems, floors, selection ---------- */
 const $ = id => document.getElementById(id);
-const groupOn = { chw: true, cw: true, rf: true, ea: true, sa: true, ra: true, oa: true, mw: true, equip: true, building: true };
+const groupOn = { cd:true, chw: true, cw: true, rf: true, ea: true, sa: true, ra: true, oa: true, mw: true, equip: true, building: true };
 let sel = null, MODE = 'water';
 const VIEW = { target: [-0.4, 9.4, 0], size: 13.4 };
 const focused = () => true;
