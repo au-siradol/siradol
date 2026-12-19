@@ -97,7 +97,7 @@ function mk(geo, pos, key, parent, opt = {}) {
   parent.add(m);
   const role = opt.role || 'equip';
   const group = opt.group || (opt.sys ? SYS_GROUP[opt.sys] : (['struct', 'volume', 'ground'].includes(role) ? 'building' : 'equip'));
-  m.userData = { key, role, finish:opt.finish, sys: opt.sys || null, group, placement, mode: opt.mode || CURM };
+  m.userData = { key, role, sys: opt.sys || null, group, placement, mode: opt.mode || CURM };
   if (opt.edges !== false) {
     const e = new THREE.LineSegments(edges(geo), new THREE.LineBasicMaterial({ transparent: true }));
     m.add(e); m.userData.edges = e;
@@ -146,10 +146,8 @@ box(80, 0.02, 60, [0, gradeY - .01, 0], 'ground', bld, { role: 'ground', click: 
 const geo = (g, pos, key, opt) => mk(g, pos, key, bld, opt);
 const D = { role: 'detail', edges: false };
 // Shared pump components. Dimensions are illustrative, in model metres.
-const finish = color => ({finish:color,edges:false});
-const bluePump=finish(0x154785), redPump=finish(0xc52822), engine=finish(0x852622);
-const graphite=finish(0x303943), metal=finish(0xa4b1bd), pad=finish(0xbcbab5);
-function motor(x,y,z,axis,r,len,k,paint=graphite) {
+const pumpBody={edges:false};
+function motor(x,y,z,axis,r,len,k,paint=D) {
   cyl(r,len,[x,y,z],axis,k,bld,paint);
   for(const sign of [-1,1]) {
     const p=[x,y,z]; p['xyz'.indexOf(axis)]+=sign*(len/2-.02);
@@ -162,32 +160,32 @@ function motor(x,y,z,axis,r,len,k,paint=graphite) {
   }
 }
 function gauge(x,y,z,k) {
-  cyl(.016,.15,[x,y+.07,z],'y',k,bld,metal);
-  cyl(.077,.05,[x,y+.2,z],'z',k,bld,graphite);
-  cyl(.064,.012,[x,y+.2,z+.026],'z',k,bld,finish(0xf9fafb));
-  box(.012,.054,.009,[x+.012,y+.218,z+.034],k,bld,{...graphite,rot:[0,0,-.6]});
+  cyl(.016,.15,[x,y+.07,z],'y',k,bld,D);
+  cyl(.077,.05,[x,y+.2,z],'z',k,bld,D);
+  cyl(.064,.012,[x,y+.2,z+.026],'z',k,bld,pumpBody);
+  box(.012,.054,.009,[x+.012,y+.218,z+.034],k,bld,{...D,rot:[0,0,-.6]});
 }
 function multistage(x,y,z,k,h,port,paint) {
   const r=h*.115;
-  box(3*r,port-r,3*r,[x,y+(port-r)/2,z],k,bld,pad);
+  box(3*r,port-r,3*r,[x,y+(port-r)/2,z],k,bld,pumpBody);
   cyl(r*1.12,r*2,[x,y+port,z],'y',k,bld,paint);
   cyl(r*.65,3*r,[x,y+port,z],'x',k,bld,paint);
   for(const sign of [-1,1]) cyl(r*.87,.032,[x+sign*r*1.5,y+port,z],'x',k,bld,paint);
   const top=h*.74;
-  cyl(r*.85,top-port,[x,y+(top+port)/2,z],'y',k,bld,metal);
+  cyl(r*.85,top-port,[x,y+(top+port)/2,z],'y',k,bld,D);
   for(const t of [port+r,top-.035]) cyl(r,.055,[x,y+t,z],'y',k,bld,paint);
   motor(x,y+h*.87,z,'y',r,h*.26,k);
 }
 function diesel(x,z,k,alongX=false) {
   const point=(d,h,w=0)=>alongX?[x+d,h,z+w]:[x+w,h,z+d];
   const block=(w,h,l,d,y,c,off=0)=>box(alongX?l:w,h,alongX?w:l,point(d,y,off),k,bld,c);
-  block(.74,.8,1.12,0,.62,engine);
-  block(.55,.16,.98,0,1.08,redPump);
-  block(.88,1.02,.16,.68,.68,graphite);
-  for(let i=-3;i<=3;i++) block(.035,.85,.02,.77,.68,metal,i*.105);
-  block(.21,.28,.43,-.2,.36,graphite,.46);
-  cyl(.052,.65,point(.22,1.17,-.29),'y',k,bld,graphite);
-  cyl(.105,.31,point(.22,1.25,-.29),'y',k,bld,metal);
+  block(.74,.8,1.12,0,.62,D);
+  block(.55,.16,.98,0,1.08,pumpBody);
+  block(.88,1.02,.16,.68,.68,D);
+  for(let i=-3;i<=3;i++) block(.035,.85,.02,.77,.68,D,i*.105);
+  block(.21,.28,.43,-.2,.36,D,.46);
+  cyl(.052,.65,point(.22,1.17,-.29),'y',k,bld,D);
+  cyl(.105,.31,point(.22,1.25,-.29),'y',k,bld,D);
 }
 function vessel(x, y, z, key) {
   cyl(0.3, 0.7, [x, y + 0.6, z], 'y', key, bld, { seg: 32 });
@@ -380,22 +378,22 @@ function pumpPair(key,base,z0,x,inlet,outlet,spacing) {
   for(const z of [z0,z0+spacing]) {
     run([[a,low,z],[x,low,z]],suction,key,bld,pipe('cw'));
     if(transfer) {
-      box(1.2,.11,.5,[x+.4,.055,z],key,bld,pad);
-      box(1.16,.05,.47,[x+.4,.135,z],key,bld,graphite);
-      box(.23,.24,.28,[x,.28,z],key,bld,bluePump);
-      cyl(.224,.26,[x,low,z],'x',key,bld,bluePump);
-      cyl(.122,.04,[x-.15,low,z],'x',key,bld,metal);
-      cyl(.095,.32,[x+.26,low,z],'x',key,bld,finish(0xe7a138));
-      box(.44,.2,.28,[x+.68,.25,z],key,bld,graphite);
+      box(1.2,.11,.5,[x+.4,.055,z],key,bld,pumpBody);
+      box(1.16,.05,.47,[x+.4,.135,z],key,bld,D);
+      box(.23,.24,.28,[x,.28,z],key,bld,pumpBody);
+      cyl(.224,.26,[x,low,z],'x',key,bld,pumpBody);
+      cyl(.122,.04,[x-.15,low,z],'x',key,bld,D);
+      cyl(.095,.32,[x+.26,low,z],'x',key,bld,pumpBody);
+      box(.44,.2,.28,[x+.68,.25,z],key,bld,D);
       motor(x+.68,low,z,'x',.18,.56,key);
-    } else multistage(x,base,z,key,roof?1:1.3,low-base,bluePump);
+    } else multistage(x,base,z,key,roof?1:1.3,low-base,pumpBody);
     const discharge=[[b,low,z],[b,high,z]];
     if(!transfer) discharge.unshift([x,low,z]);
     run(discharge,size,key,bld,pipe('cw'));
     const valve=high-(roof ? .21 : .32);
-    cyl(roof ? .066 : .094,.12,[b,valve,z],'y',key,bld,graphite);
-    cyl(roof ? .071 : .1,.04,[b,valve+.104,z],'y',key,bld,bluePump);
-    cyl(.045,.025,[b,valve,z+.09],'z',key,bld,finish(z===z0?0x30ce87:0x929aa3));
+    cyl(roof ? .066 : .094,.12,[b,valve,z],'y',key,bld,D);
+    cyl(roof ? .071 : .1,.04,[b,valve+.104,z],'y',key,bld,pumpBody);
+    cyl(.045,.025,[b,valve,z+.09],'z',key,bld,z===z0 ? pumpBody : D);
   }
   gauge(b,high,z0,key);
 }
@@ -645,23 +643,23 @@ function wetPair(x,z,key,level) {
   const bottom=-3.42,sys=eq?'sew':'sl', line=eq?key:'rs';
   for(const p of [z,-z]) {
     const a=x-.23;
-    cyl(r*1.14,.19,[a,bottom+.11,p],'y',key,bld,bluePump);
+    cyl(r*1.14,.19,[a,bottom+.11,p],'y',key,bld,pumpBody);
     motor(a,bottom+.19+(h-.19)/2,p,'y',r*.86,h-.19,key);
     run([[a,bottom+.11,p],[x,bottom+.11,p],[x,-2.95,p]],T('rs'),line,bld,pipe(sys));
-    for(const side of [-1,1]) cyl(.016,3.15,[x+.09,-1.78,p+side*.105],'y',key,bld,metal);
+    for(const side of [-1,1]) cyl(.016,3.15,[x+.09,-1.78,p+side*.105],'y',key,bld,D);
     const lift= -.19-(bottom+h);
-    cyl(.011,lift,[a,-.19-lift/2,p],'y',key,bld,graphite);
+    cyl(.011,lift,[a,-.19-lift/2,p],'y',key,bld,D);
     for(const offset of [.06,.14,.22]) {
       const link=new THREE.TorusGeometry(.035,.008,4,8);
-      geo(link,[a,bottom+h+offset,p],key,metal);
+      geo(link,[a,bottom+h+offset,p],key,D);
     }
-    box(.52,.06,.085,[x-.095,-.19,p],key,bld,metal);
-    cyl(.105,.16,[x,-.82,p],'y',key,bld,graphite);
-    cyl(.055,.04,[x,-.82,p+.107],'z',key,bld,finish(p>0?0x30ce87:0x929aa3));
+    box(.52,.06,.085,[x-.095,-.19,p],key,bld,D);
+    cyl(.105,.16,[x,-.82,p],'y',key,bld,D);
+    cyl(.055,.04,[x,-.82,p+.107],'z',key,bld,p>0 ? pumpBody : D);
   }
   run([[x,-2.95,-z],[x,level,-z],[x,level,z]],T('rs'),line,bld,pipe(sys));
-  cyl(.009,1.22,[x-.56,-.8,z],'y',key,bld,graphite);
-  cyl(.07,.16,[x-.56,-1.43,z],'y',key,bld,finish(0xffaa23));
+  cyl(.009,1.22,[x-.56,-.8,z],'y',key,bld,D);
+  cyl(.07,.16,[x-.56,-1.43,z],'y',key,bld,D);
 }
 wetPair(17.3,.8,'eqpump',-.5);
 run([[17.3, -2.95, 0.8], [17.3, -0.5, 0.8], [18.5, -0.5, 0.8], [18.5, -0.95, 0.8]], T('eqDis'), 'eqpump', bld, pipe('sew'));
@@ -719,19 +717,19 @@ for (const [k,z] of Object.entries(FP_Z)) {
   const x=-.65, small=k==='fpj', r=small ? .09 : .19;
   const bore=small ? 'jockey' : 'fireHeader';
   const width=small ? .35 : .8;
-  box(width,.09,width,[x,.045,z],k,bld,pad);
-  cyl(r*1.48,.07,[x,.125,z],'y',k,bld,redPump);
+  box(width,.09,width,[x,.045,z],k,bld,pumpBody);
+  cyl(r*1.48,.07,[x,.125,z],'y',k,bld,pumpBody);
   cyl(r*.72,4.4,[x,-1.78,z],'y',k,bld,pipe('fw'));
   for (const y of [-4.08,-4.3,-4.52]) cyl(r,.21,[x,y,z],'y',k,bld,{group:'fp'});
   mk(new THREE.CylinderGeometry(r*.72,r*1.25,.26,24,1,true),[x,-4.75,z],'fsuct',bld,pipe('fw'));
-  cyl(r,.58,[x,.38,z],'y',k,bld,redPump);
-  cyl(r*1.29,.065,[x,.65,z],'y',k,bld,metal);
+  cyl(r,.58,[x,.38,z],'y',k,bld,pumpBody);
+  cyl(r*1.29,.065,[x,.65,z],'y',k,bld,D);
   if (k==='fpd') {
-    box(.4,.36,.38,[x,.81,z],k,bld,engine);
+    box(.4,.36,.38,[x,.81,z],k,bld,D);
     cyl(.06,1.8,[.21,.81,z],'x',k,bld,D);
   } else {
     const h=small ? .43 : .92;
-    motor(x,.68+h/2,z,'y',r*1.25,h,k,redPump);
+    motor(x,.68+h/2,z,'y',r*1.25,h,k,pumpBody);
   }
   const outletZ = k==='fpd' ? z+.42 : z;
   run([[x,.42,z],[x,.42,outletZ],[.6,.42,outletZ],[.6,1.8,outletZ]],T(bore),'fhead',bld,pipe('fw'));
@@ -744,7 +742,7 @@ for (const z of [FP_Z.fpe,FP_Z.fpd+.42,FP_Z.fpj]) {
   cyl(0.11, 0.02, [0.6, 1.5, z + 0.16], 'z', 'fpv', bld, { ...D, seg: 20, group: 'fp' });
 }
 // diesel engine, radiator and day tank behind the diesel pump
-box(1.62,.22,1,[1.5,.11,FP_Z.fpd],'fpd',bld,pad);
+box(1.62,.22,1,[1.5,.11,FP_Z.fpd],'fpd',bld,pumpBody);
 diesel(1.5,FP_Z.fpd,'fpd',true);
 box(0.5, 0.8, 0.4, [2.9, 0.4, 3.0], 'fpd', bld);
 // header → standpipe
@@ -764,26 +762,26 @@ for (const [k,z] of [['fpe',6.75],['fpd',9.35],['fpj',12.25]]) {
   const small=k==='fpj', x=4.25, y=.55;
   run([[7.42,y,z],[x,y,z]],T(small?'jockey':'fireSuction'),'fsuct',bld,pipe('fw'));
   isolate(6.35,y,z,'fsuct','fp');
-  if(small) multistage(x,0,z,k,1.1,y,redPump);
+  if(small) multistage(x,0,z,k,1.1,y,pumpBody);
   else {
     const electric=k==='fpe', length=electric?2.2:3, width=electric?1:1.2;
-    box(width,.12,length,[x,.06,z+length/2-.43],k,bld,pad);
-    box(width-.1,.06,length-.1,[x,.15,z+length/2-.43],k,bld,graphite);
-    cyl(.37,.5,[x,y,z],'z',k,bld,redPump);
-    box(.9,.062,.6,[x,y,z],k,bld,engine);
+    box(width,.12,length,[x,.06,z+length/2-.43],k,bld,pumpBody);
+    box(width-.1,.06,length-.1,[x,.15,z+length/2-.43],k,bld,D);
+    cyl(.37,.5,[x,y,z],'z',k,bld,pumpBody);
+    box(.9,.062,.6,[x,y,z],k,bld,D);
     for(const sign of [-1,1]) {
-      cyl(.16,.32,[x+sign*.36,y,z],'x',k,bld,redPump);
-      cyl(.21,.045,[x+sign*.52,y,z],'x',k,bld,redPump);
-      for(const d of [-.23,0,.23]) cyl(.026,.032,[x+sign*.404,y+.045,z+d],'y',k,bld,metal);
+      cyl(.16,.32,[x+sign*.36,y,z],'x',k,bld,pumpBody);
+      cyl(.21,.045,[x+sign*.52,y,z],'x',k,bld,pumpBody);
+      for(const d of [-.23,0,.23]) cyl(.026,.032,[x+sign*.404,y+.045,z+d],'y',k,bld,D);
     }
-    cyl(.135,.46,[x,y,z+.46],'z',k,bld,graphite);
+    cyl(.135,.46,[x,y,z+.46],'z',k,bld,D);
     if(electric) {
-      motor(x,y,z+1.14,'z',.29,.94,k,redPump);
-      box(.5,.15,.74,[x,.25,z+1.14],k,bld,graphite);
-      box(.32,.18,.32,[x,.89,z+1.14],k,bld,engine);
+      motor(x,y,z+1.14,'z',.29,.94,k,pumpBody);
+      box(.5,.15,.74,[x,.25,z+1.14],k,bld,D);
+      box(.32,.18,.32,[x,.89,z+1.14],k,bld,D);
     } else {
       diesel(x,z+1.24,k);
-      box(.54,.74,.72,[5.37,.37,z+1.08],k,bld,engine);
+      box(.54,.74,.72,[5.37,.37,z+1.08],k,bld,D);
     }
   }
   gauge(3.37,y,z,k);
@@ -830,7 +828,6 @@ const S = {
 const C = c => new THREE.Color(c);
 function baseLook(u) {
   const sc = u.sys ? SYS[u.sys] : null;
-  if(u.finish) return {c:u.finish,o:1,e:0,eo:0};
   switch (u.role) {
     case 'struct': return { c: S.struct[0], o: S.struct[1], e: S.edge, eo: S.structEdge };
     case 'volume': return { c: S.volume[0], o: S.volume[1], e: S.edge, eo: S.structEdge * 0.6 };
@@ -838,11 +835,11 @@ function baseLook(u) {
     case 'detail': return { c: S.detail, o: 1, e: 0, eo: 0 };
     case 'partition': return { c: 0xffffff, o: 0.28, e: 0x9c9488, eo: 0.55 };
     case 'pipe': return { c: sc, o: 1, e: 0, eo: 0 };
-    case 'tank': return { c: 0xe9e5dd, o: 0.16, e: 0x9c9488, eo: 0.8 };
-    case 'oak': return { c: 0xd7ab79, o: 1, e: 0x916e4d, eo: .5 };
-    case 'enamel': return { c: 0x628d81, o: 1, e: 0x36574f, eo: .45 };
-    case 'steel': return { c: 0x454643, o: 1, e: 0x222321, eo: .35 };
-    case 'glass': return { c: 0xd5f4f4, o: .2, e: 0x527574, eo: .7 };
+    case 'tank': return { c: S.equip[0], o: 0.16, e: 0x9c9488, eo: 0.8 };
+    case 'oak': return { c:S.equip[0], o:1, e:S.edge, eo:S.equipEdge };
+    case 'enamel':
+    case 'steel': return { c:S.detail, o:1, e:S.edge, eo:S.equipEdge };
+    case 'glass': return { c:S.equip[0], o:.2, e:S.edge, eo:.7 };
     case 'grease': return { c: 0xffbc39, o: .87, e: 0xc37413, eo: .65 };
     case 'sediment': return { c: 0x946143, o: .78, e: 0x67442a, eo: .35 };
     case 'liquid': return { c: sc, o: 0.3, e: 0, eo: 0 };
@@ -965,7 +962,7 @@ add(AIRP.concat([[18.4, -3.2, 0]]), 'air', W); add(AIRP.concat([[20.6, -3.2, 0]]
 flows.push(new Bubbles(140, 18.2, 20.8, -1.3, 1.3, -3.2, -0.95));
 
 /* ---------- info ---------- */
-const PUMP_NOTE = 'Two pumps shown. Green marks the duty pump and grey marks the standby.';
+const PUMP_NOTE = 'Flow dots follow the duty pump. The second pump is on standby.';
 const INFO = {
   meter: ['Water Meter & Main Valve', 'City water enters the building here. Separate branches fill the domestic and fire tanks. Neither branch supplies the fixtures directly.',
     { Category: 'Plumbing Fixture', Level: 'L01', System: 'City Water', Source: 'City water main' }],
