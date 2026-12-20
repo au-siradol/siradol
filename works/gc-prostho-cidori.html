@@ -24,7 +24,10 @@ canvas#view:active { cursor: grabbing; }
 
 /* the walk from node to building: one track, the three scales named under it */
 .timeline { max-width: 960px; margin: 18px auto 0; }
-.walk { display: flex; align-items: center; }
+.walk { display: flex; align-items: center; gap:12px; }
+.grp {min-height:30px}
+body.page-gc-prostho .grp .col-l:empty {display:none}
+body.page-gc-prostho .grp .col-r {grid-column:1/-1; justify-content:flex-start}
 #zoom { flex: 1; width: 100%; min-width: 0; margin: 0; box-sizing: border-box; }
 .stations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px; }
 .station { border: 0; background: none; padding: 4px 0; cursor: pointer; color: #c4c4c4; justify-self: center; transition: color .25s ease; }
@@ -67,18 +70,13 @@ input[type=range]::-moz-range-track { height: 1px; background: #999; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 [hidden] { display: none !important; }
 
-.reference-notes { max-width: 960px; margin: 6px auto 0; font-size: 11px; line-height: 1.6; color: #666; }
-.reference-notes summary { cursor: pointer; font-size: 10px; color: #444; padding: 3px 0; }
-.reference-notes a { color: inherit; text-underline-offset: 2px; }
-.reference-notes p { max-width: 85em; }
 </style>
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <style>
 /* the page is read without scrolling: the view takes what is left */
 body.page-gc-prostho { padding-bottom: 8px; height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
-body.page-gc-prostho > :is(.study-bar, .canvas-container, .timeline, .panels, .reference-notes) { width: 100%; flex-shrink: 0; }
+body.page-gc-prostho > :is(.study-bar, .canvas-container, .timeline, .panels) { width: 100%; flex-shrink: 0; }
 body.page-gc-prostho .canvas-container { flex: 1 1 0; min-height: 160px; }
-body.page-gc-prostho .reference-notes[open] { max-height: 30dvh; overflow: auto; }
 
 /* proportions taken from the Emerging Grid page (study 09) */
 body.page-gc-prostho { background: #f4f4f4; }
@@ -95,9 +93,25 @@ body.page-gc-prostho .shape-ctl span { font-size: 11px; color: #666; }
 body.page-gc-prostho .panel .note { font-size: 11px; line-height: 1.25; color: #666; }
 body.page-gc-prostho .seg, body.page-gc-prostho .seg button, body.page-gc-prostho .tog { border-color: #b5b5b5; }
 body.page-gc-prostho .seg button.active, body.page-gc-prostho .tog.active { background: #111; color: #fff; border-color: #111; }
-body.page-gc-prostho .reference-notes { margin-top: 24px; font-size: 12px; line-height: 1.45; }
-body.page-gc-prostho .reference-notes summary { font-size: 11px; font-weight: 600; color: #111; padding: 8px 0; }
 @media (max-width: 700px) { body.page-gc-prostho .cols { grid-template-columns: 1fr; } body.page-gc-prostho .col-r { justify-content: flex-start; } }
+</style>
+<style>
+#forceInk {position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);pointer-events:none}
+canvas#view.ready {cursor:crosshair}
+canvas#view.ready:active {cursor:grabbing}
+#forceKey {display:flex;gap:5px 14px;flex-wrap:wrap;font-size:11px;align-items:center}
+#forceKey span::before {content:"";display:inline-block;width:16px;border-top:2px solid var(--ink);margin-right:5px;vertical-align:middle}
+#forceKey .support::before {width:6px;height:6px;border:none;background:var(--ink);border-radius:50%}
+#forceKey:not([hidden]) + #phase {min-height:calc(1.4em + 5px);font-variant-numeric:tabular-nums}
+@media(max-width:820px){#forceKey:not([hidden]) + #phase {min-height:calc(2.8em + 5px)}}
+@media(max-width:520px){#forceKey:not([hidden]) + #phase {min-height:calc(4.2em + 5px)}}
+@media(max-width:370px){#forceKey:not([hidden]) + #phase {min-height:calc(5.6em + 5px)}}
+canvas#view.tail-hover {cursor:grab}
+canvas#view.adjusting {cursor:move}
+body.page-gc-prostho .panel .note {color:#393f48;line-height:1.4}
+body.page-gc-prostho .grp[data-range=building] .cols {grid-template-columns:1fr}
+body.page-gc-prostho .grp[data-range=building] .col-l {display:none}
+body.page-gc-prostho .grp[data-range=building] .btn-row {flex-wrap:wrap;justify-content:flex-start}
 </style>
 </head>
 <body class="study-page page-gc-prostho">
@@ -112,27 +126,28 @@ body.page-gc-prostho .reference-notes summary { font-size: 11px; font-weight: 60
 
 <div class="canvas-container">
   <canvas id="view" tabindex="0"></canvas>
+  <canvas id="forceInk" aria-hidden="true" hidden></canvas>
 </div>
 
 <div class="timeline">
   <div class="walk">
-    <input type="range" autocomplete="off" id="zoom" min="0" max="1" step="0.002" value="0" aria-label="Zoom out from the node to the building">
+    <input type="range" autocomplete="off" id="zoom" min="0" max="1" step="0.002" value="0" aria-label="Assembly sequence from joint to building">
   </div>
   <div class="stations" id="stations">
-    <button type="button" class="station" data-z="0.3" data-r="joint" aria-label="Node, 60 mm">
+    <button type="button" class="station" data-z="0.3" data-r="joint" aria-label="Cidori joint, 60 mm timber">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
         <path d="M10 2.5h4v19h-4z"/><path d="M2.5 10h19v4h-19z"/><circle cx="12" cy="12" r="1.6"/>
-      </svg><span class="lab">Node</span>
+      </svg><span class="lab">Joint</span>
     </button>
-    <button type="button" class="station" data-z="0.55" data-r="splice" aria-label="Splice, 500 mm">
+    <button type="button" class="station" data-z="0.58" data-r="splice" aria-label="Splice between two units">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
         <path d="M2.5 10h8.8v4H2.5zM12.7 10h8.8v4h-8.8z"/><path d="M6 12h12" stroke-width="2.2"/><circle cx="8.5" cy="12" r=".6"/><circle cx="15.5" cy="12" r=".6"/>
       </svg><span class="lab">Splice</span>
     </button>
-    <button type="button" class="station" data-z="1" data-r="building" aria-label="Space, 22 m">
+    <button type="button" class="station" data-z="1" data-r="building" aria-label="Building, full lattice">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1">
         <path d="M3 20.5h18M4 19.5V8h16v11.5"/><path d="M8 8v11.5M12 8v11.5M16 8v11.5M4 11.8h16M4 15.6h16"/>
-      </svg><span class="lab">Space</span>
+      </svg><span class="lab">Building</span>
     </button>
   </div>
 </div>
@@ -144,7 +159,7 @@ body.page-gc-prostho .reference-notes summary { font-size: 11px; font-weight: 60
       <div class="cols">
         <div class="col-l">
         </div>
-        <div class="col-r btn-row"><button class="tog" type="button" data-for="jx">X-ray the node</button><button class="tog" type="button" id="recheck" title="Sample every stick on a 2 mm grid at 41 steps of the assembly again">Re-run the check</button></div>
+        <div class="col-r btn-row"><button class="tog active" type="button" data-for="jx" aria-pressed="true">Isolate joint</button><button class="tog active" type="button" data-for="contact" aria-pressed="true">Contact faces</button><button class="tog" type="button" id="recheck" title="Sample every stick on a 2 mm grid at 41 steps of the assembly again">Check for clashes</button></div>
       </div>
     </div>
     <div class="grp" data-range="splice" hidden>
@@ -161,27 +176,21 @@ body.page-gc-prostho .reference-notes summary { font-size: 11px; font-weight: 60
         <div class="col-r btn-row">
           <button class="tog active" type="button" data-for="bs">Floors &amp; stairs</button>
           <button class="tog active" type="button" data-for="bw">Concrete walls</button>
-          <button class="tog" type="button" data-for="lp">Load path</button>
+          <button class="tog" type="button" id="resetForce" hidden>Clear force</button>
         </div>
       </div>
+    </div>
+    <div id="forceKey" hidden>
+      <span style="--ink:#c1331e">Compression</span><span style="--ink:#045abb">Tension</span><span style="--ink:#693ba0">Shear dominant</span>
+      <span class="support" style="--ink:#006849">Opposing reaction</span><span class="support" style="--ink:#995300">Reverse reaction</span>
     </div>
     <p class="note" id="phase"></p>
   </section>
 </div>
 <div class="sr" aria-hidden="true">
-  <input type="checkbox" id="jx"><input type="checkbox" id="bs" checked><input type="checkbox" id="bw" checked><input type="checkbox" id="lp">
+  <input type="checkbox" id="jx" checked><input type="checkbox" id="contact" checked><input type="checkbox" id="bs" checked><input type="checkbox" id="bw" checked>
 </div>
 
-<details class="reference-notes" id="refs">
-  <summary>Structure &amp; references</summary>
-  <p><b>The question.</b> The building is a toy&rsquo;s joint made large. Zoom out from one node to the whole building and ask what the joint had to give up at each scale. The node gives up wood. The splice lets in a little steel. The lattice shares its work with concrete floors and a steel stair.</p>
-  <p><b>Node.</b> Cidori is a toy from Hida Takayama. Its notched sticks lock when one of them is turned, with no nail or metal. Here the stick is 60&times;60&nbsp;mm and 2&nbsp;m or 4&nbsp;m long. The cut is read off a SketchUp model of the toy (sticks 40&nbsp;mm), scaled 1.5 to the building&rsquo;s stick. Its steps match the assembly sheet 構件組裝分解圖: the post (構件1), a beam (構件2), a second beam (構件3), then the first beam turned (回転). The first part of the slider plays it. Inside the node the post keeps half its section below the centre and a quarter above it. The first beam keeps only a round rod, &Oslash;30&nbsp;mm or half the stick, set in one quarter of its section, and it turns about that rod, not about its own centre. The second beam keeps one quarter. The first beam comes in turned a quarter back, so its stick hangs half a stick low; the second beam slides in over the rod; a quarter turn about the rod lifts the first beam&rsquo;s stick into line, across the second beam&rsquo;s way out. Every stick passes its load through what is left of its section, wood pressing on wood: a quarter for the post and the second beam, a fifth for the rod. The overlap check samples every stick on a 2&nbsp;mm grid at 41 steps of the assembly and finds none. The detail is positioned at a node in the reconstructed third-floor lattice; its exact location in the built structure is unverified.</p>
-  <p><b>Splice and units.</b> The sheet 構件組裝分解圖 shows the lattice made in units 2,000&times;2,000&times;3,000&nbsp;mm, whose sticks run on half a module past the outer nodes. Units are set side by side, and the ends that meet are joined between two nodes (構件接合部). The joint drawing (側面図, 伏図) gives the splice: nodes 500&nbsp;mm apart, 440&nbsp;mm clear, the butt in the middle. Each end is slotted 15&nbsp;mm at mid-height (22.5&nbsp;mm of wood above and below) for 190&nbsp;mm. A keyaki connector (連接材, 光叶榉树) 380&nbsp;mm long and 15&nbsp;mm thick, starting 30&nbsp;mm from each node face, lies in both slots. Four drift pins (ドリフトピン) &Oslash;10&times;60, hot-dip galvanized, go down through both, at 60 and 130&nbsp;mm from the butt; the assembly sheet calls them bolts (螺栓). The connector is drawn red, as on the assembly sheet: it is the piece that joins one unit to the next. Pushed, the splice needs nothing: wood bears on wood. Pulled or bent, the butt opens, and only the connector and pins keep it together. The connector&rsquo;s width is read as the stick&rsquo;s 60&nbsp;mm. Where the unit lines fall in the whole building is not drawn; the two units shown are placed so that the close-up splice is one of their joints. The movements are drawn exaggerated.</p>
-  <p><b>Load path.</b> The reconstructed lattice is analysed as a space frame of half-metre segments. Every stick is a 60&times;60&nbsp;mm beam that can push, pull, bend both ways and twist. Posts stand pinned on the footing. The lattice rests on the 2F and 3F floors where they reach it, and the ceiling band hangs from the 2F slab. The floors and the roof also hold those points sideways. The 2F screens round the core stair are taken to stand on its concrete (my reading). The colour is how much of its strength a stick uses: its push or pull against what the node can carry (about 16&nbsp;kN, through the quarter of the post left in the node), plus its bending against what the stick can carry (about 0.79&nbsp;kNm). The frame equations are solved by conjugate gradients (an answer refined step by step until what is left over is a billionth of the load) when the page is built, and the result is stored in the page. The case shown is the lattice&rsquo;s own weight. The checks: what is left over, that the footing and floors carry exactly the total weight, and that the same solver run on one slice gives the plane-frame answers. Assumed: Japanese cedar E&nbsp;7,000&nbsp;N/mm&sup2;, bending strength 22&nbsp;N/mm&sup2;. Loads are the sticks&rsquo; own weight (4&nbsp;kN/m&sup3;) and the roof at 2&nbsp;kN/m&sup2;, over 500&nbsp;mm on each top node. These are teaching values, not the engineer&rsquo;s. Results depend on these assumed supports and are not a safety assessment of the real building.</p>
-  <p><b>Assumed wood for the node.</b> Japanese cedar, crushing about 18&nbsp;N/mm&sup2;. These are teaching estimates, not Jun Sato&rsquo;s test values.</p>
-  <p><b>Model accuracy.</b> This is a reconstruction from published raster plans and a section, not an as-built model. The 60&times;60&nbsp;mm timber section is documented by <a href="https://kkaa.co.jp/en/project/gc-prostho-museum-research-center/" target="_blank" rel="noopener">Kengo Kuma &amp; Associates</a>. Building dimensions, floor levels, roof pitch and eaves are scaled estimates. The roof has a high western portion, a sloping eastern portion and a tapered front canopy. Slab thickness, stair riser counts, plate thicknesses and connections remain approximate. The stair beside the tall void is reconstructed with three runs and two turns, returning west to the laboratory. The rear service stair starts on the southern run, turns on the western landing, and arrives on the northern run at the eastern corridor; a narrow well separates the runs. Positions and widths were re-registered to the user-supplied full-resolution 1F–3F plans using the 500 mm grid; exact riser counts and dimensions remain unverified. The lattice volume is cut by three drawings at once: each storey&rsquo;s plan, and the north and east elevations row by row, so the front and east faces flare outward as they rise. Horizontal sticks run on 440&nbsp;mm past the last node on the outside faces, capped white (drawn only, not in the analysis). The upper void closes approximately where shown in section; its depth is inferred, not measured. Individual plan dots still require verification against construction drawings. No numerical accuracy tolerance has been verified. The principal concrete envelope, the electrical-room return seen in section and the lift shaft are shown. Interior partitions and the basement are omitted. Concrete walls and floors form the solid building portion; individual wall reinforcement and load shares are not established by these architectural drawings. Wall thicknesses and opening heights are illustrative. The timber analysis still uses prescribed supports: adding visible concrete walls does not create a coupled concrete-and-timber analysis. Floor levels are reconstructed as 1F +0.00 m, 2F +3.50 m and 3F +6.50 m by comparison with the section grid; the raster dimension text is not fully legible. Slabs are drawn 250 mm thick, and lift walls 150 mm thick, as model assumptions. The analysis uses this reconstructed timber grid with assumed supports; the separately drawn steel stair is not included in the timber solver; it does not validate the reconstructed roof or stair geometry.</p>
-  <p>Drawings: <a href="https://forgemind.net/media/隈研吾-春日井市齒科博物館研究中心-日本傳統cidori工/" target="_blank" rel="noopener">Published plans and detailed section</a>. References: <a href="https://www.architecturelab.net/gc-prostho-museum-research-center-kengo-kuma-and-associates/" target="_blank" rel="noopener">ArchitectureLab</a> &middot; <a href="https://www.archdaily.com/199442/gc-prostho-museum-research-center-kengo-kuma-associates" target="_blank" rel="noopener">ArchDaily</a> (plans and section). Area 626&nbsp;m&sup2;, 2010, structural engineer Jun Sato. The photographs are by Daici Ano and are not reproduced here.</p>
-</details>
 
 <script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
 <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -197,8 +206,11 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0xffffff);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 800);
+const camera = new THREE.OrthographicCamera(-1,1,1,-1,0.01,200);
+let span=0.5, minWidth=0.75;
 const controls = new THREE.OrbitControls(camera, canvas);
+controls.minZoom=0.2;
+controls.maxZoom=24;
 controls.enableDamping = true;
 controls.dampingFactor = 0.12;
 scene.add(new THREE.HemisphereLight(0xffffff, 0xa89a80, 0.78));
@@ -209,11 +221,17 @@ const fill = new THREE.DirectionalLight(0xffffff, 0.18);
 fill.position.set(-8, 3, -5);
 scene.add(fill);
 
+function frameView(){
+  const aspect=Math.max(1,canvas.clientWidth)/Math.max(1,canvas.clientHeight);
+  const y=Math.max(span,minWidth/aspect)/2;
+  camera.left=-y*aspect; camera.right=y*aspect;
+  camera.top=y; camera.bottom=-y;
+  camera.updateProjectionMatrix();
+}
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  frameView();
 }
 window.addEventListener('resize', resize);
 
@@ -247,7 +265,9 @@ const START = 400;                          // how far the moving pieces start, 
 
 const J = new THREE.Group();
 scene.add(J);
-const armMats = [], nodeMats = [];
+const armMats = [];
+const armEdges = lineMat.clone();
+armEdges.depthWrite=false;
 const edgeOf = (g) => new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), lineMat);
 function solid(g, mat, at) {
   // a node piece in mm, placed at `at` (mm)
@@ -262,12 +282,13 @@ function member(color, ax, node) {
   const armMat = new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 1, side: THREE.DoubleSide });
   const nodeMat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
   armMats.push(armMat);
-  nodeMats.push(nodeMat);
+
   const len = (ARM - HS) * S, c = (HS + (ARM - HS) / 2) * S, w = STICK * S;
   for (const sgn of [-1, 1]) {
     const d = { x: w, y: w, z: w };
     d[ax] = len;
     const m = boxMesh(d.x, d.y, d.z, armMat);
+    m.children[0].material=armEdges;
     m.position[ax] = sgn * c;
     grp.add(m);
     if (sgn > 0) grp.userData.plusArm = m;
@@ -343,7 +364,7 @@ function netSections() {
   return { post: post / full, bx: bx / full, bz: bz / full };
 }
 // The cut is fixed, so its check is run once when the page is built and stored
-// here; opening the page does not repeat 17 million samples. "Re-run the check"
+// here; opening the page does not repeat 17 million samples. "Check for clashes"
 // repeats it a step at a time without freezing the page. If the cut above is
 // ever changed, re-run it and update these figures.
 const JOINT_CHECKED = { ov: { hits: 0, worst: -1 }, ns: { post: 0.25, bx: 0.1964, bz: 0.25 } };
@@ -370,18 +391,73 @@ function rerunCheck() {
   setTimeout(stepOnce, 0);
 }
 
-function setJoint(t) {
+// Highlight selected mating faces, in joint-local millimetres. A tangent
+// between the round neck and a plane has no finite area in this model.
+function contactPatch(name,color){
+  const geometry=new THREE.BufferGeometry();
+  const vertices=new THREE.BufferAttribute(new Float32Array(8*3),3);
+  geometry.setAttribute('position',vertices);
+  geometry.setIndex([0,1,2,0,2,3,0,3,4,0,4,5,0,5,6,0,6,7]);
+  const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    color,side:THREE.DoubleSide,transparent:true,opacity:0.83,depthTest:false,depthWrite:false
+  }));
+  mesh.name=name;
+  mesh.renderOrder=12;
+  mesh.frustumCulled=false;
+  J.add(mesh);
+  return points=>{
+    mesh.visible=points.length>=3;
+    if(!mesh.visible)return;
+    points.forEach(([x,y,z],i)=>vertices.setXYZ(i,x*S,y*S,z*S));
+    vertices.needsUpdate=true;
+    geometry.setDrawRange(0,(points.length-2)*3);
+  };
+}
+const postFace=contactPatch('post-shoulder',0xce4726);
+const seatFace=contactPatch('notch-seat',0xce4726);
+const lockFace=contactPatch('locking-shoulder',0xce4726);
+// Clip the rotating beam shoulder against the rectangular cheek of the
+// second beam on x = -HS. The round neck is the centre of rotation.
+function lockingPolygon(angle){
+  if(angle<=-Math.PI/2)return [];
+  const c=Math.cos(angle),s=Math.sin(angle);
+  let poly=[[-HS,-HS],[HS,-HS],[HS,HS],[-HS,HS]].map(([y,z])=>[
+    ROD.y+c*(y-ROD.y)-s*(z-ROD.z), ROD.z+s*(y-ROD.y)+c*(z-ROD.z)
+  ]);
+  for(const distance of [p=>p[0],p=>HS-p[0],p=>p[1]+HS,p=>HS-p[1]]){
+    const clipped=[];
+    poly.forEach((p,i)=>{
+      const q=poly[(i+1)%poly.length],a=distance(p),b=distance(q);
+      if(a>=0)clipped.push(p);
+      if((a>=0)!==(b>=0))clipped.push(p.map((v,k)=>v+(q[k]-v)*a/(a-b)));
+    });
+    poly=clipped;
+  }
+  return poly.map(([y,z])=>[-HS,y,z]);
+}
+function updateContacts(P,z){
+  const show=z<0.36 && document.getElementById('contact').checked;
+  const lo=P.bz-HS;
+  postFace(show && lo<0 && P.cx<=-HS ?
+    [[HS,-HS,lo],[HS,0,lo],[HS,0,0],[HS,-HS,0]]:[]);
+  seatFace(show && P.cx>-HS ?
+    [[-HS,0,-HS],[P.cx,0,-HS],[P.cx,0,0],[-HS,0,0]]:[]);
+  lockFace(show && P.cx===0 ? lockingPolygon(P.th):[]);
+}
+document.getElementById('contact').addEventListener('change',()=>update(false));
+function setJoint(t,z) {
   const P = pose(t), c = Math.cos(P.th), sn = Math.sin(P.th);
   // B turns about its rod: place the group so the rod stays put
   jBx.rotation.set(P.th, 0, 0);
   jBx.position.set(0, (ROD.y - (c * ROD.y - sn * ROD.z)) * S, (ROD.z - (sn * ROD.y + c * ROD.z) + P.bz) * S);
   jBz.position.set(P.cx * S, 0, 0);
+  updateContacts(P,z);
 }
 function jointText(t) {
-  if (t < 0.3) return '<b>1&ndash;2.</b> The post stands. The first beam comes in from the front. At the node it is only a round rod, and the stick is turned a quarter back, so it hangs half a stick low.';
-  if (t < 0.65) return '<b>3.</b> The second beam slides in from the side, over the rod, into the post&rsquo;s notch.';
-  if (t < 1) return '<b>4.</b> The first beam is turned a quarter (回転) about its rod. Its stick rises into line.';
-  return '<b>Locked.</b> The turned stick now stands across the second beam&rsquo;s way out, and every piece holds the others. No nail or metal in the node. Keep zooming out: the metal comes in at the splice.';
+  if(t<0.3) return '<b>First beam.</b> Slide the round neck into the notch in the upright post.';
+  if(t<0.65) return '<b>Second beam.</b> Slide the second beam over the round neck and into the remaining space.';
+  if(t<1) return '<b>Quarter turn.</b> Rotate the first beam 90&deg; about its round neck to lock the second beam in place.';
+  return '<b>Cidori joint.</b> Three 60 &times; 60 mm timbers interlock without metal fasteners.';
 }
 // what the overlap check last found, for the note under the buttons
 function checkStatus() {
@@ -393,9 +469,16 @@ function jointReadout() {
   if (range === 'joint') document.getElementById('phase').innerHTML = phaseText('joint', +document.getElementById('zoom').value);
 }
 document.getElementById('recheck').addEventListener('click', rerunCheck);
-document.getElementById('jx').addEventListener('change', e => {
-  for (const m of armMats) { m.opacity = e.target.checked ? 0.12 : 1; m.depthWrite = !e.target.checked; }
-});
+function showJoint(z){
+  const isolate=document.getElementById('jx').checked;
+  const focus=isolate ? 1-ease(clamp01((z-0.31)/0.07)) : 0;
+  for(const m of armMats){
+    m.opacity=1-0.72*focus;
+    m.depthWrite=focus===0;
+  }
+  armEdges.opacity=0.5-0.24*focus;
+}
+document.getElementById('jx').addEventListener('change',()=>update(false));
 
 /* ---------- instanced sticks (the lattice) ---------- */
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -406,16 +489,13 @@ function instanced(color, n) {
   return m;
 }
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
-function fillInstances(mesh, list, dir, g) {
-  const L = (g + STICK) * S, w = STICK * S;
-  _s.set(dir === 'x' ? L : w, dir === 'y' ? L : w, dir === 'z' ? L : w);
-  list.forEach((p, i) => {
-    _p.set(p[0] * S, p[1] * S, p[2] * S);
-    _m.compose(_p, _q, _s);
-    mesh.setMatrixAt(i, _m);
+function fillInstances(mesh, list) {
+  list.forEach(([x,y,z,w,h,d],i)=>{
+    _p.set(x*S,y*S,z*S); _s.set(w*S,h*S,d*S);
+    _m.compose(_p,_q,_s); mesh.setMatrixAt(i,_m);
   });
-  mesh.count = list.length;
-  mesh.instanceMatrix.needsUpdate = true;
+  mesh.count=list.length;
+  mesh.instanceMatrix.needsUpdate=true;
 }
 
 /* ---------- the building's grid ---------- */
@@ -424,16 +504,22 @@ function fillInstances(mesh, list, dir, g) {
 // section), v from the front wall (v = 0, the street side) to the back.
 // Negative v is the canopy over the forecourt. Each plan was registered to
 // its outer walls, so the storeys agree to about one module.
+// Plan interpretation: align the electrical-room strip with the outside
+// face (v=4). Use the nearest clear grid line (v=12) along the north
+// edge of the rear stair on both plans. Exclude tread and direction
+// graphics inside the runs and the continuation into the exit corridor.
+// Register the three plan crops to one 500 mm lattice. In particular,
+// the east glazing line at u=43 crosses timber, not a missing bay.
+// Keep the tall gallery void open until the section shows its head.
 const PLANS = [
   { name: '1F', u0: 0, v0: -2, h: [0, 7], rows: [
     '...............oo............................',
-    '.............oooo............................',
-    '.............oooooooooooooooooooooooooooooooo',
-    '........oooooooo............ooooooooooooooooo',
+    '............ooooooooooooooooooooooooooooooooo',
+    '........oooooooo...........oooooooooooooooooo',
+    '...........................oooooooooooooooooo',
     '............................ooooooooooooooooo',
-    'oo..........................ooooooooooooooooo',
     'ooo............................oooooooooooooo',
-    'ooooooooo...............................ooooo',
+    'ooooooooo..............................oooooo',
     '........ooo..............................oooo',
     '........oooo.............................oooo',
     '........oooo.............................oooo',
@@ -441,39 +527,40 @@ const PLANS = [
     '........ooo..............................oooo',
     '........oo...............................oooo',
     '........o...............................ooooo',
-    '........o..................oooooo.......ooo.o',
-    '..................ooooooo.......oo......ooo.o',
-    '................................oo......ooo.o',
-    '...............................ooo......ooo.o',
-    '.....................ooo.......oooo.oo.oooo.o',
-    '................................ooooooooooo.o',
-    '...............................oooooooooooo.o',
-    '............................................o',
+    '........o.........oooooo...oooooo.......ooooo',
+    '...............................ooo......ooooo',
+    '...............................ooo......ooooo',
+    '...............................ooo......ooooo',
+    '...............................oooo.oo.oooooo',
+    '...............................oooooooooooooo',
+    '...............................oooooooooooooo',
+    '...............................oooooooooooooo',
+    '..........................................ooo',
   ] },
   { name: '2F', u0: 0, v0: -3, h: [7, 13], rows: [
     '.oooooo.......................................',
     'oooooooooooo..................................',
     'oooooooooooooooooooooooooooooooooooooooooooooo',
-    '................................oooooooooooooo',
-    '.......o........................oooooooooooooo',
-    '.......o........................oooooooooooooo',
+    '...............................ooooooooooooooo',
+    '.......o.......................ooooooooooooooo',
+    '.......o.......................ooooooooooooooo',
     '.......o.......................ooooooooooooooo',
     '.......o......................oooooooooooooooo',
     '.......o.....................ooooo......oooooo',
     '.......o...................oooooo........ooooo',
     '.......o...................oooooo........ooooo',
     '.......o...................oooooo........ooooo',
-    '.......o...................ooo.oo........ooooo',
+    '.......o...................oooooo........ooooo',
     '...........................oo..oo........ooooo',
     '...........................oo..oo........ooooo',
+    '..................oooooo.......oo........ooooo',
     '...............................oo........ooooo',
-    '..................oooooo........oo.......oo.oo',
-    '................................oo.......oo.oo',
-    '................................oo......ooo.oo',
-    '...................ooooo........ooo.....ooo.oo',
-    '.......................o........ooooooooooo.oo',
-    '.......................o........ooooooooooo.oo',
-    '............................................oo',
+    '...............................ooo.......ooooo',
+    '...............................ooo......oooooo',
+    '...............................oooo....ooooooo',
+    '...............................ooooooooooooooo',
+    '...............................ooooooooooooooo',
+    '...............................ooooooooooooooo',
     '.......................................ooooooo',
   ] },
   { name: '3F', u0: 0, v0: -5, h: [13, 18], rows: [
@@ -484,24 +571,24 @@ const PLANS = [
     'ooooooooooooooooooooooooooooooooooooooooooooooo.',
     '...............................oooooooooooooooo.',
     '........oooooooo....oooooooo..ooooooooooooooooo.',
-    '........oo................oo..o.ooooooooooooooo.',
+    '........oo................oo..ooooooooooooooooo.',
     '.............................oooooooooooooooooo.',
     '............................ooooooooooooooooooo.',
     '...........................oooooooooooooooooooo.',
     '...............................oooooooooooooooo.',
     '...............................ooooo...oooooooo.',
     '...........................oo..ooooo...oooooooo.',
-    '...........................oo..oooo.....ooooooo.',
     '...........................oo..ooooo...oooooooo.',
-    '...............................ooooo...oooooooo.',
+    '...........................oo..ooooo...oooooooo.',
     '...............................oooooooooooooooo.',
-    '................................ooooooooooo.ooo.',
-    '................................ooooooooooo.ooo.',
-    '................................ooooooooooo.ooo.',
-    '................................ooooooooooo.ooo.',
-    '................................ooooooooooo.ooo.',
-    '................................oooooooooooooooo',
-    '............................................ooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
+    '...............................oooooooooooooooo.',
     '...................................oooooooooooo.',
   ] },
 ];
@@ -511,8 +598,8 @@ const CEILING = { u: [9, 33], v: [0, 12], h: [5, 6] };
 const MOD = 500, U_OFF = 0.45, V_OFF = 0.1;  // a post's offset from the wall faces, in modules
 const toX = u => (u + U_OFF) * MOD, toZ = v => (v + V_OFF) * MOD;
 const BLD = { x: 21700, z: 9550 };            // approximate outer-wall dimensions scaled from raster plans
-// Floor levels (top of slab), read off the section: 8.05 px per 500 mm
-const LV = { f1: 0, f2: 3500, f3: 6500, roof: 9500 };
+// Published storey heights from Competitionline, relative to the gallery floor.
+const LV = { f1: 0, f2: 3480, f3: 6480, roof: 9500 };
 
 // The close-up: one node inside the 3F lattice, and the beam running east from it
 const NODE = { u: 40, v: 2, h: 15 };
@@ -531,36 +618,58 @@ J.position.copy(NODE_W);
 const SP = new THREE.Group();
 scene.add(SP);
 SP.position.set(NODE_W.x + MOD / 2 * S, NODE_W.y, NODE_W.z);
-const SPL = { key: 380, keyH: 15, keyT: 60.4, pins: [60, 130], pinR: 5, pinL: 64, end: 220 };
+const SPL = { key: 380, keyH: 15, keyT: STICK, pins: [60, 130], pinR: 5, pinL: STICK, end: 220 };
 const KEY_RED = 0xc0392b, UNIT_B_COL = 0xe9dcc0;
 const keyMat = new THREE.MeshLambertMaterial({ color: KEY_RED });
 const pinMat = new THREE.MeshLambertMaterial({ color: 0x8d939b });
+// Extrude in XZ, with the same circular profile as the vertical pins.
+function drilledLayer(x0,x1,width,bottom,top,mat) {
+  const shape=new THREE.Shape();
+  shape.moveTo(x0,-width/2);
+  shape.lineTo(x1,-width/2);
+  shape.lineTo(x1,width/2);
+  shape.lineTo(x0,width/2);
+  shape.closePath();
+  for(const sign of [-1,1]) for(const offset of SPL.pins) {
+    const x=sign*offset;
+    if(x<=x0 || x>=x1) continue;
+    const bore=new THREE.Path();
+    bore.absarc(x,0,SPL.pinR,0,2*Math.PI,true);
+    shape.holes.push(bore);
+  }
+  const geo=new THREE.ExtrudeGeometry(shape,{depth:top-bottom,bevelEnabled:false,curveSegments:16});
+  geo.rotateX(Math.PI/2);
+  geo.scale(S,S,S);
+  const m=new THREE.Mesh(geo,mat);
+  m.position.y=top*S;
+  return m;
+}
 function spHalf(sign, color) {
-  // one unit's stick end, see-through so the connector shows
-  const mat = new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false });
-  const st = boxMesh(SPL.end * S, STICK * S, STICK * S, mat);
-  st.position.x = sign * SPL.end / 2 * S;
-  const g = new THREE.Group();
-  g.add(st);
+  const mat = new THREE.MeshLambertMaterial({color,transparent:true,opacity:0.4,depthWrite:false,side:THREE.DoubleSide});
+  const g=new THREE.Group(), end=sign*SPL.end, shoulder=sign*SPL.key/2;
+  for(const [a,b,lo,hi] of [[0,end,-HS,-SPL.keyH/2],[0,end,SPL.keyH/2,HS],[shoulder,end,-SPL.keyH/2,SPL.keyH/2]])
+    g.add(drilledLayer(Math.min(a,b),Math.max(a,b),STICK,lo,hi,mat));
   SP.add(g);
   return g;
 }
 const spL = spHalf(-1, COL.post), spR = spHalf(1, UNIT_B_COL);
-SP.add(boxMesh(SPL.key * S, SPL.keyH * S, SPL.keyT * S, keyMat));   // in unit A's slot
+SP.add(drilledLayer(-SPL.key/2,SPL.key/2,SPL.keyT,-SPL.keyH/2,SPL.keyH/2,keyMat));
 const spPins = new THREE.Group();
 SP.add(spPins);
 for (const sg of [-1, 1]) for (const x of SPL.pins) {
-  const pin = new THREE.Mesh(new THREE.CylinderGeometry(SPL.pinR * S, SPL.pinR * S, SPL.pinL * S, 20), pinMat);
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(SPL.pinR * S, SPL.pinR * S, SPL.pinL * S, 32), pinMat);
   pin.position.x = sg * x * S;
   spPins.add(pin);
 }
-const SPLICE_TEXT = 'The splice joins two units. Unit A&rsquo;s stick carries a red keyaki connector in its slot; unit B&rsquo;s stick slides onto it until the ends butt; four steel drift pins go down through both. Pushed, wood bears on wood and the pins carry nothing. Pulled or bent, the butt would open, and only the connector and the pins hold it: this is where the metal is needed.';
 function setSplice(z) {
   // over the zoom 0.38..0.48 unit B's end slides in; 0.49..0.57 the pins go down
   const e1 = ease(clamp01((z - 0.38) / 0.1)), e2 = ease(clamp01((z - 0.49) / 0.08));
   spR.position.x = (1 - e1) * 0.3;
   spPins.position.y = (1 - e2) * 0.14;
   spPins.visible = e2 > 0.01;
+  const reveal=ease(clamp01((z-0.36)/0.03));
+  spR.visible=reveal>0;
+  for(const layer of spR.children)layer.material.opacity=0.4*reveal;
 }
 
 /* ---------- the building: lattice, floors, stairs ---------- */
@@ -602,15 +711,22 @@ function slab(x0, x1, z0, z1, top, t, holes = [], outline = null) {
 // Basement intentionally omitted from this teaching view.
 // Registration on user-supplied 3000x2800 plan: approximately 40 px/m.
 // 2F facade origin (418,1290); stair box (770,1543)..(882,1647).
-const CORE = { x: [8800, 11600], z: [6325, 8925], landing: 1000, gap: 250 };
+const CORE = { x: [8800, 11600], z: [6325, 8925], landing: 1120, gap: 250 };
 // 3F facade origin (1751,1274); stair box (2277,1374)..(2357,1514).
-const STEEL_ST = { x: [13150, 15150], z: [2500, 6000], width: 1100 }; // three-run return around a well; raster-plan reconstruction
+const STEEL_ST = { x: [13150, 15150], z: [2500, 6000], width: 1050, upper: 1075, lower: 1175 }; // three-run return around a well; raster-plan reconstruction
 const LIFT = { x:[13250,15250], z:[7400,9200], wall:150, door:900, doorHeight:2100 };
-const liftHole=[LIFT.x[0]+LIFT.wall,LIFT.x[1]-LIFT.wall,LIFT.z[0]+LIFT.wall,LIFT.z[1]-LIFT.wall];
+const liftHole=[...LIFT.x,...LIFT.z];
 const SLAB_X = 15300;                          // 2F and 3F: the rooms' east wall (plans), at the hollow
+// Roof profile traced from section: high western portion, falling eastward.
+// The front eave follows the tapered canopy in plan, not a full-width rectangle.
+// Breakpoint, eave and thickness are raster estimates, not surveyed dimensions.
+const ROOF = { knee: 15000, east: toX(47), high: LV.roof, low: 9000, thickness: 150 };
+function roofHeight(x) {
+  return ROOF.high - (ROOF.high - ROOF.low) * Math.max(0, Math.min(1, (x - ROOF.knee) / (ROOF.east - ROOF.knee)));
+}
 // an opening only where a stair arrives from below
 slab(0, BLD.x, 0, BLD.z, LV.f1, 250);
-slab(0, SLAB_X, 0, BLD.z, LV.f2, 250, [[CORE.x[0], CORE.x[1], CORE.z[0], CORE.z[1]],liftHole]);
+slab(0, SLAB_X, 0, BLD.z, LV.f2, 250, [[...CORE.x,...CORE.z],liftHole]);
 // The upper floor stops at the west side of the stair bay in section.
 const floor3Outline=[[0,0],[SLAB_X,0],[SLAB_X,STEEL_ST.z[0]],[STEEL_ST.x[0],STEEL_ST.z[0]],
   [STEEL_ST.x[0],STEEL_ST.z[1]],[SLAB_X,STEEL_ST.z[1]],[SLAB_X,BLD.z],[0,BLD.z]];
@@ -619,6 +735,7 @@ slab(0,SLAB_X,0,BLD.z,LV.f3,250,[liftHole],floor3Outline);
 // towards the service corridor; wall/door dimensions are scaled estimates.
 const liftGroup=new THREE.Group();liftGroup.name='lift-shaft';fabric.add(liftGroup);
 function liftWall(x0,x1,z0,z1,y0,y1){
+ if(y1===LV.roof)y1=roofHeight(x1)-ROOF.thickness;
   const m=boxMesh((x1-x0)*S,(y1-y0)*S,(z1-z0)*S,liftMat,false);
   m.position.set((x0+x1)/2*S,(y0+y1)/2*S,(z0+z1)/2*S);liftGroup.add(m);
 }
@@ -628,6 +745,7 @@ function liftWall(x0,x1,z0,z1,y0,y1){
  liftWall(a,b-t,c,c+t,LV.f1,LV.roof);
  liftWall(a,b-t,d-t,d,LV.f1,LV.roof);
  for(const [bottom,top] of [[LV.f1,LV.f2],[LV.f2,LV.f3],[LV.f3,LV.roof]]){
+   if(bottom>0)liftWall(a,a+t,mid-LIFT.door/2,mid+LIFT.door/2,bottom-250,bottom);
    liftWall(a,a+t,c+t,mid-LIFT.door/2,bottom,top);
    liftWall(a,a+t,mid+LIFT.door/2,d-t,bottom,top);
    liftWall(a,a+t,mid-LIFT.door/2,mid+LIFT.door/2,bottom+LIFT.doorHeight,top);
@@ -638,7 +756,13 @@ function liftWall(x0,x1,z0,z1,y0,y1){
 const concreteWalls=new THREE.Group();concreteWalls.name='concrete-walls';B.add(concreteWalls);
 const wallMat=new THREE.MeshLambertMaterial({color:0xaab0b5,transparent:true,opacity:0.92,side:THREE.DoubleSide});
 fabricMats.push(wallMat);BASE_OP.set(wallMat,0.92);
+const wallBounds=[];
 function concretePanel(x0,x1,z0,z1,bottom,top){
+ if(top<=bottom)return;
+ wallBounds.push([x0,x1,z0,z1,bottom,top]);
+ // Keep the full clearance envelope above, trim the visible wall to the slab.
+ if(top===LV.f2 || top===LV.f3) top-=250;
+ if(top===LV.roof) top=roofHeight(x1)-ROOF.thickness;
  if(top<=bottom)return;
  const mesh=boxMesh((x1-x0)*S,(top-bottom)*S,(z1-z0)*S,wallMat,false);
  mesh.position.set((x0+x1)/2*S,(bottom+top)/2*S,(z0+z1)/2*S);
@@ -671,13 +795,8 @@ for(const [i,bottom,top] of [[0,LV.f1,LV.f2],[1,LV.f2,LV.f3],[2,LV.f3,LV.roof]])
 wallRun('z',3800,2200,6500,LV.f1,LV.f2);
 wallRun('x',2200,200,3800,LV.f1,LV.f2);
 wallRun('x',6300,200,3800,LV.f1,LV.f2,[[900,1800,0,2100]]);
-// Roof profile traced from section: high western portion, falling eastward.
-// The front eave follows the tapered canopy in plan, not a full-width rectangle.
-// Breakpoint, eave and thickness are raster estimates, not surveyed dimensions.
-const ROOF = { knee: 15000, east: toX(47), high: LV.roof, low: 9000, thickness: 150 };
-function roofHeight(x) {
-  return ROOF.high - (ROOF.high - ROOF.low) * Math.max(0, Math.min(1, (x - ROOF.knee) / (ROOF.east - ROOF.knee)));
-}
+
+// Roof profile mesh
 {
   const outline = [[0, toZ(-5.6)], [7500, toZ(-1.6)], [ROOF.east, toZ(-1.6)], [ROOF.east, BLD.z + 300], [0, BLD.z + 300]];
   // Split at the change of slope so triangulation cannot flatten the roof ridge.
@@ -695,60 +814,62 @@ function roofHeight(x) {
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g,roofMat);
     mesh.name = 'reconstructed-roof';
+    const edgeMat=new THREE.LineBasicMaterial({color:0x68717a,transparent:true,opacity:.48,depthWrite:false});
+    fabricMats.push(edgeMat);BASE_OP.set(edgeMat,.48);
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),edgeMat));
     fabric.add(mesh);
   }
 }
 
-function landing(mat, x0, x1, z0, z1, top) {
-  const m = boxMesh((x1-x0)*S, 100*S, (z1-z0)*S, mat);
-  m.name = 'schematic-stair-landing';
-  m.position.set((x0+x1)/2*S,(top-50)*S,(z0+z1)/2*S);
-  fabric.add(m);
-}
-function flight(mat, a, b, w, y0, y1, axis, n) {
-  // n treads from point a to point b (mm, along `axis`), width w across it
-  for (let i = 0; i < n; i++) {
-    const f = (i + 0.5) / n, run = Math.abs(b[axis === 'x' ? 0 : 1] - a[axis === 'x' ? 0 : 1]) / n;
-    const x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
-    const y = y0 + (y1 - y0) * (i + 1) / n;
-    const m = boxMesh((axis === 'x' ? run : w) * S, 40 * S, (axis === 'z' ? run : w) * S, mat);
-    m.position.set(x * S, (y - 20) * S, z * S);
-    fabric.add(m);
-  }
-}
-{
-  // Rear stair: WEST landing. Both floor access points are at the eastern
-  // corridor, as shown in both 1F and 2F plans. The prior model mirrored this.
-  const width=(CORE.z[1]-CORE.z[0]-CORE.gap)/2, turn=CORE.x[0]+CORE.landing;
-  const mid=(LV.f1+LV.f2)/2;
-  landing(coreMat,CORE.x[0],turn,CORE.z[0],CORE.z[1],mid);
-  flight(coreMat,[CORE.x[1],CORE.z[1]-width/2],[turn,CORE.z[1]-width/2],width,LV.f1,mid,'x',9);
-  flight(coreMat,[turn,CORE.z[0]+width/2],[CORE.x[1],CORE.z[0]+width/2],width,mid,LV.f2,'x',9);
+// Plan coordinates in mm. Store each tread once for rendering and checks.
+// The floor beyond the last tread supplies the final rise.
+function stairPlans(){
+  const rear=[],gallery=[];
+  const rect=(out,x0,x1,z0,z1)=>out.push([[x0,z0],[x1,z0],[x1,z1],[x0,z1]]);
+  const run=(out,x0,x1,z0,z1,count,alongX=true)=>{
+    for(let i=0;i<count;i++){
+      const a=i/count,b=(i+1)/count;
+      if(alongX)rect(out,x0+(x1-x0)*a,x0+(x1-x0)*b,z0,z1);
+      else rect(out,x0,x1,z0+(z1-z0)*a,z0+(z1-z0)*b);
+    }
+  };
+  // 2F plan: lower flight to the left, diagonal across the lower corner,
+  // short transverse step, square upper landing and return to the right.
+  const [l,r]=CORE.x,[n,s]=CORE.z,t=l+CORE.landing;
+  const w=(s-n-CORE.gap)/2;
+  run(rear,r,t,s-w,s,7);
+  rear.push([[t,s],[l,s],[t,s-w]],[[l,s],[l,s-w],[t,s-w]]);
+  rect(rear,l,t,n+w,s-w);
+  rect(rear,l,t,n,n+w);
+  run(rear,t,r,n,n+w,7);
 
-  // Gallery stair: lower eastbound run, northbound middle run, upper westbound
-  // return to the laboratory. The previous L stair omitted the upper return.
-  // Outline read against 2F/3F plans; riser count is still an estimate.
-  const w=STEEL_ST.width, cx=STEEL_ST.x[1]-w;
-  const south=STEEL_ST.z[1]-w, north=STEEL_ST.z[0]+w;
-  const counts=[4,2,5,2,4], rise=(LV.f3-LV.f2)/17;
-  let y=LV.f2;
-  flight(steelMat,[STEEL_ST.x[0],south+w/2],[cx,south+w/2],w,y,y+counts[0]*rise,'x',counts[0]);
-  y+=counts[0]*rise;
-  function winder(points,top) {
-    const shape=new THREE.Shape(points.map(([x,z])=>new THREE.Vector2(x*S,z*S)));
-    const g=new THREE.ExtrudeGeometry(shape,{depth:40*S,bevelEnabled:false});
-    g.rotateX(Math.PI/2);g.translate(0,top*S,0);
-    const mesh=new THREE.Mesh(g,steelMat);mesh.name='stair-winder';fabric.add(mesh);
+  // Both diagonals in the 3F plan run from the well to the outer corner.
+  const [a,b]=STEEL_ST.x,[c,d]=STEEL_ST.z;
+  const turn=b-STEEL_ST.width,top=c+STEEL_ST.upper,bottom=d-STEEL_ST.lower;
+  run(gallery,a,turn,bottom,d,4);
+  gallery.push([[turn,bottom],[turn,d],[b,d]],[[turn,bottom],[b,d],[b,bottom]]);
+  run(gallery,turn,b,bottom,top,5,false);
+  gallery.push([[turn,top],[b,top],[b,c]],[[turn,top],[b,c],[turn,c]]);
+  run(gallery,turn,a,c,top,4);
+  const levels=(steps,lo,hi)=>steps.map((poly,i)=>({
+    poly,y:lo+(hi-lo)*(i+1)/(steps.length+1)
+  }));
+  return {rear:levels(rear,LV.f1,LV.f2),gallery:levels(gallery,LV.f2,LV.f3),turn,top,bottom};
+}
+// Stair meshes
+{
+  const {rear,gallery,turn:cx,top:north,bottom:south}=stairPlans();
+  for(const [steps,mat,name] of [[rear,coreMat,'rear'],[gallery,steelMat,'gallery']]){
+    steps.forEach(({poly,y},i)=>{
+      const shape=new THREE.Shape(poly.map(([x,z])=>new THREE.Vector2(x*S,z*S)));
+      const g=new THREE.ExtrudeGeometry(shape,{depth:40*S,bevelEnabled:false});
+      g.rotateX(Math.PI/2);g.translate(0,y*S,0);
+      const mesh=new THREE.Mesh(g,mat);
+      mesh.name=name+'-tread-'+(i+1);
+      mesh.add(edgeOf(g));
+      fabric.add(mesh);
+    });
   }
-  winder([[cx,south],[cx,south+w],[cx+w,south+w]],y+rise);
-  winder([[cx,south],[cx+w,south+w],[cx+w,south]],y+2*rise);
-  y+=2*rise;
-  flight(steelMat,[cx+w/2,south],[cx+w/2,north],w,y,y+counts[2]*rise,'z',counts[2]);
-  y+=counts[2]*rise;
-  winder([[cx,north],[cx+w,north],[cx+w,north-w]],y+rise);
-  winder([[cx,north],[cx+w,north-w],[cx,north-w]],y+2*rise);
-  y+=2*rise;
-  flight(steelMat,[cx,north-w/2],[STEEL_ST.x[0],north-w/2],w,y,LV.f3,'x',counts[4]);
   // Steel grid support around the stair only, not a whole solid steel zone.
   const support=(a,b)=>{
     const start=new THREE.Vector3(...a).multiplyScalar(S),end=new THREE.Vector3(...b).multiplyScalar(S);
@@ -757,10 +878,11 @@ function flight(mat, a, b, w, y0, y1, axis, n) {
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.sub(start).normalize());
     m.name='stair-steel-grid';fabric.add(m);
   };
-  for(const x of [cx,STEEL_ST.x[1]]) {
-    const z0=x===cx ? north : STEEL_ST.z[0], z1=x===cx ? south : STEEL_ST.z[1];
-    for(let z=z0;z<=z1;z+=500) support([x,LV.f2,z],[x,LV.f3,z]);
-    for(let y=LV.f2;y<=LV.f3;y+=500) support([x,y,z0],[x,y,z1]);
+  for(const x of [cx-30,STEEL_ST.x[1]+30]) {
+    const z0=x<cx ? north+30 : STEEL_ST.z[0]+30, z1=x<cx ? south-30 : STEEL_ST.z[1]-30;
+    for(let z=z0;z<z1;z+=500) support([x,LV.f2,z],[x,LV.f3,z]);
+    support([x,LV.f2,z1],[x,LV.f3,z1]);
+    for(let y=LV.f2+500;y<=LV.f3;y+=500) support([x,y,z0],[x,y,z1]);
   }
 }
 // ground and the outer walls' footprint
@@ -780,6 +902,88 @@ function flight(mat, a, b, w, y0, y1, axis, n) {
 const ELEV_N = [[15,44],[15,44],[12,44],[10,44],[7,44],[4,44],[1,44],[0,45],[0,45],[0,45],[0,45],[0,45],[0,46],[0,46],[0,46],[0,46],[0,46],[0,47],[0,47]];
 const ELEV_E = [[0,16],[0,16],[0,16],[-1,19],[-1,19],[-2,19],[-2,19],[-2,19],[-3,19],[-3,20],[-3,20],[-4,20],[-4,20],[-4,20],[-5,20],[-5,20],[-5,20],[-5,20],[-6,20]];
 const STOREY = [[0, 6], [7, 12], [13, 18]];
+// All clearances are in mm. Test the section of the stick, including its ends.
+// Reserve both stair bays and the shaft, even when concrete is hidden.
+const keepOut = [
+  ...wallBounds,
+  [...LIFT.x,...LIFT.z,0,LV.roof],
+  [...CORE.x,...CORE.z,0,LV.f2+2100],
+  [STEEL_ST.x[0],SLAB_X, ...STEEL_ST.z,LV.f2,LV.f3+2100],
+];
+const radius = STICK/2;
+function clearBox([x,y,z,w,h,d]) {
+  const right=x+w/2;
+  if(y+h/2>roofHeight(right)-ROOF.thickness) return false;
+  return !keepOut.some(([a,b,c,e,f,g]) =>
+    right>a && x-w/2<b && z+d/2>c && z-d/2<e && y+h/2>f && y-h/2<g);
+}
+function floorAt(x,z,h) {
+  if(x<0 || x>SLAB_X || z<0 || z>BLD.z) return false;
+  const within=([a,b,c,d])=>x>a&&x<b&&z>c&&z<d;
+  if(within(liftHole)) return false;
+  if(h===7) return !within([...CORE.x,...CORE.z]);
+  return h===13 && !(x>STEEL_ST.x[0] && z>STEEL_ST.z[0] && z<STEEL_ST.z[1]);
+}
+function onSlab(u,v,h) {
+  const x=toX(u),z=toZ(v);
+  if(h===CEILING.h[1]) return u>=CEILING.u[0] && u<=CEILING.u[1] &&
+    v>=CEILING.v[0] && v<=CEILING.v[1] && floorAt(x,z,7);
+  return floorAt(x,z,h);
+}
+// A node on a slab represents the support plane. Render only the exposed
+// timber, stopping the lower post at the soffit and starting the upper at top.
+// Keep each beam line continuous across the slab edge. The physical section
+// sits on the floor, while the idealized frame retains its 500 mm axes.
+const floorLevel = h => h===7 ? LV.f2 : h===13 ? LV.f3 : h*MOD;
+const beamLevel = h => floorLevel(h) + ((h===7 || h===13) ? radius : 0);
+function memberBox(u,v,h,axis) {
+  const x=toX(u), z=toZ(v), y=h*MOD;
+  if(axis===1) {
+    const bottom=h===0 ? 0 : beamLevel(h)-radius;
+    const top=floorAt(x,z,h+1) ? floorLevel(h+1)-250 : beamLevel(h+1)+radius;
+    return [x,(bottom+top)/2,z,STICK,top-bottom,STICK];
+  }
+  const level=beamLevel(h);
+  return axis===0 ? [x+MOD/2,level,z,MOD+STICK,STICK,STICK]
+                  : [x,level,z+MOD/2,STICK,STICK,MOD+STICK];
+}
+const gridSteps=[[1,0,0],[0,0,1],[0,1,0]];
+const edgeKey=(u,v,h,axis)=>[u,v,h,axis].join(',');
+const gridEdges=new Set(), unresolvedNodes=[], rejectedEdges=[], disconnectedEdges=[];
+function connectGrid(candidates) {
+  const adj=new Map([...candidates].map(k=>[k,[]])), edges=[];
+  for(const k of candidates) {
+    const [u,v,h]=k.split(',').map(Number);
+    gridSteps.forEach(([du,dv,dh],axis)=>{
+      // No evidence for continuous moment transfer through the 2F slab
+      // from the gallery ceiling into either independent office screen.
+      if(axis===1 && h===6 && ((u===7 && v===4) || (v===12 && u>=18 && u<=23))) return;
+      if(h===0 && axis!==1) return; // posts terminate at grade
+      const other=[u+du,v+dv,h+dh].join(',');
+      if(!adj.has(other)) return;
+      if(!clearBox(memberBox(u,v,h,axis))) {
+        rejectedEdges.push([u,v,h,axis]);
+        return;
+      }
+      adj.get(k).push(other); adj.get(other).push(k);
+      edges.push([k,other,edgeKey(u,v,h,axis)]);
+    });
+  }
+  const keep=new Set(), queue=[];
+  for(const [k,links] of adj) {
+    const [u,v,h]=k.split(',').map(Number);
+    if(links.length && (h===0 || onSlab(u,v,h))) {keep.add(k); queue.push(k);}
+  }
+  while(queue.length) for(const k of adj.get(queue.pop())) {
+    if(!keep.has(k)){keep.add(k);queue.push(k);}
+  }
+  for(const [a,b,key] of edges) {
+    if(keep.has(a)&&keep.has(b)) gridEdges.add(key);
+    else disconnectedEdges.push(key.split(',').map(Number));
+  }
+  for(const k of candidates) if(!keep.has(k)) unresolvedNodes.push(k);
+  return keep;
+}
 let fullLatticeNodes = null;
 function latticeNodes(only) {
   if(!fullLatticeNodes) {
@@ -794,13 +998,13 @@ function latticeNodes(only) {
         const cur = new Set(base.map(q => q.join(',')));
         const rowMax = new Map(), colMin = new Map();
         for(const [u,v] of base) rowMax.set(v, Math.max(rowMax.has(v) ? rowMax.get(v) : -1e9, u));
-        for(const [v,um] of rowMax) if(um >= maxU-1) for(let u=um+1; u<=uMax; u++) cur.add(u+','+v);
+        for(const [v,um] of rowMax) if(um === maxU) for(let u=um+1; u<=uMax; u++) cur.add(u+','+v);
         for(const k of cur) { const [u,v]=k.split(',').map(Number); colMin.set(u, Math.min(colMin.has(u) ? colMin.get(u) : 1e9, v)); }
-        for(const [u,vm] of colMin) if(vm <= minV+1) for(let v=vMin; v<vm; v++) cur.add(u+','+v);
+        for(const [u,vm] of colMin) if(vm === minV) for(let v=vMin; v<vm; v++) cur.add(u+','+v);
         for(const k of cur) {
           const [u,v]=k.split(',').map(Number);
           if(u<uMin || u>uMax || v<vMin || v>vMax) continue;
-          if(h*MOD>roofHeight(toX(u))) continue;   // the top row meets the roof's underside (north elevation)
+
           const x=toX(u),z=toZ(v);
           if(h>=7 && h<=13 && (x>STEEL_ST.x[0]&&x<STEEL_ST.x[1]&&z>STEEL_ST.z[0]&&z<STEEL_ST.z[1])) continue;
           add(u,v,h);
@@ -810,11 +1014,11 @@ function latticeNodes(only) {
     // The section shows the east void closing beneath the roof (about 7.8 m).
     // Its depth is inferred from the 3F plan; this cap is explicitly approximate.
     for(let h=16;h<=18;h++) for(let u=34;u<=42;u++) for(let v=5;v<=13;v++) {
-      if(h*MOD+STICK/2<=roofHeight(toX(u))) add(u,v,h);
+      add(u,v,h);
     }
     for(let u=CEILING.u[0];u<=CEILING.u[1];u++) for(let v=CEILING.v[0];v<=CEILING.v[1];v++)
       for(let h=CEILING.h[0];h<=CEILING.h[1];h++) add(u,v,h);
-    fullLatticeNodes=set;
+    fullLatticeNodes=connectGrid(set);
   }
   if(!only) return fullLatticeNodes;
   const [lo,hi]=PLANS[only-1].h;
@@ -828,15 +1032,18 @@ function isCloseUp(d, u, v, h) {
   return u === N.u && (v === N.v - 1 || v === N.v) && h === N.h;
 }
 function latticeBars(set) {
-  const out = { wood: { x: [], y: [], z: [] }, steel: { x: [], y: [], z: [] } };
+  const out = { keys:{x:[],y:[],z:[]}, wood: { x: [], y: [], z: [] }, steel: { x: [], y: [], z: [] } };
   const has = (u, v, h) => set.has(u + ',' + v + ',' + h);
   for (const k of set) {
     const [u, v, h] = k.split(',').map(Number);
-    const x = toX(u), y = h * MOD, z = toZ(v);
     const bin = out.wood; // no evidence for a wholesale steel replacement around the stair
-    if (has(u + 1, v, h) && !isCloseUp('x', u, v, h)) bin.x.push([x + MOD / 2, y, z]);
-    if (has(u, v, h + 1) && !isCloseUp('y', u, v, h)) bin.y.push([x, y + MOD / 2, z]);
-    if (has(u, v + 1, h) && !isCloseUp('z', u, v, h)) bin.z.push([x, y, z + MOD / 2]);
+    gridSteps.forEach(([du,dv,dh],axis)=>{
+      const d='xyz'[axis];
+      if(has(u+du,v+dv,h+dh) && gridEdges.has(edgeKey(u,v,h,axis)) && !isCloseUp(d,u,v,h)){
+        bin[d].push(memberBox(u,v,h,axis));
+        out.keys[d].push(edgeKey(u,v,h,axis));
+      }
+    });
   }
   return out;
 }
@@ -849,22 +1056,18 @@ function buildLattice(only) {
     for (const d of ['x', 'y', 'z']) {
       const mesh = instanced(color, bData[kind][d].length);
       mesh.material.transparent = true;
-      fillInstances(mesh, bData[kind][d], d, MOD);
+      fillInstances(mesh, bData[kind][d]);
+      if(kind==="wood")mesh.userData.memberKeys=bData.keys[d];
       B.add(mesh);
       latMeshes.push(mesh);
     }
   }
-  // the sticks run on past the last node on the outside faces, each end capped white
+  // Extend exposed ends only where the complete capped section fits.
   const ends = latticeEnds(latticeNodes(only));
   for (const [list, color] of [[ends.stub, COL.post], [ends.cap, 0xf2efe8]]) {
     const mesh = instanced(color, list.length);
     mesh.material.transparent = true;
-    list.forEach(([x, y, z, sx, sy, sz], i) => {
-      _p.set(x * S, y * S, z * S); _s.set(sx * S, sy * S, sz * S);
-      _m.compose(_p, _q, _s); mesh.setMatrixAt(i, _m);
-    });
-    mesh.count = list.length;
-    mesh.instanceMatrix.needsUpdate = true;
+    fillInstances(mesh,list);
     B.add(mesh);
     latMeshes.push(mesh);
   }
@@ -884,17 +1087,30 @@ function latticeEnds(set) {
   }
   const has = (u, v, h) => set.has(u + ',' + v + ',' + h);
   for (const [u, v, h] of pts) {
-    const x = toX(u), y = h * MOD, z = toZ(v), w = STICK, c = STICK + 4;
+    const x = toX(u), z = toZ(v), w = STICK, c = STICK;
     const kx = 'x' + v + ',' + h, kz = 'z' + u + ',' + h;
-    for (const sgn of [1, -1]) {
-      if ((sgn > 0 ? hi.get(kx) === u : lo.get(kx) === u) && has(u - sgn, v, h)) {
-        out.stub.push([x + sgn * STUB / 2, y, z, STUB + w, w, w]);
-        out.cap.push([x + sgn * (STUB + w / 2 + CAP / 2 - 2), y, z, CAP, c, c]);
+    if(h===0) continue;
+    for(const sign of [1,-1]) for(const axis of [0,2]) {
+      const key=axis===0?kx:kz;
+      if((sign>0?hi:lo).get(key)!==(axis===0?u:v)) continue;
+      const du=axis===0?sign:0,dv=axis===2?sign:0;
+      if(!has(u-du,v-dv,h)||!gridEdges.has(edgeKey(u-Math.max(0,du),v-Math.max(0,dv),h,axis))) continue;
+      // Include the white end plate in the clearance envelope.
+      const centre=[x,beamLevel(h),z];
+      const box=(offset,length,width)=>{
+        const item=[...centre,width,width,width];
+        item[axis]+=sign*offset; item[axis+3]=length; return item;
+      };
+      let length=STUB;
+      const fits=n=>clearBox(box((n+CAP)/2,n+STICK+CAP,c));
+      if(!fits(length)) {
+        let low=0, high=length;
+        while(high-low>1){const mid=Math.floor((low+high)/2);if(fits(mid))low=mid;else high=mid;}
+        length=low;
       }
-      if ((sgn > 0 ? hi.get(kz) === v : lo.get(kz) === v) && has(u, v - sgn, h)) {
-        out.stub.push([x, y, z + sgn * STUB / 2, w, w, STUB + w]);
-        out.cap.push([x, y, z + sgn * (STUB + w / 2 + CAP / 2 - 2), c, c, CAP]);
-      }
+      if(length<CAP) continue;
+      out.stub.push(box(length/2,length+w,w));
+      out.cap.push(box(length+radius+CAP/2-2,CAP,c));
     }
   }
   return out;
@@ -918,7 +1134,6 @@ function applyFade() {
 // made so that the close-up splice is one of these joints.
 const UNIT_A = { u: [37, 40], v: [-1, 2], h: [13, 18] };
 const UNIT_B = { u: [41, 44], v: [-1, 2], h: [13, 18] };
-const UNIT_SLIDE = 2.2;                       // m, how far the east unit starts
 const unitMats = [];
 function boxesMesh(list, color) {
   const mat = new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 1 });
@@ -937,18 +1152,18 @@ function boxesMesh(list, color) {
 function unitGroup(U, color) {
   const set = latticeNodes(), inU = (u, v, h) => u >= U.u[0] && u <= U.u[1] && v >= U.v[0] && v <= U.v[1] && h >= U.h[0] && h <= U.h[1];
   const has = (u, v, h) => set.has(u + ',' + v + ',' + h);
-  const list = [], L = MOD + STICK, w = STICK, half = MOD / 2 + w / 2;
+  const list = [], L = MOD + STICK, w = STICK, half = MOD / 2 + w / 2, offset = (MOD-w)/4;
   for (const k of set) {
     const [u, v, h] = k.split(',').map(Number);
     if (!inU(u, v, h)) continue;
-    const x = toX(u), y = h * MOD, z = toZ(v);
-    const onSplice = v === NODE.v && h === NODE.h;     // the close-up splice draws this line itself
+    const x = toX(u), y = beamLevel(h), z = toZ(v);
+    const onSplice = (u===NODE.u || u===NODE.u+1) && v === NODE.v && h === NODE.h;     // the close-up splice draws this line itself
     // sticks inside the unit, and the half-module ends where the lattice runs on
-    if (has(u + 1, v, h)) { if (inU(u + 1, v, h)) list.push([x + MOD / 2, y, z, L, w, w]); else if (!onSplice) list.push([x + half / 2, y, z, half, w, w]); }
-    if (has(u - 1, v, h) && !inU(u - 1, v, h) && !onSplice) list.push([x - half / 2, y, z, half, w, w]);
-    if (has(u, v, h + 1) && inU(u, v, h + 1)) list.push([x, y + MOD / 2, z, w, L, w]);
-    if (has(u, v + 1, h)) list.push(inU(u, v + 1, h) ? [x, y, z + MOD / 2, w, w, L] : [x, y, z + half / 2, w, w, half]);
-    if (has(u, v - 1, h) && !inU(u, v - 1, h)) list.push([x, y, z - half / 2, w, w, half]);
+    if (has(u + 1, v, h)) { if (inU(u + 1, v, h)) list.push([x + MOD / 2, y, z, L, w, w]); else if (!onSplice) list.push([x + offset, y, z, half, w, w]); }
+    if (has(u - 1, v, h) && !inU(u - 1, v, h) && !onSplice) list.push([x - offset, y, z, half, w, w]);
+    if (has(u, v, h + 1) && inU(u, v, h + 1)) list.push(memberBox(u,v,h,1));
+    if (has(u, v + 1, h)) list.push(inU(u, v + 1, h) ? [x, y, z + MOD / 2, w, w, L] : [x, y, z + offset, w, w, half]);
+    if (has(u, v - 1, h) && !inU(u, v - 1, h)) list.push([x, y, z - offset, w, w, half]);
   }
   const g = new THREE.Group();
   g.add(boxesMesh(list, color));
@@ -964,31 +1179,37 @@ const unitKeys = (() => {
   for (let v = UNIT_A.v[0]; v <= UNIT_A.v[1]; v++) for (let h = UNIT_A.h[0]; h <= UNIT_A.h[1]; h++) {
     if (v === NODE.v && h === NODE.h) continue;
     if (set.has(UNIT_A.u[1] + ',' + v + ',' + h) && set.has(UNIT_B.u[0] + ',' + v + ',' + h))
-      list.push([(toX(UNIT_A.u[1]) + toX(UNIT_B.u[0])) / 2, h * MOD, toZ(v), SPL.key, SPL.keyH + 10, SPL.keyT + 6]);
+      list.push([(toX(UNIT_A.u[1]) + toX(UNIT_B.u[0])) / 2, beamLevel(h), toZ(v), SPL.key, SPL.keyH, SPL.keyT]);
   }
   return boxesMesh(list, KEY_RED);
 })();
 UNITS.add(unitKeys);
 function setUnits(z) {
-  // in 0.62..0.7 the east unit slides in and the joints close; from 0.74 the whole lattice takes over
-  const show = clamp01((z - 0.6) / 0.04) * (1 - clamp01((z - 0.78) / 0.1));
-  UNITS.visible = show > 0.01 && !lpOn();
-  const e = ease(clamp01((z - 0.64) / 0.09));
-  unitB.position.x = (1 - e) * UNIT_SLIDE;
-  unitKeys.visible = e > 0.98;
+  // Grow the two units around the completed splice without reopening it.
+  const show=ease(clamp01((z-0.62)/0.09))*(1-ease(clamp01((z-0.78)/0.1)));
+  UNITS.visible=show>0.001;
   for (const m of unitMats) { m.opacity = show; m.depthWrite = show > 0.99; }
 }
 
 /* ---------- load path: the whole lattice as a space frame ---------- */
 // Every stick is a 3D beam (pull/push, bending both ways, twist). All sticks
 // run along x, y or z, so their stiffness is written straight in global terms.
-// The system (about 39,000 unknowns) is solved by conjugate gradients with a
-// 6x6 block preconditioner. The results shown are computed once when the page
-// is built (LP_BAKED below); "Re-solve" repeats the solve in the browser.
+// The frame solver uses conjugate gradients with a 6x6 block preconditioner.
 // Units m, kN. Node (u, v, h) sits at toX(u), h*MOD, toZ(v).
 const LP3 = { E: 7.0e6, A: 0.0036, I: 1.08e-6, G: 4.4e5, J: 1.83e-6, L: MOD * S, gamma: 4, roof: 0.5, lateral: 0.2,
   fNode: 0.25 * STICK * STICK * 18 / 1000, mR: 22 * STICK ** 3 / 6 / 1e6 };   // kN, kNm
-function lp3Model(tie, sliceV = null) {
+function roofNode(u,v,h,set){
+    const underRoof = toZ(v)>=toZ(-5.6)+2000*Math.min(1,toX(u)/7500) && toZ(v)<=BLD.z+300 && toX(u)<=ROOF.east;
+    return underRoof && (h===18 || (h===17 && !set.has([u,v,18].join(',')) &&
+      roofHeight(toX(u)+radius)-ROOF.thickness < 18*MOD+radius));
+}
+// One transverse restraint per screen, free vertically and in rotation.
+// Coordinates are hypotheses, not surveyed steelwork.
+const screenTies=[
+  {node:[7,1,12],axis:0,target:'front wall'},
+  {node:[23,12,12],axis:2,target:'3F soffit'}
+];
+function lp3Model(tie, sliceV = null, braceScreens = true) {
   // nodes in a fixed order (u, then v, then h), sticks in a fixed order after them
   const set = latticeNodes(0), keys = [];
   for (const k of set) {
@@ -997,28 +1218,48 @@ function lp3Model(tie, sliceV = null) {
   }
   keys.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
   const id = new Map(keys.map((p, i) => [p.join(','), i]));
-  const onSlab = (u,v,h) => {
-    const x=toX(u),z=toZ(v);
-    const within=r=>x>r[0]&&x<r[1]&&z>r[2]&&z<r[3];
-    if(within(liftHole)) return false;
-    if((h===7||h===13)&&x>=0&&x<=SLAB_X&&z>=0&&z<=BLD.z){
-      // over the core stair there is no slab, but the 2F screens round the stair well stand on its concrete (my reading)
-      if(h===13&&x>STEEL_ST.x[0]&&z>STEEL_ST.z[0]&&z<STEEL_ST.z[1]) return false;
-      return true;
-    }
-    return h===CEILING.h[1]&&u>=CEILING.u[0]&&u<=CEILING.u[1]&&v>=CEILING.v[0]&&v<=CEILING.v[1]&&x<=SLAB_X;
-  };
+  const restraints=keys.map(([u,v,h])=>{
+    const support=h===0 || onSlab(u,v,h);
+    const side=h===0 || (tie && (support || roofNode(u,v,h,set)));
+    return [+side,+support,+side];
+  });
+  if(tie && braceScreens) for(const {node,axis} of screenTies){
+    const i=id.get(node.join(','));
+    if(i!==undefined) restraints[i][axis]=1;
+  }
   let bars = [];
   keys.forEach(([u, v, h], i) => {
     const nb = [[u + 1, v, h, 0], [u, v, h + 1, 1], [u, v + 1, h, 2]];   // axis 0 = x (u), 1 = y (h), 2 = z (v)
-    for (const [a, b, c, ax] of nb) { const j = id.get(a + ',' + b + ',' + c); if (j !== undefined) bars.push([i, j, ax]); }
+    for (const [a, b, c, ax] of nb) { const j = id.get(a + ',' + b + ',' + c); if (j !== undefined && gridEdges.has(edgeKey(u,v,h,ax))) bars.push([i, j, ax]); }
   });
-  // keep what reaches a support
-  const n0 = keys.length, adj = keys.map(() => []);
-  bars.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
-  const keep = new Uint8Array(n0), q = [];
-  keys.forEach(([u, v, h], i) => { if (h === 0 || onSlab(u, v, h)) { keep[i] = 1; q.push(i); } });
-  while (q.length) { const i = q.pop(); for (const j of adj[i]) if (!keep[j]) { keep[j] = 1; q.push(j); } }
+  // A connected component can still rotate about a single support line.
+  // Test rigid-body translations and rotations against the actual restraints.
+  const n0=keys.length, adj=keys.map(()=>[]);
+  bars.forEach(([a,b])=>{adj[a].push(b);adj[b].push(a);});
+  const keep=new Uint8Array(n0), visited=new Set(), mechanisms=[];
+  for(let seed=0;seed<n0;seed++){
+    if(visited.has(seed)) continue;
+    const stack=[seed], group=[], basis=[];
+    while(stack.length){
+      const i=stack.pop();
+      if(visited.has(i)) continue;
+      visited.add(i);group.push(i);stack.push(...adj[i]);
+      const [u,v,h]=keys[i];
+      const rows=[[1,0,0,0,v,-h],[0,1,0,-v,0,u],[0,0,1,h,-u,0]];
+      for(const d of [0,1,2]){
+        if(!restraints[i][d]) continue;
+        const row=rows[d];
+        for(let k=0;k<6;k++){
+          if(Math.abs(row[k])<1e-9) continue;
+          if(!basis[k]) {basis[k]=row.map(t=>t/row[k]);break;}
+          const factor=row[k];
+          for(let c=k;c<6;c++) row[c]-=factor*basis[k][c];
+        }
+      }
+    }
+    if(sliceV!==null || basis.filter(Boolean).length===6) for(const i of group) keep[i]=1;
+    else mechanisms.push(group.map(i=>keys[i]));
+  }
   const remap = new Int32Array(n0).fill(-1), nodes = [];
   keys.forEach((p, i) => { if (keep[i]) { remap[i] = nodes.length; nodes.push(p); } });
   const dropped = bars.length;
@@ -1027,15 +1268,16 @@ function lp3Model(tie, sliceV = null) {
   const wBar = LP3.gamma * LP3.A * LP3.L;
   bars.forEach(([a, b]) => { W[a] += wBar / 2; W[b] += wBar / 2; });
   nodes.forEach(([u, v, h], i) => {
-    if (h === 18) W[i] += LP3.roof;
-    if (h === 0) fix[6 * i] = fix[6 * i + 1] = fix[6 * i + 2] = 1;          // pinned on the footing
-    if (onSlab(u, v, h)) fix[6 * i + 1] = 1;                              // carried by a floor
-    if (tie && (onSlab(u, v, h) || h === 18)) fix[6 * i] = fix[6 * i + 2] = 1;   // held sideways by floors and roof
+    const atRoof=roofNode(u,v,h,set);
+    if (atRoof) W[i] += LP3.roof;
+    fix.set(restraints[id.get([u,v,h].join(','))],6*i);
     if (sliceV !== null) fix[6 * i + 2] = fix[6 * i + 3] = fix[6 * i + 4] = 1;   // a plane frame, for the check
   });
   let sig = n * 31 + bars.length;
+  for(const c of JSON.stringify(LP3)) sig=(sig*1000003+c.charCodeAt(0))%2147483647;
+  for(const value of [...nodes.flat(),...fix,...W]) sig=(sig*1000003+Math.round(value*10000))%2147483647;
   bars.forEach(([a, b, ax], k) => { sig = (sig * 1000003 + a * 7 + b * 13 + ax + k) % 2147483647; });
-  return { nodes, bars, fix, W, n, dropped: dropped - bars.length, sig };
+  return { nodes, bars, fix, W, n, mechanisms, dropped: dropped - bars.length, sig };
 }
 function lp3Loads(M, kind) {
   const P = new Float64Array(6 * M.n);
@@ -1047,12 +1289,15 @@ function lp3Loads(M, kind) {
   return { P, total };
 }
 // global stiffness times a vector, stick by stick
-function lp3Apply(M, x, y) {
+function lp3Apply(M, x, y, flow=null, axis=1, actions=null) {
+  let e=0;
   const { E, A, I, G, J, L } = LP3, ka = E * A / L, kt = G * J / L, b12 = 12 * E * I / L ** 3, b6 = 6 * E * I / L ** 2, b4 = 4 * E * I / L, b2 = 2 * E * I / L;
   y.fill(0);
   for (const [i, j, a] of M.bars) {
     const oi = 6 * i, oj = 6 * j;
     let d = ka * (x[oi + a] - x[oj + a]); y[oi + a] += d; y[oj + a] -= d;
+    if(flow && a===axis)flow[e]=-d;
+    if(actions)actions[3*e+a]=d;
     d = kt * (x[oi + 3 + a] - x[oj + 3 + a]); y[oi + 3 + a] += d; y[oj + 3 + a] -= d;
     for (let t = 0; t < 3; t++) {
       if (t === a) continue;
@@ -1060,8 +1305,11 @@ function lp3Apply(M, x, y) {
       const vi = x[oi + t], vj = x[oj + t], ti = s * x[oi + 3 + r], tj = s * x[oj + 3 + r];
       const F = b12 * (vi - vj) + b6 * (ti + tj);
       const Mi = b6 * (vi - vj) + b4 * ti + b2 * tj, Mj = b6 * (vi - vj) + b2 * ti + b4 * tj;
+      if(flow && t===axis)flow[e]=-F;
+      if(actions)actions[3*e+t]=F;
       y[oi + t] += F; y[oj + t] -= F; y[oi + 3 + r] += s * Mi; y[oj + 3 + r] += s * Mj;
     }
+    e++;
   }
   for (let k = 0; k < y.length; k++) if (M.fix[k]) y[k] = x[k];
 }
@@ -1158,167 +1406,677 @@ function lp3Forces(M, x) {
   return { N, M: Mm, eta };
 }
 
-/* the case shown (own weight, stiff nodes, floors and roof holding the lattice),
-   solved when the page was built (see LP3 above). eta: how much
-   of its strength each stick uses, 0..2 in 255 steps; disp: each node's move,
-   -127..127 of dmax (m). The signature ties the data to the stick order. */
-const LP_BAKED = {"sig":928325876,"cases":{"tie-g":{"stats":{"n":6303,"bars":15943,"dropped":59,"sig":928325876,"ok":true,"it":2720,"rel":9.988051805606823e-10,"res":3.975042829618136e-10,"total":342.7895999999848,"ry":342.78960000323815,"nC":-23.828242030552726,"mB":2.5822411699365233,"sway":0.1632175699196854,"sag":0.12998444203909476,"maxEta":5.251155532058088,"nOver":45,"ms":1889},"eta":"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BgsDAwIFCQYDCQIIDAEJDQIFAQMGCQYIBAcJAwgLAwgNAwQCBgcKBggGBwkFBwsFBw0GBAQMCwgKCggJCwcJDAcJDgcGBQsRBgsOBgsPBgsPBgwSBgcEDBMDDRAEDBADDBAEDRQECAILEgMMDwMMEAMMEAINEwIIAg0ECwUMBQ4EDwQTAwoUBAwTBAsRAwsQAwwRAwcCBQQGAgYCCQQHCgQHCgMHCgMHCgMHCgMHCgIHCwIICwMICwIICwIIDQIFAQcFAQUEAQUEAQQEAgUFBAUEBgQGBAYEBgYIBgkGCQYJBgoDAwMDAwMDAzQDHCMDERsFDRUGChEGCRAGCA0GCQsGBgkGBAgGAwcHAwICAA0AAQ0BAQwAAgwAAQwABg4AHiECEhALEAsLDAsJCgsICQsHCAsHCAoMBQgGBAgDAwcCBAcDAQIACgABCgEBCQEBCQEACQAECgASEwEKDgUICgYHCAYGCQYGCgUHDgQWCQMHBwMDBwICBgICBgIBAQAKAAAJAQAJAQAJAQAJAQIJAQoOAQYMAwUJBAUIBAUIBAQJBAQJBAUIBwMGAwIGAgIGAQIFAQEBAAsAAAsBAAsBAAsBAAsBAQoBBQwBBAwCBAoCBAoDBAkDAwkDBAoFCQcFBAYCAgYCAQYCAQUDAAIADgAOAA4ADgAPAQ8CDwYRAxACEAERARIDFwYUDwISDgEQDQEODAENDAAJAg4HAQwKAQ0KAQ0KARAKAAYFCQUBCggBCwgBDAkBDgkBBQcDCAYJBwQKBgQMBgMDBAYJBwsFBwsGBQQICgMGCgIEAQQDBQIHAgcKAwcLBAUCBAYFAwgEBwoEBwsFBAMMBwMGBwQFCAQFCQUFCwUDAwoJAgYJBAYJBAYKBQcMBQQDCwoCBwkDBwoDBgsECA4EBQIKCgMHCgIHCgMHCwMIDgMFAgcLAwcKAgYKAQYLAgcNAgQBBQYBBAUAAwYBAwYBAwcBBAgCBAkDBQkCBQkBBQoABQsAAwAHBAIEBAEDBAADBAEDBAMFAwUDBQIFAgUFBwUIBQgECAQJAwMCAgICAgMBAQMDBQQHBgcHBC4DGiADEBgFDBIGChAGCA8GBwwGBwoGBQgGBAcHAwcIAwICAAwAAQwBAQsAAgsAAQsABg4AGh8DEQ8LEAoLDAoJCgsICAsHCAsHBwkKBQgFBAgDBAcCBAcCAQEACQABCQEBCQEBCQAACAAECgEQEQIJDQUICQcHCAcGCQYGCgUHDQQSCAMGBwICBwICBwICBgIBAQAJAAAJAQAJAQAJAQEIAQIJAQkNAQYLAwUJBAUIBQUIBAQJBAQJBAUHBgMGAgIGAgIGAQIFAQABAAsAAAsBAAsBAAsBAAsBAQoBBQwBBAwCBAoDBAoDAwoDAwoEBAkFCAcFAwYCAQYCAQYDAQUDAAIADgAOAA4ADgAPAQ8CDwURAxACEQERARICFwUUEAETDgEQDQEODQENDAAJAg4HAQwLAA0MAQwJARAJAQUFBwIIAQ0BDwoBEQ0BCAMNBgEOCQIFBAgGAQoGAgMFBAQBBgECAQQFBQEGBAICAwYGAQgGAgQKAwICBAMBBQMBCAQBCQQBAggDAQEEAgEEAwEGBAIIBAECCAQCAgQCAgUCAQYEAggEAQIIBAICBQICBQICBgMDCAQCAgUEAwIFAgIFAwIGAwMHBAICAAEBAAEBAAEBAAEBAwIBAQIBAQMBAQQBAQQBAQYCAgYCAgcCAgcBAgcBAgcBAQEFAQEBAgEBAgEBAgEBAgECAQMBAwEDAgMEBQMGAwYCBgIGAQMBAQEBAQMGBQkICgkLCwsNBykDGBwDDxUFCxAGCQ8HBw4GBwsGBgkGBQgHAwcHAwcIAwICAAsAAQsBAQsAAQsAAQsABg4BFx4DEA8LDwoLDAoJCQsHCAsGBwsGBgkJBAgFAwgDBAcCBAcCAQEACQABCQEBCQABCAABCAAECgEOEQIJDQUICQcHCAcGCQYFCgUGDAQPCAIFBwICBwICBwIDBgIBAQAJAAAJAQAJAQAIAQEIAQIJAAgNAQULAwUJBAUHBAUIBAQJAwMJAwUHBQMGAgEGAQIGAQIFAQABAAsAAAsBAAsBAAoBAAoBAQoBBAwBBAwCBAoDBAoDAwkDAwoDAwkFBgcEAgYBAQYCAQYDAQUCAAEADgAOAA4ADgAOAQ4CDwQRAxABEAERARECFwQTDwISDQAQDQANDAENDAAJAw0HAgwKAgwLAgwJAg8JAQQGBwQIAw0DDwsEEQ0CCAUNBwYOCQQGBwgGCAoFBgMJBQQICAIGAQcFBQkIBAYCBgYGCAgGBgQMBAEHBQIGBgMGCAQHCQQFAgoDAQYDAgUEAgUGBAYHBAQCCgMBBQMCBQQCBQYDBgcEBAIJAgEFAwIFBAIFBgMGBwMEAgYDAwQDAgQEAgQGAwUHBAMCAQEBAQEBAQEFAgEEAwEEBAEEBQEEBQEEBgIEBQIDBQEDBQEDBgEDBwICAQYCAQQCAQQCAQMDAQMDAwMEBAQEBAQFBQcEBAMDBAIFAwUCAwECAQIBAwoKDQwODhAPEBIKJAMXGQMOEgULDgYIDQcHDQcGCgYFCQYEBwcDBwcDBwgDAgIACwABCwEBCwABCgEBCwEFDgEVHQMQDwsPCgsLCgkJCwcICwYGCwYFCQcDCAQDCAIECAIEBwIBAQAJAAEJAQEJAAEIAQEIAQQKAQ0QAgkNBQgJBwcIBwYJBgUKBQYLAwwIAgUHAgIHAgMHAQMGAQEBAAkAAAkBAAgBAQgBAQgAAgkBBwwBBQsDBQkEBQcEBQgEBAkDAwkDBQcEAgYBAQYBAgYBAgUBAAEACwAACgEACgEBCgEBCgEBCgEECwEECwIECgMECQMDCQMCCQMDCAUFBwQCBgEBBgIBBQIBBQIAAQANAA0ADQANAA0BDQIOBBADDwIOAQ8BEAEUBBINAhAMAQ4LAQwLAgwKAQcDDAYDCgkDCwoECwgFDQgDBAYGBgcFCwUMCQYOCgQGCQsFCwwHBwQLDQUODwUJAwkMAw4PAQkBDA4EDxACCgEMDgQODwQJAg0JAQsJAQoKAgsKAwwNAwcBCwgBCggCCQgCCgkECwwDBgILCAEKCAIKCQIKCQMLDAMHAgoIAQsIAQoIAQoJAwsMAwcCCAcCCQcBCQcBCQgCCgoCBgIGBwEIBgEHBwAHCAAHCAAHCQAHCAEGBwEGBwEGBwEGCQEEAAcEAQUEAAUEAQUFAQUFBQUFBgYGBgYGBwkGBgUFBQMGBQgDAwMDAwMDAxIRERASEhMUFBcMHwMWFQMNEAUKDQcIDAcGDAcFCgcFCAcDBwcDBwcCBwgDAgIACwABCwEBCwEBCgEBCwEFDwETHAQPDwsOCgoLCgkJCwcHCwYGCwUFCQYDCAQDCAIECAIEBwIBAQAJAAEJAQEJAQEIAQEIAQQKAQsQAgkNBggJBwcIBwYJBgUKBAULAwoHAgQGAgIHAQMHAQMGAQEBAAkAAAkBAQgBAQgBAQgBAgkBBgwBBQsDBQkEBQcEBQgEAwkDAwkCBAYDAgYBAQYBAgYBAgUBAAAACgEACgEBCQEBCQEBCQEBCQEDCwEDCwIECQMECAMDCAICCAICCAMFBgMCBgEBBgEBBQECBAIAAQAMAAwBDAELAQsBCwIMAw4CDQIMAgwCDQEQBA4KAg0JAQsIAQoIAgkIAQUHCgUHCQcGCQcGCgcHDAcFBAYHAwgHBQcIBQcIBQgLBQUDBgYCCQcECgsECA0DCQ8EBQIICAwKDRAKEQULEwUGBA0SAxAUAgkCCgoBDgsBDxEADBIBDRUBBwAJCQQOCgIPDwEMEQENFAEHAAsNAg4MAQ0NAQ4OAg8SAgkBCgwCDQsDDQwDDQ0DDhEECAILDQMNDAQNDQQNDQQOEQQIAxISARMOAREPARAPARESAQsBDg8CDwwCDg0CDQ0CDhABCgEHBwIKBwIKCQILCwIJDAMJDAMJDAMJDAIJCwIJCwMJCgMICQMHCQIHCQIHCwIFAQUFAQUFAQUFAQUFAQUFBQYFBgYHBgcGCQoHBwYFBgMHBQkDAwQDAwMEAwMDBwcLChETExMPFREWEhcTGQobAxUSAw0NBQoLBwcLBwYLBwUJBwQIBwMHBwIHCAIHCAMCAgALAQELAQELAQEKAQELAQUPAREbBA4PCw0KCgoKCQgLBwcLBgYLBQUJBQQIBAQIAgQIAQUHAgEBAAoAAQkBAQkBAQgBAQgBAwsBChACCA0GCAkHBwgGBgkGBQoEBQoDCQcBBQcCAgcCAwcBAwYBAQEACQAACQEBCAEBCAEBCAECCQEFDAIFCwQFCQQFBwQECAQDCQMDCAIEBgEDBgIBBgECBgEDBQEAAAAKAAAJAQEJAQEIAQEIAQEIAQMKAQMKAgMJAgMHAgMHAgIIAQIIAQQGAQIFAQEGAQEFAQIEAQAAAAsBAAsBAQsBAQoBAQoBAQoBAQsBAwwBAgsCAgoCAgkCAQkCAQgDAwcCAQcDAAcCAQYCAgYDAQIADQANAQ0BDQEMAQ0BDQMPAw8CDwIQARACEwERCAIPCAINBwILBgQLBgIECAoFCQkFCAkECAoECQwEBgIODAUMCwMLCwMMCwIMDwIIARAPBA4NAg0NAQ0NAQ4RAAkAEA0GEAsEDxEDDhECDhUCCQETEQQQDwIPDwEPDwEQEwALABMSBREPAhAPARAPABEUAQwAAAUBAQQCAgQCAwQCBAMCBQQBBQEQEwQSDwIQEAEREAETFAEMAQAFAQEFAgIFAgIEAgMDAgQDAgQCDxIEEQ8DEA8DDxADDxMDCwIACQEBCQIBCQQCBgUCBQMDBAQDBQwRCQ4OCQ0PCAwPBw0SBwkFABsBABwDARwFAhoHARwDAR4CAh8BAx4DAx4DBB8DBSADBiADByUDAyMGBR4FBRkEBhUEBhMDBAMALAAtATUCMBcBLRMCKRICJxADJQ8DIg4EIA0EHwwFHgsGHQsDGwoDGAkDFAgEEQcEEAcCBQMQAwMNBQQOBQQPBQQPBgQPBgQOBgQOBgQOBgQNBgQMBgMLBQMLBQMKBQMKBQIDAwQBAwQCAwQDAwQCAwQDBAQFBAUEBgUICQUFBQMGAgYECAICAwMDAgMCBgcKCg0OEREWEBMTFBQVFhYaDRcEFA8EDAwGCQoHBwoIBgsHBQkHBQcHBAcIAgcIAgcIAwICAAwBAQwBAQsBAQsBAQsBBBABDxsEDQ8KDAsKCgsICAwHBwwGBgsFBQkFBAgEBAgCBAgCBQcCAgEACgEACgEBCQEACQEACQEDCwEIDwIIDQYICQcHCAYGCgYFCgUFCgQIBwIEBwICBwIDBwEEBgEBAAAJAQAJAQAIAQAIAQAIAQIJAQULAgQLBAUJBAUHBAUIBAQJAwMIAwQGAgMGAQEGAQIGAQMFAQEAAAkBAAkBAAkCAAgBAAgBAQgBAgoBAwoCAwgCAwcCAwcCAggCAggBBAYBAgUBAQYAAgYAAgQAAAAACgEACgEACgIACQIACQEACQEBCQECCgECCQECCAICBwICCAICBwICBgEBBgEBBQEBBQECBQEAAAAMAQAMAQALAgAKAgAKAQEKAQELAQIMAQILAQIKAQEJAQEJAgEIAgEIAgAHAQAHAQEGAQIGAQEBAA0BAA0CAAwCAQwCAQsBAQsAAQsBAg0BAg0BAg0BAg0CAQ0CAxACAQ4CAg0BAQsBAgoBAwoBAQEADwEADgEADgIADQIADQEBDQABDQECDwEDDwECDwECDwEDEAEFFQEEEgEBEQECDwEDDAAEDQECAAAQAQAQAQAPAgAPAgAOAQAOAAEOAQIQAQMQAQMQAQMRAQMSAQYYAQUUAQITAQIQAAMOAQUOAAIAABEBABECABACAA8CAA8BAA8BAQ8BAhEBAxEBAxEBAxIBBBMBBhkBBBYBAhQAAxEABA4ABQ8AAgAAEQEBEQIAEQIAEAMAEAEAEAEBEAECEgEDEgEDEgEEEwEEFAEHGwEGFwECFQADEgADEAAFEAADAAASAQERAQARAgARAwAQAgAQAQAQAgISAwQSAgMTAgQUAgQVAgccAgYYAgIWAQMTAQQQAAYRAQMAABABABACABACABAEABEBARICAhIDAxMEBBMDBBQCBBQCBBUCBxsDBBkCAxcBAxMBBBEBBxEBAwAAEAEBEAIAEAIBEAQBEQECEQEDEQIDEgICEgIDEwIDFAIEFQIFGgECGAECFgEDEwEDEAEEEAECAQAQAQAQAgERAwEQBQEQAQEQAQIQAQIRAQIRAQMSAgMSAgQTAgQWAQEVAQETAQIQAQIOAQMNAQEBABYBABYCARYFARQGARQCARQCARQDAhQDAhMEAhMEAhIEAxIEAg4EAQ0FAQwEAQsEAQoEAgkFAQMAJgAmACwBKRQAJhABIg8BIA4BHQ0CGwwCGAsCFgsCFAoCEgoBEQkBDwkBDQgBDAgBCwgABQIPBQENBwENBwEOBwEOCAEOCAEOBwEOBwENBwENBwIMBwIMBwELBgELBgEMBgEEAgUCAQUDAQUDAQUDAQQBBAEFAQUBBQIFCgYHBgYGBQcGCAIAAgECAQIBCgoODRAQFRQZExYWFxcYGRodDhMEEwwEDAkGCQkIBwoJBgsIBQgIBQcIBAcIAgcIAggIAwMCAA0BAQ0BAQwBAQwAAQwBBBEBDRwEDBAKCwwKCQwIBw0HBg0GBwwFBQoFBAkEBAkDBQkCBggCAgEACwEACgEACgEACgEACgECDAEHEAIHDQYICQYHCQYGCgYFCwUFCwQHCAIEBwIDCAIECAEFBgEBAAAKAQAKAQAJAQAJAQAJAQEJAQQMAQQLBAUJBAUIBAQJBAQKAwQJAwQHAgMHAgIHAQMHAQQGAQEAAAoBAAoBAAkBAAgBAAgBAQgBAgoBAgoCAwgCAwcCAwgCAgkCAwgBBAcBAgYBAgYBAgYAAwUAAQAACgEACgEACQEACQEACQEACAEBCQECCgECCAECBwICCAICCAECBwEDBgECBgABBgACBgADBAABAAALAQAKAQAKAQAJAQAJAQAJAQEJAQIKAgEJAQEIAQEHAQEHAQIHAQEGAQEGAQEGAAIFAAMFAAAAAAwBAAsBAAsBAAoBAAoBAAoBAQkBAQoBAQoBAQkBAAgBAQcBAQcBAQcCAgYBAQUBAgUBAwUAAAAADAEADAEACwEACwEBCwEBCgEBCgEBCwEBCgEBCgEBCQEBCQECCQEDBwECBgEBBgECBQEDBgABAAANAQANAQEMAgELAgELAQELAQELAQEMAQILAQEKAQEKAQEKAQIJAQMHAQIGAQEGAQIFAQMGAAEAAA0BAQ0BAQwCAQwCAQwBAQsBAQsBAQwBAgwBAQsBAQoBAQoBAgoBAgcBAgcBAQYAAwUAAwYBAQAADgEBDQEBDQIBDAIBDAEBDAEBCwEBDQECDAECCwEBCwECCwEDCgEECAECBwEBBgECBgADBgEBAAAOAQEOAQENAgENAwEMAQEMAQELAQENAgIMAgIMAQELAQILAQMKAgMIAgIHAQEHAQIGAQMGAQEAAA4BAQ4BAQ0CAQ0DAQwBAgwCAwwDBA0EAgwDAgwDAgsCAgsDAwoDAgcCAgcBAgYBAwYBBQcBAQAOAQ4BDQINAwwBDAELAQwCDAILAgoBCgEIAQYBBwEHAQcABgEADgEOAQ4CDgQNAQ0BDAEMAQwBCwEKAQoBCAIHAgcCBwIGAQYCARIBEwISBREGEAIQAhADEAMPBA4EDgQNBAwFCwUKBQkFCAUHBQMiIiklEyMQHw8dDhsNGAwWCxULEwoRChAKDgkNCQwJDAkGEAYOCA4IDwkPCQ8JDwkPCQ8KDwoPCw4LDgsOCw8LBwUBBgIHAggCCgsNDxETGxgbFhgUFhIXEg8BAQIODhEQExMYFxsWGRgaGhsbHSEQDwUTCgUMCAcJCQkHCQoGCwkFCQkFCAkEBwkDCAkDCAkDAwIAEAEADwEADgEBDwEBDwECEwEMHgQNEQoLDgoJDggHDwcHDwYIDgYGDAUFCwQFCgMGCgIHCQIDAQANAQANAQEMAQEMAQEMAQENAQURAgcOBggKBwcLBgYNBgYNBQcNBAgKAwUJAgQJAgUJAQcIAQIAAAwBAAwBAAsBAQsBAQsBAQsBAg0BBAwDBQoEBQoEBQsEBQwDBgsDBgkCBAgCBAgBBQgBBgcBAgAADAEADAEACwEBCwEBCwEBCgEBCgEDCwIDCQIDCQMDCgIECwIFCgIFCQEECAEECAEECAAFBgACAAAMAQAMAQALAQELAQELAQEKAQEKAQIKAQIJAQIJAgIKAgQKAQQJAQQIAQMIAAMIAAQHAAUGAAIAAAwBAAwBAQsBAQsBAQsBAQsBAgoBAgoBAQkBAQkBAgkBAwkBBAgBAwgBAwgBAwgABAcABQYAAgAADQEADAEBDAEBCwEBCwECCwECCgECCgEBCQEBCQECCQECCQEDCAEDCQEECAEDBwEEBwAFBgACAAANAQENAQEMAQEMAQILAQILAQMKAQIKAQEJAAEJAQIJAQIIAQMIAQQJAQQIAQMIAQQHAAUGAAIAAA0BAQ0BAQwBAQwBAgwBAgwBAwsBAgsBAQoAAQkBAQkBAggBAggBBAkBBAgBBAgBBAcABgYAAgAADgEBDQEBDQEBDAECDAECDAEDCwECCwEBCgEBCQEBCQEBCAECCAEECQEECAEECAAFCAAGBgACAAAOAQEOAQENAQINAQINAQINAQMMAQILAQEKAQEJAQIJAQEJAQIJAQUKAAQIAAQIAAUHAAYGAAIAAA4BAQ4BAQ4BAg0BAg0BAw0BBAwBAgwBAgoBAgoCAgkCAgkBAgkBBQoBBAgABAgABQgABgYAAgAADgEOAQ4CDwMOAw4GDQUMAgoCCgIKAwkECQUKBQkFCAYICAYDHhgVEhQUEhQTFwwWERUSFxUcGR4YHRoeHB4dISMVDgUSCQYMBwgJCQoHCwoGCgkGCAkFCAkEBwoDCAoCCQoCAwIXARYBFQEWARcCGAIfAw8UCgwTCgkTCQoTCAwSBwsQBggOBgcNBAcMAwgMAgkLAQQBFAETARMBEwETARMBFQIIEAUJEQcIEQcJEgYLEgYKEAUKDQQHDAMHDAIICwIJCgEEABIBEgERARIBEgESARICBA8DBhAEBxAFCBEFChAECQ8ECAwDBwsCBwsCBwsBCQoBBAASARIBEQIRAhEBEgESAQYQAgYQAwcQAwgQAwoQAwkOAwgMAgcLAgYLAQcKAQkJAQQAEgERARECEQIRAhEBEwEHEQIHEAIHEAMIEAMJDwMIDQIHDAEGCwEGCwEHCgEICQAEABIBEQERAhEDEQISARQBCBICBxECBxADBw8DCQ4DCA0CBwwBBgsBBgsBBwoACAkABAASARICEQIRAxICEgEUAQgSAQgRAgcQAwcPAwgOAgcMAgYNAgcLAQcLAQcKAAkJAAQAEgESAhEDEgQSAhIBFQEIEwEIEgIHEAMHDwMHDQMHDAMHDQIHDAIHCwEHCgEJCQAEABIBEgISAxIEEgISARUBCRMBCBIDBxAEBw8EBw0DBwwDBw4CBwwCBwsBCAsBCQkABAASARICEgMTBRMCEwEWAQkUAgkSAwgRBQcPBQcNBAcMBAcOAwcMAgcLAggLAQkJAQQAEwETAhMDEwYTAhQBFwEKFQMJEwQIEQYHEAYHDgUHDAQIDgQIDAMHDAIICwEKCgEEABQBFAIUBBUHFAIVARgDChYDChQFCBIHCBEHCA8GBw0FCA8FCA0DCAwDCAsCCgoBBQAWARYCFwQXCBYCFwMcBQwYCgoWCAkUCQkTCQkRCQkPBwgQBggOBQgNBQkMBAsKAwUBGwEbAhwEGwgZAhkCHgIKGgoIGwkJGQoKFwoLFAoJEQgIEQcJDwYKDQUKDAQICAMDASEBIQIjBCEKHwIhAiMDBx8JCCEJCx8MDB0NDhoMCxQLChQJCxEICw8ICw0HCQkFAwMtAS4DLgosDywELQQtBggrDAosDg0pEQ8mEhEhEQ4cEAsZDwwWDgwTDQwPDAkNCwQHUVJgWSxUI04fSB0JQh4MPB0ONx4RMR4SKxwPJhoMIRcMHRYMGRQLFhMJFREDCyINHhIgEiASCyEUCSAUBiAYCx8ZDxwXDRkVCRcUBxYSCBURCBQQBhUOAggQChAOEA8QDwoSEQwREgwSEgwSFQ4TFQ8WFQ8UFgYSFgURFQQSFQUWFAINCgwOEQcVDiAaJRgQIx0MHxsMHBoOGhoKGRkHGRgEGBgDHBgCDxsTDA0KDgsRCxAKEwoUCxUOGgcCDgQIBgYIBQwECQwHCQsGCQsECAsDCgsCCQoBAwEBCwUJBwgJBg0FCQ4HCgwGCAsECAsDCgsCCQoBAwECCQUJBwgJBw0GCQ4GCgwECAsDCAsCCgsCCQoBAwADCQUIBwgJBw0GCA4FCgwDCAsCCAsCCgsBCQoBAwAFCQUIBwcJBg0FCA0ECQwCCAsBCAsBCgsBCQoBAwAGCQUHBwcJBw0FCA0DCQwBCAsBCAsBCgsBCQoBAwAGCQYIBwgJBwwFBwwDCQwBCAsBCAsACgsACQoBAwAHCgYICAgJBwwFBwwDCQ0BCQwACAsACgsACQoBAwAHCgYICAgJBwsFBgsDCA0BCQwBCQwACgsACQoBAwAHCwYJCAkJCAsFBgsECA4CCQwBCQwBCgsBCQoBAwAIDAYJCAoJCAsGBgsECA4CCQwBCQwBCwwBCgsBAwAIDQcKCAsJCQsGBgwFCQ4CCg0CCQwBCwwBCgsBAwAIDgcKCAwJCgwHBwwFCQ8DCg0CCg0CCwwCCgsCAwEJFAcMCQ0KCw0JCA0GCg8ECg4CCg0DDAwDCwsDAwEHFAcMCQ8LDQ8KCA4FCg8ECg8ECw8EDQ0ECQkEAwIGEgcPChIMDxEMCQ8HCxAGCxAGDBAGDQ4GCQkHAgMHEwoRDBYOEhMQChEKDBIJDBEJDREJDg8JCQwKAgYMEw4VDRoQFhQTChMODBINCxENDBANDQ8NCBAOAggODg8SDRkQFBITCxIOCxINCBINCBENChENBhMOAQgNCRARDBYNEBAPCxIMDREOBhAMBRAMBhAMBBINAggHDQkbCwwNCgwODA0ODAoOCgcOCgQOCgQPCgMGCAkKCQoICgcJBQkECQUKAwgFBwQIAwkCDwEOEAEKAAgGBwUIBAoCDwIOEAEKAAkHBwUIAwkDDwIOEAEKAAgHBwUIAwkCDwIOEAEKAAgHBwUIAwkCDwIOEAEKAAgHBwQIAwkCDwIOEAEKAAcHBwQIAwkCDwIOEAEKAAcHBwQIAwkCDwIOEAEKAAYIBwQIAwkCDwIOEAIKAAYJBwUIAwkCDwIOEAIKAAYJBwQIAwoCDwIOEQIKAAYKCAUIBAoDEAMPEQILAAYLCAYJBAoEEAMPEQMLAQcNCAcJBgoFEAUQEgQLAQgNCAgKBwsHEgYPEAULAggNCAoKCQwJEwgPEAcLAwkOCQwLCw0LEwoQEAkLBQoOCw4NDQ8NEgwPEAoKBgsMDA4ODRAMEQwOEAoJBgwLDA8NCw8KEAoNDwgJBQgICQkLBwwGDQYMDAUJAwYGBwkLDg0KDQEADQEADQEADQIADQIADQIBDQMBDQMBDQQBDQQBDQQBDQUADgUBDgcBDQcCDQcDDgcDDQYDDAUDCwMCCwEADA==","disp":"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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD+AAD9AAD9AAD8BPkBA/kFA/kKA/kOAvkRAvkTAfkUAfkTAfkRAfkMAPkGAPkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAD+AAD9AAD9BPkBA/kEA/kIAvkKAvkMAvkOAfkOAfkOAfkMAfkJAPkFAPkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAD/AAD+AAD+CvoAB/oABfoAAvoABPkBA/kEA/kGAvkHAvkJAvkKAfkKAfkJAfkIAfkGAPkDAPkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAD/AAD/Cv0AB/0ABf0AAv0AA/kBA/kDA/kEAvkFAvkGAvkGAfkGAfkGAfkFAfkEAPkCAPkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgAABwAABQAAAgAAAAAA/wAA/wAA/wAA/wAA/wAAAAAA/wAA/wAA/gAA/gAA/gAAA/kBA/kCA/kCAvkDAvkDAvkEAfkEAfkDAfkDAfkCAPkBAPkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/oBA/oBA/oBAvoCAvoCAvoCAfoCAfoCAfoBAfoBAPoAAPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/oAA/oAA/oAAvoAAvoBAvoBAfoAAfoAAfoAAfoAAPoAAPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/sAA/sAA/sAAvsAAvsAAvsAAfsAAfsAAfsAAPsAAPsAAPsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v/A/v/Avv/Avv/Avv/Avv/Afv/AfsAAfsAAPsAAPsAAPsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/z/A/z/Avz/Avz/Avz/Afz/Afz/Afz/AfwAAPwAAPwAAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/3/A/3/Av3/Av3/Av3/Af0AAf0AAf0AAf0AAP0AAP0AAP0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/7/Av7/Av7/Av7/Av7/Af4AAf4AAf4AAf4AAP4AAP4AAP4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf8AAf8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAD/AAAAAAAAAAAAAP//AP8AAP8AAP8AAP8AAP8AAP8AAP8AA/8AAv8AAv8AAv8AAv8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAgAAAgAAAQAAAQAAAf8AAf8AAf8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAv8AAv8AAv8AAv8AAv8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAgAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAgAAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAgAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAgAAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAvADAfADAfACAfABAPABAPAAAgAAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAvEDAfECAfECAfEBAPEBAPEAAgAAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAvIDAfICAfICAfIBAPIBAPIAAgAAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAP0AAP0AAP0AAP0AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAvMCAfMCAfMBAfMBAPMAAPMAAgAAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4ABPQEBPQDA/QDAvQCAvQCAfQCAfQBAfQBAPQAAPQAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4ABPUDBPUDA/UCAvUCAvUCAfUBAfUBAfUBAPUAAPUAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4ABPYCBPYCA/YCAvYCAvYBAfYBAfYBAfYAAPYAAPYAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP8AAP8AAP8AAP8ABPgCBPgCA/gBAvgBAvgBAfgBAfgAAfgAAPgAAPgAAgAAAgAAAgAAAgAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP4AAP4AAP4AAP4AAP4AAP4ABPkBBPkBA/kBAvkBAvkAAfkAAfkAAfkAAPkAAPkAAv8AAv8AAv8AAv8AAf8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQAAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAAAAAA/wAA/wAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAAAA/wAA/wAA/wAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAA/wAA/wAA/wAA//8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAAAAAAAAAAAAAAAAAP8AAP8AAP8AAP8AAP8AAP8AAf8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAf4AAf4AAf4AAf4AAf4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAf0AAf0AAf0AAv0AAv0AAv0AAf0AAf0AAP0AAP0AAP0AAP0AAP0AAP0AAPwAAfwAAfwAAvwAAvwAAvwAA/wAA/wAAvwAAfwAAfwAAfwAAfwAAPwAAPwAAPwABPsABPsAA/sAAvsAAvsAAfsAAfsAAfsAAPsAAPsAAv8AAv8AAv8AAv8AAf8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAf8AAf8AAf8AAf8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAP8AAf8AAf8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAf8AAf8AAf8AAf8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8A//8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8A//8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8A//8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAf4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAf0AAf0AAf0AAf0AAf0AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAf0AAv0AAv0AAv0AAf0AAf0AAP0AAP0AAP0AAP0AAP0AAP0AAvwAAvwAA/wAA/wAAvwAAfwAAfwAAfwAAfwAAPwAAPwAAPwABPwAA/wAA/wAAvwAAvwAAfwAAfwAAfwAAPwAAPwAAf8AAf8AAf8AAf8AAP8AAP8AAP8AAf8AAf8AAf8AAP8AAP8AAP8AAP8AAf8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAP0AAP0AAP0AAP0AAP0AAf0AAP0AAP0AAP0AAP0AAP0AAP0AAfwAAfwAAfwAAfwAAPwAAPwAAPwAAvwAAvwAAfwAAfwAAfwAAPwAAPwAAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP8AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP4AAP0AAP0AAP0AAP0AAP0AAP0AAPwAAPwAAPwAAPwAAPwAAPwA","dmax":0.16308019873342544}}};
-const LP = new THREE.Group();
-scene.add(LP);
-const lpOn = () => document.getElementById('lp').checked;
-const segVal = name => document.querySelector('.seg[data-name="' + name + '"] .active').dataset.v;
-let lpModel = null, lpLines = null, lpDots = null, lpResult = null;
-const RAMP = [[0, 0x2b4fbf], [0.25, 0x20a4c8], [0.5, 0x39b54a], [0.75, 0xe8d23a], [1, 0xd7301f]].map(([t, c]) => [t, new THREE.Color(c)]);
-function rampColor(t, out) {
-  t = Math.max(0, Math.min(1, t));
-  for (let k = 1; k < RAMP.length; k++) if (t <= RAMP[k][0]) {
-    const [t0, c0] = RAMP[k - 1], [t1, c1] = RAMP[k];
-    return out.copy(c0).lerp(c1, (t - t0) / (t1 - t0));
+// Eliminate interiors before separators. Each column of the sparse LDLᵀ
+// factor is visited only when its next nonzero enters the current row.
+function compileFrame(M){
+  const order=[];
+  function split(ids){
+    if(ids.length<12){for(const i of ids)order.push(i);return;}
+    let best=Infinity,parts;
+    for(let k=0;k<3;k++){
+      const counts=new Map();
+      for(const n of ids){const x=M.nodes[n][k];counts.set(x,(counts.get(x)||0)+1);}
+      let left=0;
+      for(const x of [...counts.keys()].sort((a,b)=>a-b)){
+        const mid=counts.get(x),right=ids.length-left-mid;
+        const cost=(mid+1)*ids.length**2/(left*right);
+        if(cost<best){best=cost;parts=[k,x];}
+        left+=mid;
+      }
+    }
+    if(!parts){for(const i of ids)order.push(i);return;}
+    const [axis,cut]=parts,groups=[[],[],[]];
+    for(const n of ids)groups[1+Math.sign(M.nodes[n][axis]-cut)].push(n);
+    split(groups[0]);split(groups[2]);split(groups[1]);
   }
-  return out.copy(RAMP[RAMP.length - 1][1]);
+  split(M.nodes.map((_,i)=>i));
+  const perm=[],rank=new Int32Array(6*M.n).fill(-1);
+  for(const n of order)for(let t=0;t<6;t++)if(!M.fix[6*n+t]){
+    rank[6*n+t]=perm.length;perm.push(6*n+t);
+  }
+  const N=perm.length,rows=Array.from({length:N},()=>[]);
+  const neighbors=M.nodes.map((_,i)=>[i]);
+  for(const [a,b] of M.bars){neighbors[a].push(b);neighbors[b].push(a);}
+  // Seven colours distinguish each joint from all six neighbours.
+  const colors=M.nodes.map(([u,v,h])=>((u+2*v+3*h)%7+7)%7);
+  const p=new Float64Array(M.n*6),q=new Float64Array(p.length);
+  for(let c=0;c<7;c++)for(let t=0;t<6;t++){
+    p.fill(0);
+    for(let j=0;j<M.n;j++)if(colors[j]===c&&!M.fix[6*j+t])p[6*j+t]=1;
+    lp3Apply(M,p,q);
+    for(let i=0;i<M.n;i++){
+      const j=neighbors[i].find(n=>colors[n]===c);
+      if(j===undefined)continue;
+      const col=rank[6*j+t];
+      if(col<0)continue;
+      for(let k=i*6;k<i*6+6;k++)if(rank[k]>=col&&q[k])rows[col].push([rank[k],q[k]]);
+    }
+  }
+  const norm=Float64Array.from(rows,(row,i)=>Math.sqrt(row.find(([r])=>r===i)[1]));
+  const D=new Float64Array(N),L=[],I=[],head=new Int32Array(N).fill(-1);
+  const next=new Int32Array(N),ptr=new Int32Array(N),work=new Float64Array(N);
+  const marked=new Int32Array(N).fill(-1),list=new Int32Array(N);
+  function link(j,r){next[j]=head[r];head[r]=j;}
+  for(let i=0;i<N;i++){
+    let len=0;
+    for(const [r,v] of rows[i]){
+      work[r]=v;
+      if(r>i){marked[r]=i;list[len++]=r;}
+    }
+    for(let j=head[i];j!==-1;){
+      const after=next[j],idx=I[j],vals=L[j],a=ptr[j]++,scale=vals[a]*D[j];
+      work[i]-=scale*vals[a];
+      for(let k=a+1;k<idx.length;k++){
+        const r=idx[k];
+        if(marked[r]!==i){marked[r]=i;list[len++]=r;}
+        work[r]-=scale*vals[k];
+      }
+      if(a+1<idx.length)link(j,idx[a+1]);
+      j=after;
+    }
+    D[i]=work[i];
+    if(!(D[i]>0))throw Error('Invalid frame pivot');
+    let used=0;
+    for(let k=0;k<len;k++){
+      const r=list[k];
+      if(Math.abs(work[r])>0.000005*norm[r]*norm[i])list[used++]=r;
+      else work[r]=0;
+    }
+    len=used;
+    const idx=I[i]=list.slice(0,len).sort(),vals=L[i]=new Float64Array(len);
+    for(let k=0;k<len;k++){vals[k]=work[idx[k]]/D[i];work[idx[k]]=0;}
+    if(len)link(i,idx[0]);
+  }
+  return function solve(P){
+    const x=new Float64Array(P.length);
+    for(let i=0;i<N;i++){
+      work[i]=P[perm[i]];
+    }
+    for(let i=0;i<N;i++){
+      const idx=I[i],vals=L[i],v=work[i];
+      if(v)for(let k=0;k<idx.length;k++)work[idx[k]]-=vals[k]*v;
+    }
+    for(let i=N-1;i>=0;i--){
+      const idx=I[i],vals=L[i];
+      let v=work[i]/D[i];
+      for(let k=0;k<idx.length;k++)v-=vals[k]*work[idx[k]];
+      x[perm[i]]=work[i]=v;
+    }
+    return x;
+  };
 }
-const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-function lpCaseData() {
-  const c = LP_BAKED && LP_BAKED.cases['tie-g'];
-  if (!c || !c.eta) return null;
-  if (!c.decoded) c.decoded = { eta: Float32Array.from(fromB64(c.eta), v => v / 255 * 2) };
-  return { stats: c.stats, eta: c.decoded.eta };
+// Resolve the projection of member actions along the applied force.
+// For a negative unit load, positive flow travels from end i to end j.
+function pointResponse(M,loads,axis=1,solve=null){
+  if(typeof loads==='number')loads=[[loads,1]];
+  const P=new Float64Array(M.n*6);
+  for(const [index,weight] of loads)P[6*index+axis]-=weight;
+  let x=new Float64Array(P.length);
+  const internal=new Float64Array(P.length),flow=new Float64Array(M.bars.length);
+  let converged=loads.every(([i])=>M.fix[6*i+axis]);
+  if(!converged&&solve){
+    const r=P.slice();
+    // Refine against the original unmodified frame, including dropped fill.
+    for(let pass=0;pass<12;pass++){
+      const dx=solve(r);
+      for(let i=0;i<x.length;i++)x[i]+=dx[i];
+      lp3Apply(M,x,internal);
+      let peak=0;
+      for(let i=0;i<r.length;i++){
+        r[i]=M.fix[i]?0:P[i]-internal[i];
+        peak=Math.max(peak,Math.abs(r[i]));
+      }
+      if(peak<1e-9){converged=true;break;}
+    }
+  }
+  if(!converged){
+    const solution=lp3Solve(M,P,{tol:1e-8,maxIt:8000});
+    if(!solution.ok)throw Error('Point load did not converge');
+    x=solution.x;
+  }
+  const actions=new Float64Array(3*M.bars.length),react=new Float64Array(3*M.n);
+  lp3Apply({...M,fix:new Uint8Array(P.length)},x,internal,flow,axis,actions);
+  let ground=0,floors=0,roof=0;
+  const reactions=[];
+  for(let i=0;i<internal.length;i++){
+    const v=internal[i]-P[i];
+    if(i%6<3&&M.fix[i])react[3*Math.floor(i/6)+i%6]=v;
+    if(!Number.isFinite(v))throw Error('Invalid response');
+    if(!M.fix[i]){
+      if(Math.abs(v)>1e-6)throw Error('Unbalanced frame');
+    }else if(i%6===axis){
+      const node=(i-axis)/6,h=M.nodes[node][2];
+      if(h===0)ground+=v;else if(h>=17)roof+=v;else floors+=v;
+      if(Math.abs(v)>.001)reactions.push([node,v]);
+    }
+  }
+  if(Math.abs(ground+floors+roof-1)>1e-5)throw Error('Unbalanced supports');
+  return {flow,reactions,ground,floors,roof,actions,react};
 }
-function runLoadPath() {
-  if (!lpOn()) return;
-  if (!lpModel) lpModel = lp3Model(true);
-  const M = lpModel, data = LP_BAKED && LP_BAKED.sig === M.sig ? lpCaseData() : null;
-  lpResult = { M, data, ok: !!data && data.stats.ok };
-  drawLoadPath();
-  update(false);
+// Combine signed unit responses before projecting onto the applied load.
+// End i is always the lower coordinate end. Positive i-end axial action
+// compresses the member. Transverse action is the resultant of two shears.
+function combineActions(M,basis,force){
+  const magnitude=Math.hypot(...force);
+  const actions=new Float64Array(3*M.bars.length),react=new Float64Array(3*M.n);
+  for(let t=0;t<3;t++){
+    if(!force[t])continue;
+    const unit=basis[t];
+    for(let k=0;k<actions.length;k++)actions[k]-=force[t]*unit.actions[k];
+    for(let k=0;k<react.length;k++)react[k]-=force[t]*unit.react[k];
+  }
+  const project=(data,i)=>magnitude?(data[i]*force[0]+data[i+1]*force[1]+data[i+2]*force[2])/magnitude:0;
+  const flow=new Float64Array(M.bars.length),kind=new Uint8Array(flow.length);
+  for(let e=0;e<flow.length;e++){
+    const a=M.bars[e][2],j=e*3,axial=actions[j+a];
+    const shear=Math.hypot(actions[j+(a+1)%3],actions[j+(a+2)%3]);
+    flow[e]=project(actions,j);
+    kind[e]=shear>Math.abs(axial)?2:axial>0?0:1;
+  }
+  let ground=0,floors=0,roof=0;
+  const reactions=[];
+  for(let i=0;i<M.n;i++){
+    const value=-project(react,3*i);
+    if(Math.abs(value)>.004)reactions.push([i,value]);
+    if(M.nodes[i][2]===0)ground+=value;
+    else if(M.nodes[i][2]>=17)roof+=value;
+    else floors+=value;
+  }
+  return {flow,kind,reactions,ground,floors,roof,magnitude};
 }
-function drawLoadPath() {
-  if (lpLines) { LP.remove(lpLines); lpLines.geometry.dispose(); lpLines = null; }
-  if (lpDots) { LP.remove(lpDots); lpDots.geometry.dispose(); lpDots = null; }
-  const R = lpResult;
-  if (!R) return;
-  const { M, data, ok: usable } = R;
-  const P = new Float32Array(3 * M.n);
-  M.nodes.forEach(([u, v, h], i) => { P[3 * i] = toX(u) * S; P[3 * i + 1] = h * MOD * S; P[3 * i + 2] = toZ(v) * S; });
-  const pos = new Float32Array(M.bars.length * 6), col = new Float32Array(M.bars.length * 6), c = new THREE.Color();
-  M.bars.forEach(([a, b], e) => {
-    pos.set([P[3 * a], P[3 * a + 1], P[3 * a + 2], P[3 * b], P[3 * b + 1], P[3 * b + 2]], 6 * e);
-    if (usable) rampColor(data.eta[e], c); else c.setHex(0xb9b9b9);
-    col.set([c.r, c.g, c.b, c.r, c.g, c.b], 6 * e);
+// End of frame functions
+const ink=document.getElementById('forceInk'),pen=ink.getContext('2d');
+const resetForce=document.getElementById('resetForce'),phase=document.getElementById('phase');
+const legend=document.getElementById('forceKey'),ray=new THREE.Raycaster(),cache=new Map();
+const [compression,tension,shear,opposing,reverse]=Array.from(legend.children,
+  item=>item.style.getPropertyValue('--ink').trim());
+const palette=[compression,tension,shear];
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let frame,points,roofIds,source=null,trace=null,started=0,pointer=null;
+let engine=null,ready=false,pending=null,serial=0,dirty=false;
+const instruction='Click the roof or a façade to set the load point. Drag to orbit.';
+function makeWorker(fast){
+  const code=['const LP3='+JSON.stringify(LP3)+';',lp3Apply,lp3Precond,lp3Solve,pointResponse,compileFrame,
+    'let model,solve; onmessage=({data})=>{if(data.model){model=data.model;'+
+    (fast?'solve=compileFrame(model);':'')+'postMessage({ready:true});return;}'+
+    'for(const axis of data.axes){const {actions,react}=pointResponse(model,data.loads,axis,solve);'+
+    'postMessage({axis,result:{actions,react},id:data.id},[actions.buffer,react.buffer]);}}'].join('\n');
+  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+  const worker=new Worker(url);
+  URL.revokeObjectURL(url);
+  worker.postMessage({model:frame});
+  worker.onmessage=({data})=>{
+    if(data.ready){
+      if(fast){ready=true;if(source)requestResponse();}
+      return;
+    }
+    if(data.id!==serial||!source)return;
+    if(cache.size>=12)cache.delete(cache.keys().next().value);
+    cache.set(source.key+data.axis,data.result);
+    source.basis[data.axis]=data.result;
+    if(!fast&&source.axes.every(a=>source.basis[a])){worker.terminate();pending=null;}
+    dirty=true;
+  };
+  worker.onerror=()=>{
+    worker.terminate();
+    if(fast){
+      engine=null;ready=false;
+      if(source&&!pending)requestResponse();
+    }else if(pending===worker){
+      pending=null;clearForce();update(false);
+      phase.textContent='Unable to verify equilibrium. Select another location.';
+    }
+  };
+  return worker;
+}
+function prepareFrame(){
+  if(frame)return;
+  frame=lp3Model(true);
+  points=frame.nodes.map(([u,v,h])=>new THREE.Vector3(toX(u)*S,beamLevel(h)*S,toZ(v)*S));
+  roofIds=frame.nodes.map((n,i)=>roofNode(...n,latticeNodes())?i:-1).filter(i=>i>=0);
+  engine=makeWorker(true);
+}
+function clearForce(){
+  serial++;
+  if(pending)pending.terminate();
+  pending=null;trace=null;source=null;dirty=false;
+  controls.enabled=true;
+  ink.hidden=true;resetForce.disabled=true;
+  canvas.classList.remove('adjusting','tail-hover');
+}
+function updateReadout(){
+  const fmt=v=>(Math.abs(v)<.0005?0:v).toFixed(3);
+  const label=Math.hypot(...source.force).toFixed(2)+' kN';
+  const hint=source.editing?'Move tail · Click to lock':'Drag tail to edit · Drag elsewhere to orbit';
+  const stats=trace?'Ground '+fmt(trace.ground)+' · Floors & ties '+fmt(trace.floors)+' · Roof '+fmt(trace.roof)+' kN':'Solving…';
+  phase.innerHTML='<b>'+label+'</b> &nbsp; '+stats+' &nbsp; · &nbsp; '+hint;
+}
+function buildTrace(){
+  dirty=false;
+  const {force,basis,loads}=source;
+  if(force.some((v,i)=>v&&!basis[i])){trace=null;updateReadout();return;}
+  const {flow,kind,reactions,ground,floors,roof}=combineActions(frame,basis,force);
+  const edges=[],adj=[];
+  const link=(a,b)=>(adj[a]||(adj[a]=[])).push(b);
+  flow.forEach((value,k)=>{
+    if(Math.abs(value)<.0015)return;
+    let [a,b]=frame.bars[k];
+    if(value<0)[a,b]=[b,a];
+    if(!source.manual){link(a,b);link(b,a);}
+    edges.push([a,b,Math.abs(value),kind[k]]);
   });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  lpLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
-  lpLines.frustumCulled = false;
-  LP.add(lpLines);
-  // supports: green dots on the footing, as in the reference
-  const sp = [];
-  M.nodes.forEach(([, , h], i) => { if (h === 0) sp.push(P[3 * i], P[3 * i + 1] - 0.03, P[3 * i + 2]); });
-  const gd = new THREE.BufferGeometry();
-  gd.setAttribute('position', new THREE.BufferAttribute(new Float32Array(sp), 3));
-  lpDots = new THREE.Points(gd, new THREE.PointsMaterial({ color: 0x2e8b3d, size: 6, sizeAttenuation: false }));
-  lpDots.frustumCulled = false;
-  LP.add(lpDots);
+  const dist=new Int32Array(points.length).fill(-1),queue=[];
+  for(const [i] of loads){queue.push(i);dist[i]=0;}
+  for(let k=0;k<queue.length;k++){
+    const a=queue[k];
+    for(const b of adj[a]||[])if(dist[b]<0){dist[b]=dist[a]+1;queue.push(b);}
+  }
+  let depth=1;
+  for(const [a,b] of edges)depth=Math.max(depth,dist[a]+1,dist[b]+1);
+  if(!source.reveal)source.reveal=Math.max(performance.now(),started+170);
+  edges.sort((a,b)=>a[2]-b[2]);
+  trace={edges,dist,depth,reactions,ground,floors,roof,at:source.reveal};
+  updateReadout();
 }
-function lpPhase() {
-  const R = lpResult;
-  if (!R) return '';
-  const legend = '<span style="display:inline-block;width:120px;height:7px;vertical-align:0;margin:0 6px;background:linear-gradient(90deg,#2b4fbf,#20a4c8,#39b54a,#e8d23a,#d7301f)"></span>';
-  const scale = '0%' + legend + '100% of a stick&rsquo;s strength &nbsp; <span class="swatch" style="background:#2e8b3d;border-radius:50%"></span>footing. ';
-  if (!R.ok) return 'Grey lines: the stored results do not match this grid.';
-  return scale + 'Own weight, with the floors and roof holding the lattice. Teaching model with assumed joints and supports.';
+function requestResponse(){
+  const axes=source.axes.filter(a=>{
+    source.basis[a]=cache.get(source.key+a);
+    return !source.basis[a];
+  });
+  dirty=true;
+  if(!axes.length||engine&&!ready)return;
+  const worker=ready?engine:(pending=makeWorker(false));
+  worker.postMessage({loads:source.loads,axes,id:serial});
+}
+function loadAt(hit){
+  clearForce();
+  const {axis,sign}=hit,force=[0,0,0];
+  force[axis]=sign;
+  source={...hit,key:JSON.stringify(hit.loads),force,axes:[axis,(axis+1)%3,(axis+2)%3],basis:[]};
+  beginEdit();
+  started=performance.now();
+  ink.hidden=false;resetForce.disabled=false;
+  update(false);updateReadout();requestResponse();
+}
+// Picking uses a continuous outer shell. Roof and side triangles share
+// the same eave, so gaps between individual timbers cannot change the axis.
+function faceLoad(normal){
+  const magnitudes=normal.map(Math.abs);
+  const axis=magnitudes.indexOf(Math.max(...magnitudes));
+  return {axis,sign:normal[axis]>0?-1:1};
+}
+function outerShell(){
+  const faces=[];
+  const ring=(east,front,back,level)=>{
+    const xy=[[0,front],[7500,Math.max(toZ(-1.6),front)],[ROOF.knee,Math.max(toZ(-1.6),front)],
+      [east,Math.max(toZ(-1.6),front)],[east,back],[ROOF.knee,back],[0,back]];
+    return xy.map(([x,z])=>new THREE.Vector3(x*S,(level===null?roofHeight(x):level)*S,z*S));
+  };
+  function triangle(a,b,c,normal){faces.push({a,b,c,...faceLoad(normal)});}
+  const base=ring(toX(ELEV_N[0][1])+STICK/2,0,BLD.z,0);
+  const eave=ring(ROOF.east,toZ(-5.6),BLD.z+300,null);
+  const sides=[[0,0,-1],[0,0,-1],[0,0,-1],[1,0,0],[0,0,1],[0,0,1],[-1,0,0]];
+  for(let i=0;i<base.length;i++){
+    const j=(i+1)%base.length;
+    triangle(base[i],base[j],eave[j],sides[i]);
+    triangle(base[i],eave[j],eave[i],sides[i]);
+  }
+  // The tapered front has a re-entrant corner at vertex 1.
+  for(const [a,b,c] of [[0,1,6],[1,2,5],[1,5,6],[2,3,4],[2,4,5]])
+    triangle(eave[a],eave[b],eave[c],[0,1,0]);
+  return faces;
+}
+const shell=outerShell();
+function localPoint(x,y){
+  const box=canvas.getBoundingClientRect();
+  return [x-box.left-canvas.clientLeft,y-box.top-canvas.clientTop];
+}
+function pickSurface(x,y){
+  prepareFrame();
+  const [u,v]=localPoint(x,y);
+  const uv=new THREE.Vector2(2*u/canvas.clientWidth-1,1-2*v/canvas.clientHeight);
+  camera.updateMatrixWorld();
+  ray.setFromCamera(uv,camera);
+  let hit=null,nearest=Infinity;
+  const tmp=new THREE.Vector3();
+  for(const {a,b,c,axis,sign} of shell){
+    if(!ray.ray.intersectTriangle(a,b,c,false,tmp))continue;
+    const d=tmp.distanceToSquared(ray.ray.origin);
+    if(d<nearest){nearest=d;hit={point:tmp.clone(),axis,sign};}
+  }
+  if(!hit)return null;
+  const roof=hit.axis===1;
+  // Project the façade patch to nearby joints even when timber is hidden.
+  const candidates=roof?roofIds:points.map((_,i)=>i);
+  const dist=i=>{
+    const p=points[i];
+    return (p.x-hit.point.x)**2+(p.z-hit.point.z)**2+(roof?0:(p.y-hit.point.y)**2);
+  };
+  const ids=[];
+  for(const i of candidates){
+    const d=dist(i);
+    if(ids.length===4&&d>=ids[3].d)continue;
+    ids.push({i,d});ids.sort((a,b)=>a.d-b.d);
+    if(ids.length>4)ids.pop();
+  }
+  const weights=ids.map(({d})=>1/(.025+d)),sum=weights.reduce((a,b)=>a+b,0);
+  return {...hit,loads:ids.map(({i},k)=>[i,weights[k]/sum])};
+}
+const pixelsPerKN=54;
+// Fixed kN scale, independent of the current maximum and the camera.
+const halfOpacityKN=.035;
+function forceInkStrength(kN){
+  const v=Math.abs(kN);
+  return v/(v+halfOpacityKN);
+}
+function cameraForce(){
+  return new THREE.Vector3(...source.force).applyQuaternion(camera.quaternion.clone().invert());
+}
+function headPixel(){
+  const p=source.point.clone().project(camera);
+  return [(1+p.x)*canvas.clientWidth/2,(1-p.y)*canvas.clientHeight/2];
+}
+function tailPixel([x,y]){
+  const f=cameraForce(),span=Math.hypot(f.x,f.y);
+  // A constant scale keeps the handle readable at every zoom and orbit angle.
+  if(span<1e-9)return [x,y];
+  const scale=pixelsPerKN*f.length()/span;
+  return [x-f.x*scale,y+f.y*scale];
+}
+function beginEdit(){
+  // Keep the existing 3D direction when the handle is picked up again.
+  // Freeze this plane for the gesture so crossing zero is reversible.
+  const f=cameraForce(),span2=f.x*f.x+f.y*f.y;
+  const k=span2>1e-12?f.z/span2:0;
+  source.slope=[f.x*k,f.y*k];
+  source.editing=true;
+  controls.enabled=false;
+  canvas.classList.add('adjusting');
+}
+function adjustTail(e){
+  const [x,y]=headPixel(),[u,v]=localPoint(e.clientX,e.clientY);
+  const dx=x-u,dy=v-y,[sx,sy]=source.slope;
+  const length=Math.hypot(dx,dy);
+  const f=new THREE.Vector3(dx,dy,dx*sx+dy*sy);
+  f.setLength(length<.5?0:length/pixelsPerKN).applyQuaternion(camera.quaternion);
+  source.force=f.toArray();
+  source.manual=true;
+  dirty=true;
+}
+function lockTail(){
+  source.editing=false;controls.enabled=true;
+  canvas.classList.remove('adjusting');updateReadout();
+}
+function nearTail(e){
+  if(!source||source.editing)return false;
+  const [x,y]=tailPixel(headPixel()),[u,v]=localPoint(e.clientX,e.clientY);
+  return Math.hypot(x-u,y-v)<(e.pointerType==='touch'?23:14);
+}
+// Intercept the handle before OrbitControls sees the press.
+canvas.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||+track.value<.92)return;
+  pointer={x:e.clientX,y:e.clientY,id:e.pointerId,handle:nearTail(e)};
+  if(pointer.handle)beginEdit();
+  if(source?.editing){
+    e.stopImmediatePropagation();
+    canvas.setPointerCapture(e.pointerId);
+  }
+},true);
+canvas.addEventListener('pointercancel',()=>{
+  pointer=null;
+  if(source?.editing)lockTail();
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!e.isPrimary)return;
+  if(source?.editing)adjustTail(e);
+  else canvas.classList.toggle('tail-hover',nearTail(e));
+});
+canvas.addEventListener('pointerup',e=>{
+  const down=pointer;
+  if(!down||down.id!==e.pointerId)return;
+  pointer=null;
+  const travel=Math.hypot(e.clientX-down.x,e.clientY-down.y);
+  if(source?.editing){
+    if(!down.handle||travel>0)adjustTail(e);
+    lockTail();return;
+  }
+  if(travel>5)return;
+  const picked=pickSurface(e.clientX,e.clientY);
+  if(picked)loadAt(picked);else{clearForce();update(false);}
+});
+resetForce.onclick=()=>{clearForce();update(false);};
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&source)resetForce.click();
+  if(e.key==='Enter'&&source?.editing)lockTail();
+});
+function drawForce(now){
+  if(!source)return;
+  if(dirty)buildTrace();
+  const w=canvas.clientWidth,h=canvas.clientHeight,r=renderer.getPixelRatio();
+  if(ink.width!==Math.round(w*r)||ink.height!==Math.round(h*r)){
+    ink.width=Math.round(w*r);ink.height=Math.round(h*r);
+  }
+  pen.setTransform(r,0,0,r,0,0);pen.clearRect(0,0,w,h);
+  pen.lineCap='round';
+  camera.updateMatrixWorld();
+  const xy=[],tmp=new THREE.Vector3();
+  function pixel(p){
+    tmp.copy(p).project(camera);
+    return [(1+tmp.x)*w/2,(1-tmp.y)*h/2];
+  }
+  function pt(i){return xy[i]||(xy[i]=pixel(points[i]));}
+  function dot(x,y,size,color){
+    pen.fillStyle=color;pen.beginPath();pen.arc(x,y,size,0,2*Math.PI);pen.fill();
+  }
+  function segment([x,y],[u,v],t,width,color){
+    pen.strokeStyle=color;pen.lineWidth=width;
+    pen.beginPath();pen.moveTo(x,y);pen.lineTo(x+(u-x)*t,y+(v-y)*t);pen.stroke();
+  }
+  // Open arrowheads retain the member centreline and remain legible at
+  // different zoom levels. Suppress crowded heads, not the underlying lines.
+  function arrow(a,b,f,size,color,width=1){
+    const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+    if(length<3)return;
+    const x=a[0]+dx*f,y=a[1]+dy*f;
+    const u=dx/length*size,v=dy/length*size;
+    pen.lineWidth=width;pen.strokeStyle=color;pen.beginPath();
+    pen.lineJoin='round';
+    pen.moveTo(x-u-1.15*v,y-v+1.15*u);pen.lineTo(x,y);
+    pen.lineTo(x-u+1.15*v,y-v-1.15*u);pen.stroke();
+  }
+  const elapsed=now-started,origin=pixel(source.point);
+  const magnitude=Math.hypot(...source.force);
+  pen.fillStyle='rgba(255,255,255,.56)';pen.fillRect(0,0,w,h);
+  const still=reduced.matches||source.manual;
+  const progress=still?1:clamp01(elapsed/220);
+  // The short fan is the load assignment. Internal actions follow only
+  // once the solved frame has passed the equilibrium checks.
+  if(magnitude)for(const [id,weight] of source.loads){
+    const p=pt(id);
+    pen.setLineDash([2,3]);
+    segment(origin,p,progress,.5+.55*Math.sqrt(weight),'#687381');
+    pen.setLineDash([]);
+  }
+  if(trace&&(still||now>=trace.at)){
+    const {edges,dist,depth,reactions,at}=trace;
+    const front=still?Infinity:Math.max(0,now-at)*Math.max(10,depth/1.35)/1000;
+    const heads=[];
+    for(const [a,b,v,kind] of edges){
+      const delay=dist[a]<0?depth:dist[a],f=Math.min(1,front-delay);
+      if(f<=0)continue;
+      const pa=pt(a),pb=pt(b),color=palette[kind];
+      const power=forceInkStrength(v);
+      pen.globalAlpha=.015+.985*power;
+      segment(pa,pb,f,.28+1.05*Math.log1p(v/halfOpacityKN),color);
+      if(power>.38&&f>.75&&Math.hypot(pb[0]-pa[0],pb[1]-pa[1])>7)
+        heads.push([pa,pb,power,color]);
+    }
+    // Place a small chevron on the strongest transfer in each vicinity.
+    const marked=[];
+    for(let i=heads.length-1;i>=0&&marked.length<40;i--){
+      const [a,b,power,color]=heads[i];
+      const x=a[0]+(b[0]-a[0])*.72,y=a[1]+(b[1]-a[1])*.72;
+      if(marked.some(([u,v])=>(u-x)**2+(v-y)**2<26**2))continue;
+      marked.push([x,y]);
+      pen.globalAlpha=.18+.82*power;
+      arrow(a,b,.72,2.2+power,color,.75+power);
+    }
+    for(const [i,v] of reactions)if(front>=dist[i]){
+      const [u,t]=pt(i);
+      const strength=forceInkStrength(v);
+      pen.globalAlpha=.08+.92*strength*strength;
+      dot(u,t,1+2.5*strength,v<0?reverse:opposing);
+    }
+    pen.globalAlpha=1;
+  }
+  const [x,y]=origin;
+  const tail=tailPixel(origin);
+  const length=Math.hypot(tail[0]-x,tail[1]-y);
+  if(length>1){
+    // Broad, shallow fold with a quiet white margin over the lattice.
+    const head=Math.min(6.5,length*.29);
+    segment(tail,origin,1,4.5,'#fff');
+    arrow(tail,origin,1,head,'#fff',4.5);
+    segment(tail,origin,1,1.45,'#131b23');
+    arrow(tail,origin,1,head,'#131b23',1.45);
+  }
+  dot(...tail,5.5,'#131b23');dot(...tail,4.1,'#fff');
+  if(source.editing)dot(...tail,2,'#131b23');
+  const label=magnitude.toFixed(2)+' kN';
+  pen.font='600 12px system-ui';
+  const width=pen.measureText(label).width;
+  const left=Math.min(w-width-4,Math.max(4,tail[0]+(tail[0]<x?-width-10:10)));
+  const baseline=Math.min(h-4,Math.max(14,tail[1]+4));
+  pen.lineWidth=3;pen.strokeStyle='rgba(255,255,255,.95)';
+  pen.strokeText(label,left,baseline);
+  pen.fillStyle='#131b23';pen.fillText(label,left,baseline);
 }
 
 /* ---------- one model, zoomed out ---------- */
 const v3 = (a, b, c) => new THREE.Vector3(a, b, c);
-// One direction of view all the way out: only where the camera looks and how far
-// back it stands change, so the node, the splice, the unit and the building are
-// seen from the same side. The distance grows geometrically, so the zoom reads even.
-const VIEW_DIR = v3(-0.62, 0.42, -0.66).normalize();
-const STOPS = [   // zoom position, where the camera looks, how far back (m)
-  [0, NODE_W.clone(), 0.95],
-  [0.3, NODE_W.clone(), 1.15],
-  [0.56, NODE_W.clone().add(v3(MOD / 2 * S, 0, 0)), 1.75],
-  [0.74, v3((toX(UNIT_A.u[1]) + toX(UNIT_B.u[0])) / 2 * S, 15.5 * MOD * S, toZ(0.5) * S), 10],
-  [1, v3(11.5, 3.8, 3.5), 46],
+// Parallel projection. Heights and minimum widths are in metres.
+const VIEW_DIR=v3(1,0.86,1).normalize();
+const butt=NODE_W.clone().add(v3(MOD*S/2,0,0));
+const units=v3(butt.x,15.5*MOD*S,toZ(0.5)*S);
+const STOPS=[
+  [0,NODE_W.clone().add(v3(-0.12,0,0.12)),0.56,0.83],
+  [0.19,NODE_W,0.36,0.46],
+  [0.30,NODE_W,0.32,0.4],
+  [0.385,butt.clone().add(v3(0.09,0.04,0)),0.66,0.93],
+  [0.49,butt.clone().add(v3(0,0.04,0)),0.51,0.68],
+  [0.58,butt,0.46,0.64],
+  [0.74,units,5.8,5.9],
+  [0.78,units,5.8,5.9],
+  [1,v3(11.7,4.5,3.6),22,28]
 ];
-function cameraFor(z) {
-  let k = 0;
-  while (k < STOPS.length - 2 && z > STOPS[k + 1][0]) k++;
-  const [z0, t0, d0] = STOPS[k], [z1, t1, d1] = STOPS[k + 1];
-  const e = clamp01((z - z0) / (z1 - z0));
-  const d = Math.exp(Math.log(d0) + (Math.log(d1) - Math.log(d0)) * e);
-  const t = t0.clone().lerp(t1, e);
-  return { t, p: t.clone().add(VIEW_DIR.clone().multiplyScalar(d)) };
+function cameraFor(z){
+  let k=0;
+  while(k<STOPS.length-2 && z>STOPS[k+1][0]) k++;
+  const [a,t0,h0,w0]=STOPS[k], [b,t1,h1,w1]=STOPS[k+1];
+  const e=ease(clamp01((z-a)/(b-a)));
+  const height=h0*(h1/h0)**e;
+  // Keep the focal detail on screen during the logarithmic pullback.
+  const pan=h1>h0 ? (height-h0)/(h1-h0) : e;
+  return {t:t0.clone().lerp(t1,pan),height,width:w0*(w1/w0)**e};
 }
-const VIEW_ALL = cameraFor(1);
-const rangeOf = z => (z < 0.4 ? 'joint' : z < 0.76 ? 'splice' : 'building');
+const rangeOf = z => (z < 0.36 ? 'joint' : z < 0.76 ? 'splice' : 'building');
 let range = null;
 function setView(v) {
   controls.target.copy(v.t);
-  camera.position.copy(v.p);
+  camera.position.copy(v.t).addScaledVector(VIEW_DIR,60);
+  camera.zoom=1;
+  span=v.height; minWidth=v.width;
+  frameView();
   controls.update();
 }
 function phaseText(r, z) {
-  if (r === 'joint') return jointText(clamp01(z / 0.3)) + ' ' + checkStatus();
-  if (r === 'splice') {
-    if (z >= 0.6) return '<b>Units.</b> The lattice is made in units 2 &times; 2 &times; 3 m (4 &times; 4 &times; 6 nodes), their sticks running on half a module. Units are set side by side, and every pair of ends that meets is joined by one splice: a keyaki connector and four bolts.';
-    return '<b>Splice.</b> ' + SPLICE_TEXT;
+  if (r === 'joint') {
+    const t=clamp01(z/0.3), P=pose(t);
+    const note=P.bz>=HS ? '' : P.cx<=-HS ? 'Beam shoulder against post' :
+      t<=0.65 ? 'Second beam seated on post' : 'Seat and locking face';
+    const key=note && document.getElementById('contact').checked ?
+      ' &nbsp; <span class="swatch" style="background:#ce4726"></span>'+note+'.' : '';
+    return jointText(t)+key+' '+checkStatus();
   }
-  if (lpOn()) return lpPhase();
-  return '<span class="swatch" style="background:#c49a62"></span>wood lattice &nbsp; <span class="swatch" style="background:#5f6872"></span>steel stair and supporting grid &nbsp; <span class="swatch" style="background:#bfc5cc"></span>floors, roof, service stair';
+  if (r === 'splice') {
+    if(z<0.39) return '<b>Splice.</b> A keyaki wood connector fits into a slot at the end of the beam.';
+    if(z<0.49) return '<b>Align the ends.</b> Slide the second timber over the red connector until the two ends meet.';
+    if(z<0.57) return '<b>Secure the splice.</b> Four steel drift pins pass through the timbers and the connector.';
+    if(z<0.62) return '<b>Splice.</b> The connector and four pins join two timbers halfway between adjacent joints.';
+    return '<b>Prefabricated units.</b> The splice repeats along the seam between two 2 &times; 2 &times; 3 m units.';
+  }
+  if(z<0.92)return '<b>Building.</b> The joined units form a continuous timber lattice around the gallery.';
+  return instruction;
 }
 function update(moveCamera = true) {
   const z = +document.getElementById('zoom').value;
   const r = rangeOf(z);
-  setJoint(clamp01(z / 0.3));
+  setJoint(clamp01(z / 0.3),z);
+  showJoint(z);
   setSplice(z);
-  const sect = lpOn();                          // the close-up pieces are not shown with the load path
-  const spliceShown = z >= 0.36 && z < 0.84 && !sect;
+  legend.hidden=resetForce.hidden=z<.92;
+  resetForce.disabled=!source;
+  canvas.classList.toggle("ready",z>=.92);
+  const spliceShown = z >= 0.36 && z < 0.84;
   jBx.userData.plusArm.visible = !spliceShown;
   SP.visible = spliceShown;
-  J.visible = !sect;
-  latOpacity = lpOn() ? 0.35 : clamp01((z - 0.77) / 0.13);
+  J.visible = true;
+  if(source)for(const m of armMats){m.opacity=.072;m.depthWrite=false;}
+  armEdges.visible=!source;
+  latOpacity = source ? .06 : ease(clamp01((z - 0.78) / 0.1));
   applyFade();
   setUnits(z);
-  if (lpOn()) for (const m of latMeshes) m.visible = false;   // the coloured lines take the sticks' place
-  LP.visible = lpOn();
-  if (moveCamera) setView(lpOn() ? VIEW_ALL : cameraFor(z));
+  if (moveCamera) setView(cameraFor(z));
   document.querySelectorAll('.grp').forEach(g => { g.hidden = g.dataset.range !== r; });
   document.querySelectorAll('.station').forEach(st => st.classList.toggle('on', st.dataset.r === r));
-  document.getElementById('phase').innerHTML = phaseText(r, z);
+  if(!source) document.getElementById('phase').innerHTML = phaseText(r, z);
   range = r;
 }
-document.getElementById('zoom').addEventListener('input', () => {
-  if (+document.getElementById('zoom').value < 0.76) {
-    if (lpOn()) setToggle('lp', false);
-  }
+const track=document.getElementById('zoom');
+let motion=null;
+function stopMotion(){
+  motion=null;
+}
+function moveTo(end,seconds){
+  clearForce();
+  motion={start:+track.value,end,time:performance.now(),duration:seconds*1000};
+  update();
+}
+function tick(now){
+  if(!motion)return;
+  const {start,end,time,duration}=motion;
+  const t=duration ? clamp01((now-time)/duration) : 1;
+  const next=start+(end-start)*t;
+  const old=track.value;
+  track.value=next;
+  if(track.value!==old || t===1) update();
+  if(t===1) stopMotion();
+}
+canvas.addEventListener('pointerdown',stopMotion);
+canvas.addEventListener('wheel',stopMotion,{passive:true});
+track.addEventListener('pointerdown',stopMotion);
+track.addEventListener('input', () => {
+  stopMotion();
+  clearForce();
   update();
 });
 // toggle buttons drive the hidden checkboxes; segmented buttons pick one value
 function setToggle(id, on) {
   document.getElementById(id).checked = on;
+  document.querySelector('.tog[data-for="'+id+'"]').setAttribute('aria-pressed',String(on));
   document.querySelectorAll('.tog[data-for="' + id + '"]').forEach(b => b.classList.toggle('active', on));
 }
 document.querySelectorAll('.tog[data-for]').forEach(b => b.addEventListener('click', () => {
+  stopMotion();
   const box = document.getElementById(b.dataset.for);
   setToggle(b.dataset.for, !box.checked);
   box.dispatchEvent(new Event('change'));
 }));
 document.querySelectorAll('.station').forEach(st => st.addEventListener('click', () => {
-  document.getElementById('zoom').value = st.dataset.z;
-  document.getElementById('zoom').dispatchEvent(new Event('input'));
+  const end=Number(st.dataset.z);
+  const duration=matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.abs(+track.value-end)*5;
+  moveTo(end,duration);
 }));
-document.getElementById('lp').addEventListener('change', () => {
-  if (lpOn()) {
-    document.getElementById('zoom').value = 1;
-    lpResult = null;
-    update();
-    runLoadPath();
-  } else update();
-});
-document.getElementById('refs').addEventListener('toggle', () => requestAnimationFrame(resize));
 new ResizeObserver(() => resize()).observe(canvas.parentElement);
 document.getElementById('bs').addEventListener('change', () => update(false));
 document.getElementById('bw').addEventListener('change',()=>update(false));
@@ -1326,8 +2084,11 @@ document.getElementById('bw').addEventListener('change',()=>update(false));
 resize();
 buildLattice(0);
 update();
+setTimeout(prepareFrame,100);
 (function loop() {
-  controls.update();
+  tick(performance.now());
+  if(!source?.editing)controls.update();
+  drawForce(performance.now());
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 })();
