@@ -8,14 +8,15 @@
 <script defer src="../assets/three-r160.min.js"></script>
 <script defer src="../assets/orbit-controls-r160.js"></script>
 <script defer src="../assets/building-geometry.js"></script>
+<script defer src="../assets/building-viewer.js"></script>
 </head>
 <body>
 <div class="page">
   <h1>Plumbing and Fire Protection Systems</h1>
   <div id="modes">
       <span role="group" aria-label="Domestic and fire tank location"><button data-location="below" class="on">Underground</button><button data-location="above">Aboveground</button></span>
-      <span><button data-m="down" class="on">Feed down</button><button data-m="up">Feed up</button></span>
-      <span><button data-s="water" class="on">Water supply</button><button data-s="waste">Waste</button><button data-s="soil">Soil</button><button data-s="fire">Fire</button></span>
+      <span><button data-m="down" class="on">Downfeed</button><button data-m="up">Upfeed</button></span>
+      <span><button data-s="water" class="on">Water Supply</button><button data-s="waste">Waste</button><button data-s="soil">Soil</button><button data-s="fire">Fire</button></span>
   </div>
 
   <div id="view">
@@ -26,11 +27,11 @@
 
   <div class="foot">
     <div id="systems">
-      <button data-g="city"><i style="background:#1f3bff"></i><b>CITY</b><span>City Water</span></button>
+      <button data-g="city"><i style="background:#1f3bff"></i><b>MWS</b><span>Municipal Water Supply</span></button>
       <button data-g="cw"><i style="background:#00c8ff"></i><b>CW</b><span>Cold Water</span></button>
-      <button hidden data-g="sw"><i style="background:#d2691e"></i><b>SOIL</b><span>Soil (toilets)</span></button>
+      <button hidden data-g="sw"><i style="background:#d2691e"></i><b>SOIL</b><span>Soil (Toilets)</span></button>
       <button hidden data-g="kw"><i style="background:#ed7615"></i><b>KW</b><span>Kitchen Waste</span></button>
-      <button hidden data-g="ww"><i style="background:#ffc21a"></i><b>WASTE</b><span>Waste (basins, drains)</span></button>
+      <button hidden data-g="ww"><i style="background:#ffc21a"></i><b>WASTE</b><span>Waste (Basins, Drains)</span></button>
       <button hidden data-g="sew"><i style="background:#9b6045"></i><b>SEW</b><span>Combined Sewage</span></button>
       <button hidden data-g="v"><i style="background:#9a9a9a"></i><b>VENT</b><span>Vent</span></button>
       <button hidden data-g="air"><i style="background:#ff3cc7"></i><b>AIR</b><span>Aeration Air</span></button>
@@ -298,7 +299,7 @@ for (const f of FLOORS) {
 
 /* ---------- water storage and pumps ---------- */
 // Modelled water volume in m³ at normal fill, before equipment displacement.
-// Only feed-down splits domestic storage. The fire reserve stays independent.
+// Only downfeed splits domestic storage. The fire reserve stays independent.
 const domesticVolume=60;
 const storage = { domestic: domesticVolume, roof: domesticVolume*.30, fire: 120 };
 const mainVolume = mode => storage.domestic - (mode === 'down' ? storage.roof : 0);
@@ -420,7 +421,7 @@ const PTK = [[-4.6, 1.6, 2.2], [-4.6, 1.6, 0.9], [-4.6, 1.25, 0.9]];
 const FIX = [...WCX.map(x => [x, 1.1]), ...URX.map(x => [x, 1.2]), ...BSX.map(x => [x, 0.75])];
 // drops end on the cistern top, the urinal flush valve, or under the counter below the tap
 const DRP = (f, x, h) => BSX.includes(x) ? [[x, f + 3.2, ZW], [x, f + h, ZW], [x, f + h, -3.54]] : [[x, f + 3.2, ZW], [x, f + h, ZW]];
-const UPPER = f => f >= 8;                       // floors fed by the roof booster in feed-down mode
+const UPPER = f => f >= 8;                       // floors fed by the roof booster in downfeed mode
 
 CURM = 'down';
 domesticPump('tpump');
@@ -939,12 +940,12 @@ class Flow {
     return out.lerpVectors(this.p[i - 1], this.p[i], b > a ? (s - a) / (b - a) : 0);
   }
   update(dt, zs, target) {
-    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.mat.opacity += (target - this.mat.opacity) * (dt === 0 ? 1 : Math.min(1, dt * 5));
     this.obj.visible = this.mat.opacity > 0.02;
     if (!this.obj.visible) return;
     this.mat.size = this.size * zs;
     // Illustrate air admission and relief with a common phase across branches.
-    const velocity = this.sys === 'v' ? this.speed*Math.cos(clock.elapsedTime*.75) : this.speed;
+    const velocity = this.sys === 'v' ? this.speed*Math.cos(viewer.now()*.00075) : this.speed;
     const pos = this.geo.attributes.position.array;
     for (let i = 0; i < this.n; i++) {
       this.u[i] = (1 + this.u[i] + dt * velocity / this.L) % 1;
@@ -966,7 +967,7 @@ class Bubbles {
     scene.add(this.obj);
   }
   update(dt, zs, target) {
-    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.mat.opacity += (target - this.mat.opacity) * (dt === 0 ? 1 : Math.min(1, dt * 5));
     this.obj.visible = this.mat.opacity > 0.02;
     if (!this.obj.visible) return;
     this.mat.size = 3 * zs;
@@ -1026,18 +1027,18 @@ const INFO = {
   fuelIn: ['Fuel Supply Line','Diesel flows from the low outlet of the tank to the engine fuel system.',{System:'Diesel Fuel',Direction:'Tank → Engine'}],
   fuelOut: ['Fuel Return Line','Unused fuel flows back through a separate connection near the top of the tank.',{System:'Diesel Fuel',Direction:'Engine → Tank'}],
   fuelVent: ['Fuel Tank Vent','The vent lets air move as the fuel level changes. Its outlet is outdoors.',{System:'Diesel Fuel'}],
-  meter: ['Water Meter & Main Valve', 'City water enters the building here. Separate branches fill the domestic and fire tanks. Neither branch supplies the fixtures directly.',
-    { Category: 'Plumbing Fixture', Level: 'L01', System: 'City Water', Source: 'City water main' }],
-  city: ['City Water Pipe', 'From the street main, through the meter, to the lower water tank. The inlet ends above the overflow crest to provide an air gap.',
-    { Category: 'Pipe', System: 'City Water' }],
+  meter: ['Water Meter & Main Valve', 'Municipal water enters the building here. Separate branches fill the domestic and fire tanks. Neither branch supplies the fixtures directly.',
+    { Category: 'Plumbing Fixture', Level: 'L01', System: 'Municipal Water Supply', Source: 'Municipal water main' }],
+  city: ['Municipal Water Supply Pipe', 'From the street main, through the meter, to the lower water tank. The inlet ends above the overflow crest to provide an air gap.',
+    { Category: 'Pipe', System: 'Municipal Water Supply' }],
   gtank: ['Lower Water Tank', 'A buried tank supplies the domestic pump. The access cover is at floor level.',
-    { Category: 'Plumbing Equipment', Level: 'Below L01', Location:'Underground', System: 'Cold Water', Type: 'Reinforced concrete, lined', Connections: 'City water in (top) · pump suction (foot valve)' }],
+    { Category: 'Plumbing Equipment', Level: 'Below L01', Location:'Underground', System: 'Cold Water', Type: 'Reinforced concrete, lined', Connections: 'Municipal water in (top) · pump suction (foot valve)' }],
   tpump: ['Transfer Pump', 'Sits on the floor right above the underground tank and draws water up through a suction pipe with a foot valve, then lifts it to the upper water tank. Level switches in the upper water tank start it when the water is low and stop it when full.',
     { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Lower water tank → upper water tank', Note: PUMP_NOTE }],
   rtank: ['Upper Water Tank', 'Water falls from here by gravity, so floors 1–2 keep water for a while in a power cut. The low stand leaves room to see leaks under the tank and to take the outlet from its bottom. It cannot give the top floors enough pressure: floor 4 sits only about 4.5 m below the tank (≈ 0.45 bar), and most fittings want about 1 bar, so floors 3–4 get a small roof booster.',
-    { Category: 'Plumbing Equipment', Level: 'Rooftop', System: 'Cold Water', Connections: 'Transfer pipe in · bottom outlet to the feed-down riser and the roof booster' }],
-  bpump: ['Feed-up Booster Pump Set', 'Pushes water from the underground tank straight up to every floor. Variable-speed pumps hold a steady pressure whether one tap or a hundred are open. No upper water tank, so no weight on the roof, but it needs power all the time.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Lower water tank → feed-up riser', Note: PUMP_NOTE }],
+    { Category: 'Plumbing Equipment', Level: 'Rooftop', System: 'Cold Water', Connections: 'Transfer pipe in · bottom outlet to the downfeed riser and the roof booster' }],
+  bpump: ['Upfeed Booster Pump Set', 'Pushes water from the underground tank straight up to every floor. Variable-speed pumps hold a steady pressure whether one tap or a hundred are open. No upper water tank, so no weight on the roof, but it needs power all the time.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Lower water tank → upfeed riser', Note: PUMP_NOTE }],
   ptank: ['Pressure Tank', 'A small tank with an air cushion. It soaks up pressure swings and gives a little water for small draws, so the pumps do not start and stop every time a tap opens.',
     { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Type: 'Closed, diaphragm' }],
   cwup: ['Transfer Pipe & Suction', 'The suction pipe drops into the underground tank. The transfer pipe carries water from the pump up the shaft to the upper water tank, where it drops in above the water through a float valve.',
@@ -1046,7 +1047,7 @@ const INFO = {
     { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Cold Water', Serves: 'L03 · L04', Note: PUMP_NOTE }],
   rbr: ['Roof Booster Riser', 'Its own riser from the roof booster down to the floor-3 and floor-4 branches, kept apart from the gravity riser so the two pressures do not mix.',
     { Category: 'Pipe', System: 'Cold Water', Direction: 'Down', Serves: 'L03 · L04' }],
-  cwdn: ['Cold Water Riser', 'The main vertical pipe in the shaft. Feed down: water falls by gravity from the upper water tank to floors 1–2. Feed up: the booster set pushes water up it to every floor. Each floor takes a branch in the ceiling void.',
+  cwdn: ['Cold Water Riser', 'The main vertical pipe in the shaft. Downfeed: water falls by gravity from the upper water tank to floors 1–2. Upfeed: the booster set pushes water up it to every floor. Each floor takes a branch in the ceiling void.',
     { Category: 'Pipe', System: 'Cold Water' }],
   cwbr: ['Cold Water Branch', 'Runs in the ceiling of the toilet room and drops to each WC cistern, urinal flush valve and basin tap.',
     { Category: 'Pipe', System: 'Cold Water' }],
@@ -1216,15 +1217,18 @@ document.querySelectorAll('#modes button[data-m]').forEach(b => b.onclick = () =
 document.querySelectorAll('#modes button[data-s]').forEach(b => b.onclick = () => {
   const k = b.dataset.s; masterOn[k] = !masterOn[k]; applyVis();
 });
-renderer.domElement.addEventListener('dblclick', () => goCam(VIEW));
+const viewer = window.buildingViewer({
+  renderer, overview:VIEW, goCam, closeInfo, hideHover, slab:SLAB, floorSize:8.6,
+  note:'Flow rates, pressures, tank volumes and fire protection requirements must be checked for each project.'
+});
 function goCam(c, instant) {
   const toT = new THREE.Vector3(...c.target);
-  const toP = toT.clone().addScaledVector(DIR, 80);
+  const toP = toT.clone().addScaledVector(c.direction || DIR, 80);
   const toZ = BASE / c.size;
-  if (instant) { controls.target.copy(toT); camera.position.copy(toP); camera.zoom = toZ; camera.updateProjectionMatrix(); return; }
+  if (instant) { tw=null; controls.target.copy(toT); camera.position.copy(toP); camera.zoom = toZ; camera.updateProjectionMatrix(); return; }
   tw = { t: 0, dur: 1.2, fT: controls.target.clone(), tT: toT, fP: camera.position.clone(), tP: toP, fZ: camera.zoom, tZ: toZ };
 }
-addEventListener('keydown', e => { if (e.key === 'Escape') closeInfo(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modelNotes').open) closeInfo(); });
 
 /* ---------- picking ---------- */
 const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down = null;
@@ -1233,7 +1237,7 @@ function pick(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects(clickables, false).filter(h => INFO[h.object.userData.key] && visibleChain(h.object));
+  const hits = ray.intersectObjects(clickables, false).filter(h => viewer.includes(h.point) && INFO[h.object.userData.key] && visibleChain(h.object));
   const hit = hits.find(h => h.object.userData.role !== 'partition') || hits[0];
   return hit ? hit.object.userData.key : null;
 }
@@ -1274,7 +1278,7 @@ function details(k) {
     case 'tpump': case 'bpump': {
       const transfer=k==='tpump';
       return [title,transfer?'The transfer pump draws from the side outlet and fills the upper water tank under level control.':'The variable-speed booster draws from the side outlet and supplies all four floors.',
-        {...props,Type:transfer?'Horizontal end suction':'Vertical multistage',Connections:'Flooded inlet → '+(transfer?'upper water tank':'feed-up riser')}];
+        {...props,Type:transfer?'Horizontal end suction':'Vertical multistage',Connections:'Flooded inlet → '+(transfer?'upper water tank':'upfeed riser')}];
     }
     case 'ftank': return [title,'Separate outdoor reserve with independent side outlets. Maintain the minimum operating level above the pump inlets.',
       {...props,Level:'Outside · L01',Type:'Panel tank',Connections:'Fill · overflow · independent side outlets'}];
@@ -1287,6 +1291,7 @@ function details(k) {
 }
 function openInfo(k) {
   sel = k;
+  $('info').scrollTop = 0;
   const [title, desc, props] = details(k);
   $('infoT').textContent = title; $('infoD').textContent = desc;
   $('infoP').innerHTML = Object.entries(props || {}).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
@@ -1334,8 +1339,9 @@ function frame() {
     if (e >= 1) tw = null;
   }
   controls.update();
+  const motion = viewer.paused ? 0 : dt;
   const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
-  for (const f of flows) f.update(dt, zs, flowVisible(f) ? 1 : 0);
+  for (const f of flows) f.update(motion, zs, flowVisible(f) ? 1 : 0);
   updateVisuals(dt);
   renderer.render(scene, camera);
 }

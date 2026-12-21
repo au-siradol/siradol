@@ -8,24 +8,25 @@
 <script defer src="../assets/three-r160.min.js"></script>
 <script defer src="../assets/orbit-controls-r160.js"></script>
 <script defer src="../assets/building-geometry.js"></script>
+<script defer src="../assets/building-viewer.js"></script>
 </head>
 <body>
 <div class="page">
   <h1>Electrical System</h1>
   <div id="modes">
     <span role="group" aria-label="Electrical systems (select any combination)">
-      <button data-m="normal" class="on">Normal power</button>
-      <button data-m="emergency">Emergency power</button>
+      <button data-m="normal" class="on">Normal Power</button>
+      <button data-m="emergency">Emergency Power</button>
       <button data-m="lighting">Lighting</button>
     </span>
     <span role="group" aria-label="Transformer type">
-      <button data-tx="dry" class="on" aria-pressed="true">Dry-type</button>
-      <button data-tx="oil" aria-pressed="false">Oil-immersed</button>
+      <button data-tx="dry" class="on" aria-pressed="true">Dry-Type</button>
+      <button data-tx="oil" aria-pressed="false">Oil-Immersed</button>
     </span>
     <span role="group" aria-label="Operating conditions">
-      <button data-power="normal" class="on" aria-pressed="true">Normal operation</button>
-      <button data-power="failure" aria-pressed="false">Power failure</button>
-      <button id="fireTest" aria-pressed="false" title="Fire alarm with a sprinkler open and pressure below the pump start setting">Fire + demand</button>
+      <button data-power="normal" class="on" aria-pressed="true">Normal Operation</button>
+      <button data-power="failure" aria-pressed="false">Power Failure</button>
+      <button id="fireTest" aria-pressed="false" title="Fire alarm with a sprinkler open and pressure below the pump start setting">Fire + Demand</button>
     </span>
   </div>
 
@@ -557,7 +558,7 @@ class Flow {
     return out.lerpVectors(this.p[i - 1], this.p[i], b > a ? (s - a) / (b - a) : 0);
   }
   update(dt, zs, target) {
-    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 5);
+    this.mat.opacity += (target - this.mat.opacity) * (dt === 0 ? 1 : Math.min(1, dt * 5));
     this.obj.visible = this.mat.opacity > 0.02;
     if (!this.obj.visible) return;
     this.mat.size = this.size * zs;
@@ -586,7 +587,7 @@ const NAMES = {
   tray: 'CABLE LADDER (NORMAL)', etray: 'CABLE LADDER (EMERGENCY)', db1: 'DB-L01', db2: 'DB-L02', db3: 'DB-L03', db4: 'DB-L04',
   f1: 'FEEDER DB-L01', f2: 'FEEDER DB-L02', f3: 'FEEDER DB-L03', f4: 'FEEDER DB-L04',
   pwr: 'SOCKET-OUTLET CIRCUIT', socket: 'SOCKET-OUTLET',
-  gen: 'GENERATOR', ats: 'ATS', emdb: 'EMDB', genc: 'GENERATOR CABLE', atsn: 'NORMAL SUPPLY TO ATS', link: 'ATS–EMDB LINK',
+  gen: 'STANDBY GENERATOR', ats: 'ATS', emdb: 'EMDB', genc: 'GENERATOR CABLE', atsn: 'NORMAL SUPPLY TO ATS', link: 'ATS–EMDB LINK',
   ef1: 'EM FEEDER EDB-L01', ef2: 'EM FEEDER EDB-L02', ef3: 'EM FEEDER EDB-L03', ef4: 'EM FEEDER EDB-L04', efp: 'FIRE PUMP MOTOR CABLE', efan: 'FAN FEEDER',
   edb1: 'EDB-L01', edb2: 'EDB-L02', edb3: 'EDB-L03', edb4: 'EDB-L04', fpc: 'FIRE PUMP CONTROLLER + TRANSFER SWITCH', fp: 'FIRE PUMP', fan: 'STAIR PRESSURISATION FAN',
   ltg: 'LIGHTING CIRCUIT', lum: 'LUMINAIRE', eml: 'EMERGENCY LIGHTING CIRCUIT', emlum: 'EMERGENCY LUMINAIRE', exit: 'EXIT SIGN',
@@ -638,10 +639,10 @@ const INFO = {
     { Category: 'Cable', System: 'Normal Power', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '20 A circuit-breaker · 30 mA RCD', Note: SIZE_NOTE }],
   socket: ['Socket-Outlet', 'Twin socket-outlet with earthing contacts, 30 cm above the floor.',
     { Category: 'Wiring Device', System: 'Normal Power', Rating: '16 A, 230 V' }],
-  fuelTank: ['Generator Day Tank','This separate tank supplies the standby generator. The two amber lines show the fuel supply and return. Select Power failure to see circulation.',{System:'Diesel Fuel',Serves:'Diesel generator',Location:'L01'}],
-  gen: ['Diesel Generator', 'The engine draws diesel from a separate day tank when the utility supply fails. Once voltage and frequency stabilize, the building ATS and dedicated fire pump transfer switch can select generator power.',
+  fuelTank: ['Generator Day Tank','This separate tank supplies the standby generator. The two amber lines show the fuel supply and return. Select Power Failure to see circulation.',{System:'Diesel Fuel',Serves:'Diesel generator',Location:'L01'}],
+  gen: ['Standby Generator', 'The engine draws diesel from a separate day tank when the utility supply fails. Once voltage and frequency stabilize, the building ATS and dedicated fire pump transfer switch can select generator power.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '500 kVA standby', Output: '400/230 V, 3-phase', Note: SIZE_NOTE }],
-  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Select Power failure to see a short transfer delay before the generator supplies the emergency board. Timing is illustrative.',
+  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Select Power Failure to see a short transfer delay before the generator supplies the emergency board. The demo skips return delays and generator cooldown.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '800 A, 4-pole', Connections: 'Normal (MDB) · Generator · Out to EMDB', Note: SIZE_NOTE }],
   emdb: ['Emergency Main Distribution Board (EMDB)', 'The emergency board distributes power from the ATS to the emergency floor boards and stair pressurisation fan. The fire pump has separate transfer equipment.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Incomer: '800 A', Outgoing: 'Fan · EDB-L01 to L04', Note: SIZE_NOTE }],
@@ -657,11 +658,11 @@ const INFO = {
   efp: ['Fire Pump Motor Cable','Power flows to the motor when the controller starts the pump on low pressure.',{From:'Fire pump controller',To:'Electric fire pump'}],
   fpc: ['Fire Pump Controller & Transfer Switch','Selects the available source and starts the motor on a pressure drop. The supply, transfer and protection arrangements require project-specific design.',
     {Sources:'Utility · Generator','Motor rating':'75 kW',Note:SIZE_NOTE}],
-  fp: ['Electric Fire Pump','Fire + demand simulates an open sprinkler and a pressure drop below the pump start setting. Ending the demonstration resets the pump.',
+  fp: ['Electric Fire Pump','Fire + Demand simulates an open sprinkler and a pressure drop below the pump start setting. Ending the demonstration resets the pump.',
     {System:'Fire Protection',Motor:'75 kW',Note:SIZE_NOTE}],
   efan: ['Fan Feeder', 'Fire-resistant cable up the emergency riser to the stair pressurisation fan.',
     { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 10 mm² + PE, FRC', Note: SIZE_NOTE }],
-  fan: ['Stair Pressurisation Fan', 'In the fire scenario the alarm starts this fan to limit smoke entry into the stair enclosure. A utility outage alone does not start it.',
+  fan: ['Stair Pressurisation Fan', 'This scenario assumes a smoke-control command starts the fan to limit smoke entry into the stair enclosure. A utility outage alone does not start it.',
     { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Emergency Power', Motor: '11 kW', Note: SIZE_NOTE }],
   ltg: ['Lighting Circuit', 'From the floor distribution board through the ceiling void, along each row of luminaires, with a short drop to each one.',
     { Category: 'Cable', System: 'Lighting', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '16 A', Note: SIZE_NOTE }],
@@ -669,7 +670,7 @@ const INFO = {
     { Category: 'Luminaire', System: 'Lighting', Size: '600 × 600 mm', Power: '36 W LED' }],
   eml: ['Emergency Lighting Circuit', 'From the emergency board along the middle of the floor to the emergency luminaires and the exit signs.',
     { Category: 'Cable (fire-resistant)', System: 'Emergency Lighting', Size: '2 × 2.5 mm² + PE, FRC', Note: SIZE_NOTE }],
-  emlum: ['Emergency Luminaire', 'Twin spot heads with a battery inside. It lights the escape route when the power fails, using stored battery energy during transfer. The green dot shows the battery is charging.',
+  emlum: ['Emergency Luminaire', 'Twin spot heads with a battery inside. It lights the escape route when the power fails, using stored battery energy during transfer. The green indicator shows that charging power is available.',
     { Category: 'Luminaire', System: 'Emergency Lighting', 'Example autonomy': '2 h' }],
   exit: ['Exit Sign', 'Lit green sign over the way out, with a battery of its own. It stays lit all the time, not only in an emergency.',
     { Category: 'Luminaire', System: 'Emergency Lighting', 'Example autonomy': '2 h' }],
@@ -683,7 +684,11 @@ const selectedSystems = new Set();
 const VIEW = { target: [-3.1, 7.8, 0], size: 14.9 };
 const modeOk = m => m === 'all' ? selectedSystems.size > 0 :
   m.split('|').some(name => selectedSystems.has(name));
-const activePart = p => (!p.variant || p.variant===transformer) && (p.group==='building' || modeOk(p.mode));
+// Keep the street pole out of upper-floor sections.
+let upperFloor = false;
+const activePart = p => (!p.variant || p.variant===transformer)
+  && !(upperFloor && (p.group==='mv' || p.sys==='mv'))
+  && (p.group==='building' || modeOk(p.mode));
 // The layer controls change visibility only. Timing is compressed for teaching.
 let outage=false, fireDemand=false, phase='utility', failedAt=0;
 const onGenerator=()=>phase==='generator';
@@ -702,14 +707,18 @@ const phaseText={
   starting:'Generator starting · Battery backup',
   generator:'Generator supplying emergency loads'
 };
+function updateSupplyStatus(){
+  const roofHint=$('floorView').value==='Roof' && !selectedSystems.has('emergency');
+  $('supplyStatus').textContent=roofHint ? 'Select Emergency Power to see the rooftop fan.' : phaseText[phase];
+}
 function refreshOperation(){
-  $('supplyStatus').textContent=phaseText[phase];
+  updateSupplyStatus();
   applyVis();
   if(sel) openInfo(sel);
 }
 function advanceTransfer(){
   if(!outage || onGenerator()) return;
-  const elapsed=performance.now()-failedAt;
+  const elapsed=viewer.now()-failedAt;
   const next=elapsed<900?'battery':elapsed<3200?'starting':'generator';
   if(next!==phase){phase=next;refreshOperation();}
 }
@@ -717,7 +726,7 @@ document.querySelectorAll('[data-power]').forEach(button=>button.onclick=()=>{
   const failed=button.dataset.power==='failure';
   if(failed===outage) return;
   outage=failed;
-  failedAt=performance.now();
+  failedAt=viewer.now();
   phase=outage?'battery':'utility';
   for(const b of document.querySelectorAll('[data-power]')){
     b.classList.toggle('on',b===button);
@@ -763,6 +772,7 @@ function refreshSystems() {
     b.classList.toggle('on', active);
     b.setAttribute('aria-pressed', String(active));
   }
+  updateSupplyStatus();
   // The fire exercise targets the two motors on the emergency layer.
   $('fireTest').hidden=!selectedSystems.has('emergency') && !fireDemand;
   // the legend lists only the selected systems, including toggled-off ones
@@ -787,15 +797,20 @@ document.querySelectorAll('#modes [data-m]').forEach(b => b.onclick = () => {
   if (!selectedSystems.delete(name)) selectedSystems.add(name);
   refreshSystems();
 });
-renderer.domElement.addEventListener('dblclick', () => goCam(VIEW));
+const viewer = window.buildingViewer({
+  renderer, overview:VIEW, goCam, closeInfo, hideHover, slab:SLAB, floorSize:11.8,
+  onFloorChange:index=>{ upperFloor=index>0; refreshSystems(); },
+  help:'Normal Operation and Power Failure select the supply scenario. Under Emergency Power, Fire + Demand combines a smoke-control signal for the fan with a pressure drop for the pump. Loss of utility power alone starts neither motor.',
+  note:'Ratings and timings are examples. The demo skips retransfer delays and generator cooldown. Ending the fire scenario resets the pump.'
+});
 function goCam(c, instant) {
   const toT = new THREE.Vector3(...c.target);
-  const toP = toT.clone().addScaledVector(DIR, 80);
+  const toP = toT.clone().addScaledVector(c.direction || DIR, 80);
   const toZ = BASE / c.size;
-  if (instant) { controls.target.copy(toT); camera.position.copy(toP); camera.zoom = toZ; camera.updateProjectionMatrix(); return; }
+  if (instant) { tw=null; controls.target.copy(toT); camera.position.copy(toP); camera.zoom = toZ; camera.updateProjectionMatrix(); return; }
   tw = { t: 0, dur: 1.2, fT: controls.target.clone(), tT: toT, fP: camera.position.clone(), tP: toP, fZ: camera.zoom, tZ: toZ };
 }
-addEventListener('keydown', e => { if (e.key === 'Escape') closeInfo(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modelNotes').open) closeInfo(); });
 
 /* ---------- picking ---------- */
 const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down = null;
@@ -804,7 +819,7 @@ function pick(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(clickables, false).find(h => INFO[h.object.userData.key] && visibleChain(h.object));
+  const hit = ray.intersectObjects(clickables, false).find(h => viewer.includes(h.point) && INFO[h.object.userData.key] && visibleChain(h.object));
   return hit ? hit.object.userData.key : null;
 }
 renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; hideHover(); });
@@ -830,6 +845,7 @@ renderer.domElement.addEventListener('pointermove', e => {
 });
 function openInfo(k) {
   sel = k;
+  $('info').scrollTop = 0;
   const [title, desc, props] = INFO[k];
   $('infoT').textContent = title; $('infoD').textContent = desc;
   const status=operatingStatus(k);
@@ -876,10 +892,11 @@ function frame() {
     if (e >= 1) tw = null;
   }
   controls.update();
+  const motion = viewer.paused ? 0 : dt;
   advanceTransfer();
-  if(motorRunning()) fans.forEach(f => f.rotation.y += dt * 5);
+  if(motorRunning()) fans.forEach(f => f.rotation.y += motion * 5);
   const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
-  for (const f of flows) f.update(dt, zs, powered(f) ? 1 : 0);
+  for (const f of flows) f.update(motion, zs, powered(f) ? 1 : 0);
   updateVisuals(dt);
   renderer.render(scene, camera);
 }
