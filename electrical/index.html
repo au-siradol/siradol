@@ -163,11 +163,11 @@ for (const [n, f] of FLOORS) {
   box(24, CEIL, 0.04, [0, f + CEIL / 2, -4.0], 'wall', bld, { role: 'partition', click: false });
   if (n === 1) continue;
   // riser room on the upper floors: both risers, the floor distribution board and the emergency board
-  box(0.04, CEIL, 1.1, [-5.6, f + CEIL / 2, -3.45], 'wall', bld, { role: 'partition', click: false });
-  box(0.04, CEIL, 1.1, [-0.6, f + CEIL / 2, -3.45], 'wall', bld, { role: 'partition', click: false });
-  box(2.4, CEIL, 0.04, [-4.4, f + CEIL / 2, -2.9], 'wall', bld, { role: 'partition', click: false });
-  box(1.6, CEIL, 0.04, [-1.4, f + CEIL / 2, -2.9], 'wall', bld, { role: 'partition', click: false });
-  box(1.0, CEIL - 2.1, 0.04, [-2.7, f + 2.1 + (CEIL - 2.1) / 2, -2.9], 'wall', bld, { role: 'partition', click: false });
+  // Leave a deeper working aisle in front of the boards and keep the doorway clear.
+  const depth=1.85, front=-4+depth;
+  for(const x of [-5.6,-.6]) box(.04,CEIL,depth,[x,f+CEIL/2,-4+depth/2],'wall',bld,{role:'partition',click:false});
+  for(const [x,w] of [[-4.4,2.4],[-1.4,1.6]]) box(w,CEIL,.04,[x,f+CEIL/2,front],'wall',bld,{role:'partition',click:false});
+  box(1,CEIL-2.1,.04,[-2.7,f+2.1+(CEIL-2.1)/2,front],'wall',bld,{role:'partition',click:false});
 }
 
 const geo = (g, pos, key, opt) => mk(g, pos, key, bld, opt);
@@ -350,7 +350,7 @@ for (const [n, f] of FLOORS) {
 /* ---------- socket circuits (normal mode): along the back wall of every floor ---------- */
 const SKX = [2.5, 5.5, 8.5, 11.2];
 for (const [n, f] of FLOORS) {
-  const x0 = dbX(n) + 0.15;
+  const x0 = dbX(n) - .025; // between the incoming cable and the two lighting circuits
   cable([[x0, f + 2.0, ZW], [x0, f + 2.9, ZW], [x0, f + 2.9, -3.3], [SKX[SKX.length - 1], f + 2.9, -3.3]], TK.circuit, 'pwr', 'pwr', 'normal');
   for (const x of SKX) {
     cable([[x, f + 2.9, -3.3], [x, f + 2.9, -3.96], [x, f + .342, -3.96]], TK.circuit, 'pwr', 'pwr', 'normal');
@@ -391,10 +391,11 @@ function dieselTank(x,z,outside){
 // Skid-mounted generator and separate day tank. These pipes are not electrical feeders.
 for(const z of [1.41,2.39]) box(3.4,.25,.16,[-9.8,.145,z],'gen',bld,D);
 for(const x of [-11.3,-10.25,-8.95]) box(.37,.085,1.26,[x,.31,1.9],'gen',bld);
-dieselTank(-6.94,1.88,false);
+const dayTankX=-6.34, fuelPort=dayTankX-.55;
+dieselTank(dayTankX,1.88,false);
 const fuelPaths=[
-  ['fuelIn',[[-7.49,.76,1.78],[-7.8,.76,1.78],[-7.8,.76,1.04],[-10.12,.76,1.04],[-10.12,.76,1.46]]],
-  ['fuelOut',[[-10.48,1.14,1.46],[-10.48,1.14,.87],[-7.65,1.14,.87],[-7.65,1.34,.87],[-7.65,1.34,1.95],[-7.49,1.34,1.95]]]
+  ['fuelIn',[[fuelPort,.76,1.78],[-7.2,.76,1.78],[-7.2,.76,1.04],[-10.12,.76,1.04],[-10.12,.76,1.46]]],
+  ['fuelOut',[[-10.48,1.14,1.46],[-10.48,1.14,.87],[-7.06,1.14,.87],[-7.06,1.34,.87],[-7.06,1.34,1.95],[fuelPort,1.34,1.95]]]
 ];
 for(const [key,pts] of fuelPaths){
   run(pts,.051,key,bld,{role:'pipe',sys:'fuel',edges:false});
@@ -438,12 +439,13 @@ for (const [n, f] of FLOORS) {
 // generator output terminate at the controller's own transfer equipment.
 cable([[-6.67,2.2,-3.16],[-6.67,3.58,-3.16],[-6.67,3.58,-1.9],
        [5.85,3.58,-1.9],[5.85,3.58,1.3],[5.85,1.8,1.3]],TK.feeder,'fpUtility','lv','emergency');
-cable([[-8.72,1.48,1.9],[-8.72,3.45,1.9],[-8.72,3.45,1.3],
-       [6.15,3.45,1.3],[6.15,1.8,1.3]],TK.feeder,'fpStandby','em','emergency');
+cable([[-8.72,1.48,1.9],[-8.72,3.36,1.9],[-8.72,3.36,1.72],
+       [6.15,3.36,1.72],[6.15,3.36,1.3],[6.15,1.8,1.3]],TK.feeder,'fpStandby','em','emergency');
 box(0.7, 1.8, 0.35, [6.0, 0.9, 1.3], 'fpc', bld);
 box(0.25, 0.12, 0.02, [6.0, 1.45, 1.485], 'fpc', bld, { finish: 0xff3b2f, edges: false });
-pumpAt(7.0, 1.3, 'fp', 0, '+x');
-cable([[6.35, 1.0, 1.3], [7.72, 1.0, 1.3], [7.72, 0.72, 1.3]], TK.circuit, 'efp', 'em', 'emergency');
+const pumpX=7.65;
+pumpAt(pumpX, 1.3, 'fp', 0, '+x');
+cable([[6.35, 1.0, 1.3], [pumpX+.72, 1.0, 1.3], [pumpX+.72, 0.72, 1.3]], TK.circuit, 'efp', 'em', 'emergency');
 // stair pressurisation fan on the roof
 cable([[XE.roof, 2.2, ZR], [XE.roof, RY + 0.5, ZR], [2.4, RY + 0.5, ZR], [2.4, RY + 0.5, -2.4], [2.6, RY + 0.5, -2.4]], TK.feeder, 'efan', 'em', 'emergency');
 CURM = 'emergency';
@@ -454,7 +456,7 @@ geo(new THREE.CylinderGeometry(0.4, 0.4, 0.12, 32, 1, true), [3.2, RY + 1.06, -2
 
 /* ---------- lighting (lighting mode): two rows of recessed panels on every floor ---------- */
 const LX = [-10.5, -7.5, -4.5, -1.5, 1.5, 4.5, 7.5, 10.5];
-const ROWS = [[-1.5, 3.1, 0.15], [1.5, 3.25, 0.24]];   // row z, cable height above the floor, offset from the board centre
+const ROWS = [[-1.5, 3.1, 0.10], [1.5, 3.25, 0.225]];   // row z, cable height above the floor, offset from the board centre
 const GLOW = new THREE.CylinderGeometry(0.28, 1.25, 2.0, 24, 1, true);
 for (const [n, f] of FLOORS) {
   for (const [z, h, dx] of ROWS) {

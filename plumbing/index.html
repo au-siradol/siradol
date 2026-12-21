@@ -595,22 +595,25 @@ run(kitchenOut,T('wasteBranch'),'kitchenWaste',bld,pipe('kw'));
 
 // Island vent: rise above the sink outlet, turn under the worktop, then
 // drain the full-size return into the top of a downstream drainage wye.
-const foot=[9.57,-.45,1.96], perimeter=[12.08,-.39,1.96], highTee=[12.08,2.96,1.96];
+// Turn outside the slab edge, away from both grease trap covers.
+const ventX=12.13, ventZ=.45;
+const foot=[9.57,-.48,1.96], perimeter=[ventX,-.43,1.96];
+const highTee=[ventX,2.96,ventZ];
 ventPath([sinkTee,[sinkX,.675,1.96],[9.19,.765,1.96],[9.48,.765,1.96],
   [9.57,.675,1.96],foot],'kitchen');
 ventPath([foot,returnWye],'kitchen');
-ventPath([foot,perimeter,highTee],'kitchen');
+ventPath([foot,perimeter,[ventX,-.40,ventZ],highTee],'kitchen');
 // The interceptor has its own vent up to the high connection at the wall.
-ventPath([[12.61,-.49,2.77],[12.61,2.92,2.77],[12.08,2.94,2.77],highTee],'kitchen');
+ventPath([[12.61,-.49,2.77],[12.61,2.92,2.77],[ventX,2.93,2.77],highTee],'kitchen');
 // Side outlet centreline relative to the finished ground surface.
-const cafeOutlet = [12.48,gradeY+3.50,highTee[2]];
-ventPath([highTee,[highTee[0],cafeOutlet[1],highTee[2]],cafeOutlet],'kitchen','ventStack');
+const cafeOutlet = [ventX+.40,gradeY+3.50,ventZ];
+ventPath([highTee,[ventX,cafeOutlet[1]-.01,ventZ],cafeOutlet],'kitchen','ventStack');
 const guard={group:'v',role:'steel',edges:false};
 const rim=new THREE.TorusGeometry(.064,.009,8,32).rotateY(Math.PI/2);
-mk(rim,cafeOutlet,'kitchenVent',bld,guard);
+mk(rim,cafeOutlet,'cafeTerminal',bld,guard);
 for(const offset of [-.03,0,.03]){
   const span=2*Math.sqrt(.064**2-offset**2);
-  cyl(.003,span,[cafeOutlet[0],cafeOutlet[1]+offset,cafeOutlet[2]],'z','kitchenVent',bld,guard);
+  cyl(.003,span,[cafeOutlet[0],cafeOutlet[1]+offset,cafeOutlet[2]],'z','cafeTerminal',bld,guard);
   cyl(.003,span,[cafeOutlet[0],cafeOutlet[1],cafeOutlet[2]+offset],'y','kitchenVent',bld,guard);
 }
 // Capped cleanouts face the open sink bay and the exterior service side.
@@ -621,7 +624,7 @@ function ventCleanout(x,y,z,dir) {
 }
 ventCleanout(9.57,.23,1.96,1);
 ventCleanout(sinkX,.51,1.96,-1);
-ventCleanout(12.08,.42,1.96,1);
+ventCleanout(ventX,.42,ventZ,-1);
 // A submerged passage under the baffle keeps the floating layer in the inlet bay.
 const gt='greaseTrap', kw={group:'kw'};
 tank(12.28,14.02,1.18,3.57,gt,'kw',-.79,-1.91,-.21,'kw');
@@ -770,9 +773,10 @@ function dieselTank(x,z,outside){
 // Dedicated fire pump tank and lines. The standby engine is shown at rest.
 box(1.62,.22,1,[1.5,.11,FP_Z.fpd],'fpd',bld,pumpBody);
 diesel(1.5,FP_Z.fpd,'fpd',true);
-dieselTank(2.52,3.08,false);
-run([[1.97,.76,2.98],[1.53,.76,2.98],[1.53,.76,2.07]],.05,'fuelIn',bld,pipe('fuel'));
-run([[1.32,.94,2.07],[1.32,.94,3.15],[1.32,1.34,3.15],[1.97,1.34,3.15]],.05,'fuelOut',bld,pipe('fuel'));
+const fuelPadX=3.52;
+dieselTank(fuelPadX,3.08,false);
+run([[fuelPadX-.55,.76,2.98],[1.53,.76,2.98],[1.53,.76,2.07]],.05,'fuelIn',bld,pipe('fuel'));
+run([[1.32,.94,2.07],[1.32,.94,3.15],[1.32,1.34,3.15],[fuelPadX-.55,1.34,3.15]],.05,'fuelOut',bld,pipe('fuel'));
 // header → standpipe
 const FHEAD = [[0.6, 1.8, FP_Z.fpj], [0.6, 1.8, FRZ], [FRX, 1.8, FRZ]];
 run(FHEAD, T('fireHeader'), 'fhead', bld, pipe('fw'));
@@ -788,8 +792,10 @@ const FIRE_ABOVE=[MAIN.at(-1),[-11.9,1.4,.35],[-11.9,-.55,.35],[-11.9,-.55,yard-
   [8,-.55,yard-.7],[8,3.84,yard-.7],[8,3.84,yard+.65],[8,3.4,yard+.65]];
 run(FIRE_ABOVE,T('city'),'ftank',bld,pipe('city'));
 box(.2,.22,.2,[8,1.1,yard-.7],'ftank',bld,{group:'fp'});
-box(5.1,.15,7.6,[4,-.075,yard+3.7],'ftank',bld);
-for (const [k,z] of [['fpe',yard+.75],['fpd',yard+3.35],['fpj',yard+6.25]]) {
+box(5.1,.15,8.4,[4,-.075,yard+3.9],'ftank',bld);
+// Keep service gaps between the motor skid, diesel skid and jockey pump.
+const padZ={fpe:yard+.55,fpd:yard+3.35,fpj:yard+6.92};
+for (const [k,z] of Object.entries(padZ)) {
   const small=k==='fpj', x=4.25, y=.55;
   run([[7.42,y,z],[x,y,z]],T(small?'jockey':'fireSuction'),'fsuct',bld,pipe('fw'));
   isolate(6.35,y,z,'fsuct','fp');
@@ -822,7 +828,7 @@ for (const [k,z] of [['fpe',yard+.75],['fpd',yard+3.35],['fpj',yard+6.25]]) {
   for(const h of [1.04,1.47]) box(.25,.22,.25,[2.8,h,z],'fpv',bld,{group:'fp'});
   cyl(.12,.025,[2.8,1.47,z+.17],'z','fpv',bld,{group:'fp'});
 }
-run([[2.8,1.8,yard+.75],[2.8,1.8,yard+6.25],[2.8,1.8,yard+7.1],[2.8,-.78,yard+7.1],[2.8,-.78,FRZ],[2.8,1.8,FRZ],[FRX,1.8,FRZ]],T('fireHeader'),'fhead',bld,pipe('fw'));
+run([[2.8,1.8,padZ.fpe],[2.8,1.8,padZ.fpj],[2.8,1.8,yard+7.72],[2.8,-.78,yard+7.72],[2.8,-.78,FRZ],[2.8,1.8,FRZ],[FRX,1.8,FRZ]],T('fireHeader'),'fhead',bld,pipe('fw'));
 placement=null;
 run([[FRX, 1.2, FRZ], [FRX, RY + 1.0, FRZ]], T('standpipe'), 'fsp', bld, pipe('fw'));   // base below the header, with a drain valve
 box(0.18, 0.18, 0.18, [FRX, 1.2, FRZ], 'fsp', bld, { group: 'fp' });
@@ -1075,7 +1081,8 @@ const INFO = {
   kitchen: ['Café Island Counter', 'The freestanding bar has underfloor water and drainage connections. The sink bay is open to show the trap, vent loop and cleanouts.', {Level:'L01',Category:'Food service'}],
   kitchenSink: ['Café Sink', 'A strainer catches food scraps and coffee grounds. The trapped drain takes greasy wash water to a separate interceptor outside.', {Level:'L01',System:'Cold Water · Kitchen Waste'}],
   kitchenWater: ['Kitchen Water Supply', 'Cold water runs down the water shaft and under the floor to the island tap.', {Level:'L01',System:'Cold Water'}],
-  kitchenVent: ['Island Loop Vent', 'The loop rises above the sink outlet and turns down under the counter. The foot vent runs below the floor to the exterior vent riser. The low point drains back into the kitchen waste line before the grease trap.', {System:'Vent',Outlet:'Sidewall · 3.50 m above ground'}],
+  cafeTerminal: ['Café Vent Terminal','The outlet is offset from the grease trap covers. Check local rules, lot lines, nearby openings, air intakes and public access before using a sidewall termination.',{System:'Café vent',Height:'3.50 m above grade · example'}],
+  kitchenVent: ['Island Loop Vent', 'The loop rises above the sink outlet and turns down under the counter. The foot vent slopes back from the exterior riser toward the loop. The low point drains back into the kitchen waste line before the grease trap.', {System:'Vent',Outlet:'Sidewall · 3.50 m above ground'}],
   loopAccess: ['Vent Cleanout', 'Removable caps provide access to the vent loop and the underfloor branch for cleaning.', {System:'Vent',Level:'L01'}],
   kitchenWaste: ['Kitchen Waste Pipe', 'Sink water passes through the grease trap before joining other wastewater at the inspection chamber.', {System:'Kitchen Waste',Direction:'Gravity'}],
   greaseTrap: ['Grease Trap', 'Grease floats and food solids settle. Water passes under the baffle and leaves through a submerged outlet. Both covers provide access for cleaning.', {Level:'Outside · below L01',Inlet:'Kitchen sink',Outlet:'Waste inspection chamber'}],
@@ -1153,7 +1160,7 @@ const KEY_MASTER = {};
 for (const [ks, ms] of [
   ['meter',['water','fire']], ['gtank tpump rtank bpump ptank rbpump brvalve', WA],
   ['wc urinal uscreen cubicle', ['water', 'soil']], ['kitchen espresso kitchenSink basin fdrain', ['water', 'waste']], ['chase', ['water', 'waste', 'soil']],
-  ['mh soilVent', ['soil']], ['wasteVent kitchenVent loopAccess greaseTrap kitchenWaste',['waste']], ['ventcap mhw sew screen eq eqpump aer sed blower rspump sludge chl chldose fmh pubsewer', WS2],
+  ['mh soilVent', ['soil']], ['wasteVent kitchenVent cafeTerminal loopAccess greaseTrap kitchenWaste',['waste']], ['ventcap mhw sew screen eq eqpump aer sed blower rspump sludge chl chldose fmh pubsewer', WS2],
   ['ftank fpe fpd fpj fpv fsuct fhead fsp ftest fdc fhc zcv sprm sprb shead', FI]]) for (const k of ks.split(' ')) KEY_MASTER[k] = ms;
 const SYS_MASTER = Object.fromEntries(Object.entries(SYS_GROUP).map(([s,g])=>[s,GROUP_MASTER[g]]));
 const anyOn = ms => !ms || ms.some(x => masterOn[x]);

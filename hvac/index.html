@@ -38,6 +38,7 @@
       <button data-g="mw"><i style="background:#b14dff"></i><b>MW</b><span>Make-up Water</span></button>
       <button data-g="cd"><i style="background:#008e98"></i><b>CD</b><span>Condensate Drain</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
+      <button data-g="ceiling" class="off" aria-pressed="false"><i class="g"></i><b>CEIL</b><span>Ceiling</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
     </div>
     <div id="hint">Drag to rotate · right-drag to pan · scroll to zoom · double-click to reset</div>
@@ -151,7 +152,7 @@ const bld = new THREE.Group(); scene.add(bld);
 const SLAB = 0.30, CEIL = 2.80;
 const DH = CEIL + 0.45;                 // AHU supply / return duct centre
 const RFL = 3.45, RFG = 3.60;           // refrigerant liquid / gas mains
-const FA = 3.45, EX = 3.05;             // ERV fresh air (high) / exhaust (low)
+const FA = 3.45, FA_LOW = 3.12, EX = 3.05;             // ERV fresh air (high) / exhaust (low)
 const FLOORS = { L01: 0, L02: 4, L03: 8, L04: 12, Roof: 16 };
 for (const [n, y] of Object.entries(FLOORS)) { CURF = n; box(24, SLAB, 8, [0, y - SLAB / 2, 0], 'slab', bld, { role: 'struct', click: false, mode: 'all' }); }
 CURF = 'L01';
@@ -263,7 +264,7 @@ const TOP = AHU[AHU.length - 1][1];   // top AHU floor: the CHW risers end at it
 for (const [k, f, n] of AHU) {
   CURF = n;
   box(3.2, 0.12, 2.4, [8, f + 0.06, -1.4], k, bld, D);
-  // Front cutaway from left to right: fan, coil, filter, mixing dampers.
+  // Front cutaway from left to right: fan, coil, filter, inlet section.
   box(3.2,1.72,2.16,[8,f+.98,-1.52],k,bld);
   for(const x of [6.43,7.31,8.48,8.94,9.57]) box(.056,1.71,.25,[x,f+.98,-.32],k,bld,D);
   for(const h of [.18,1.78]) box(3.2,.115,.26,[8,f+h,-.32],k,bld,D);
@@ -273,7 +274,7 @@ for (const [k, f, n] of AHU) {
   box(1.1,1.42,.09,[7.89,f+.99,-.38],k,bld,D);
   bank(k,[7.89,f+1,-.3],[.024,1.34,.05],22,[.048,0,0],shell);
   bank(k,[8.71,f+1,-.32],[.35,.046,.14],16,[0,.086,0],shell);
-  bank(k,[9.25,f+1,-.31],[.53,.085,.15],7,[0,.19,0],D);
+  box(.51,1.36,.045,[9.25,f+1,-.31],k,bld,shell);
   box(1.12,.075,.33,[7.9,f+.28,-.29],k,bld,D);
 }
 
@@ -361,11 +362,11 @@ const T_MW = 0.11;
 const MW = {
   street:  [[-15, -0.1, -2.0], [-13.4, -0.1, -2.0], [-13.4, 1.4, -2.0], [-12.2, 1.4, -2.0]],
   toTank:  [[-12.2, 1.4, -2.0], [-11.0, 1.4, -2.0], [-11.0, 2.4, -2.0], [-9.4, 2.4, -2.0], [-9.4, 2.32, -2.0]],   // ends above the water: air gap
-  suction: [[-7.7,.5,-2.6],[-6.8,.5,-2.6]],
-  toTower: [ [-6.8, 0.5, -2.6], [-6.8, 0.5, -3.85], [-6.8, 3.4, -3.85], [10.85, 3.4, -3.85], [10.85, RY + 1.2, -3.85], [9.9, RY + 1.2, -3.85], [9.9, RY + 1.2, -1.5], [9.8, RY + 1.2, -1.5]],
+  suction: [[-7.7,.5,-2.6],[-6.3,.5,-2.6]],
+  toTower: [ [-6.3, 0.5, -2.6], [-6.3, 0.5, -3.85], [-6.3, 3.4, -3.85], [10.85, 3.4, -3.85], [10.85, RY + 1.2, -3.85], [9.9, RY + 1.2, -3.85], [9.9, RY + 1.2, -1.5], [9.8, RY + 1.2, -1.5]],
   // Separate fill and expansion connections at the pump suction header.
-  fillW: [[-6.8,.5,-2.6],[-6.8,.5,-1.55],[-6.8,2.8,-1.55],[2.6,2.8,-1.55],[2.6,2.8,0],[2.6,.5,0]],
-  fillA: [[-6.8,.5,-2.6],[-6.8,.5,-3.85],[-6.8,2.8,-3.85],[3.1,2.8,-3.85],[3.1,RY+.5,-3.85],[3.1,RY+.5,-3.4]],
+  fillW: [[-6.3,.5,-2.6],[-6.3,.5,-1.55],[-6.3,2.8,-1.55],[2.6,2.8,-1.55],[2.6,2.8,0],[2.6,.5,0]],
+  fillA: [[-6.3,.5,-2.6],[-6.3,.5,-3.85],[-6.3,2.8,-3.85],[3.1,2.8,-3.85],[3.1,RY+.5,-3.85],[3.1,RY+.5,-3.4]],
 };
 const mwp = () => ({ role: 'pipe', sys: 'mw', edges: false });
 CURF = 'L01'; CURM = 'both';
@@ -382,11 +383,11 @@ for(const x of [-10.31,-7.69]) {
   bank('mwtank',[x,1.15,-2],[.03,1.9,.035],3,[0,0,.5]);
   box(.03,.03,2,[x,1.15,-2],'mwtank',bld,D);
 }
-box(.49,.32,.5,[-6.8,.16,-2.6],'mwp',bld,shell);
-cyl(.19,.34,[-6.8,.48,-2.6],'y','mwp',bld,shell);
-cyl(.135,.46,[-6.8,.86,-2.6],'y','mwp',bld,D);
-for(const h of [.67,1.06]) cyl(.17,.048,[-6.8,h,-2.6],'y','mwp',bld,shell);
-cyl(.165,.36,[-6.8,1.26,-2.6],'y','mwp',bld,D);
+box(.49,.32,.5,[-6.3,.16,-2.6],'mwp',bld,shell);
+cyl(.19,.34,[-6.3,.48,-2.6],'y','mwp',bld,shell);
+cyl(.135,.46,[-6.3,.86,-2.6],'y','mwp',bld,D);
+for(const h of [.67,1.06]) cyl(.17,.048,[-6.3,h,-2.6],'y','mwp',bld,shell);
+cyl(.165,.36,[-6.3,1.26,-2.6],'y','mwp',bld,D);
 run(MW.toTank, T_MW, 'mw', bld, mwp());
 cyl(.16,.04,[-9.4,2.12,-2],'y','mwtank',bld,D);
 CURM = 'water';
@@ -414,25 +415,45 @@ CURM = 'both';
 const saPath = f => [[6.4, f + 1.3, -2.0], [5.4, f + 1.3, -2.0], [5.4, f + DH, -2.0], [-10, f + DH, -2.0]];
 const RZ = 2.0;   // return / exhaust grilles: front half of the floor, 4 m from the supply row so air crosses the room first
 // Room air rises at each grille, then crosses the open ceiling void to a short intake.
-const raPath = f => [[10.4,f+DH,.22],[10.4,f+DH,-.6],[10.4,f+1.3,-.6],[9.6,f+1.3,-.6]];
+const raPath = f => [[10.4,f+DH,.22],[10.4,f+DH,-.6],[10.4,f+1.3,-.54],[9.6,f+1.3,-.54]];
 const plenumPath = (f,x,i) => [
   [x,f+CEIL,RZ],[x,f+DH,RZ],[x+.65,f+DH,1.32+i*.69],
   [8.15+i*.68,f+DH,1.32+i*.69],[10.22+i*.18,f+DH,.22]
 ];
-const oaPath = f => [[10.4,f+2.1,-4],[10.4,f+2.1,-.6],...raPath(f).slice(2)];
+const oaPath = f => [[10.4,f+2.1,-4],[10.4,f+2.1,-.68],[10.4,f+1.3,-.68],[9.6,f+1.3,-.68]];
+function mixingSection(f){
+  // Both inlet dampers discharge into one transparent chamber.
+  box(.90,1.5,.86,[10.4,f+1.73,-.6],'mixingBox',bld,{role:'mix'});
+  box(.35,.5,.50,[9.775,f+1.3,-.6],'mixingBox',bld);
+  for(const top of [true,false]){
+    const key=top?'raDamper':'oaDamper', group=top?'ra':'oa';
+    const y=f+(top?2.57:2.1), z=top?-.6:-1.12;
+    const style={group,edges:false};
+    for(const side of [-1,1]){
+      box(.035,top?.18:.52,top?.54:.18,[10.4+side*.268,y,z],key,bld,style);
+      box(.51,top?.18:.035,top?.035:.18,[10.4,y+(top?0:side*.25),z+(top?side*.25:0)],key,bld,style);
+    }
+    for(const i of [-1,0,1]) box(.51,.024,.163,[10.4,y+(top?0:i*.16),z+(top?i*.16:0)],key,bld,
+      {...style,role:'detail',rot:[top?.92:-.58,0,0]});
+    box(.105,.15,.14,[10.73,y,z],key,bld,style);
+  }
+}
 const DROPS = [-8, -4, 0, 3], RAG = [-6, -2, 1.5];   // returns sit between the diffusers
 for (const [, f, n] of AHU) {
   CURF = n;
+  // A separate, non-pickable plane leaves terminals selectable through the ceiling.
+  box(23.96,.025,7.96,[0,f+CEIL,0],'ceiling',bld,{group:'ceiling',role:'ceiling',click:false});
   // Step the supply down after the first two take-offs.
   run(saPath(f).slice(0,3).concat([[.95,f+DH,-2]]),.55,'sa',bld,duct('sa'));
   const reducer=new THREE.CylinderGeometry(.55/Math.SQRT2,.4/Math.SQRT2,.58,4)
     .rotateY(Math.PI/4).rotateZ(-Math.PI/2);
   geo(reducer,[.4,f+DH,-2],'sa',duct('sa'));
   run([[-.08,f+DH,-2],[-10,f+DH,-2]],.4,'sa',bld,duct('sa'));
-  run(raPath(f),.48,'ra',bld,duct('ra'));
+  mixingSection(f);
+  run([...raPath(f).slice(0,2),[10.4,f+2.90,-.6]],.48,'ra',bld,duct('ra'));
   box(.68,.64,.065,[10.4,f+DH,.47],'ra',bld,{group:'ra'});
   bank('ra',[10.4,f+DH,.515],[.57,.045,.05],7,[0,.078,0],{...duct('ra'),group:'ra'});
-  seg([10.4, f + 2.1, -4.0], [10.4, f + 2.1, -0.85], 0.42, 'oa', bld, duct('oa'));
+  seg([10.4, f + 2.1, -4.0], [10.4, f + 2.1, -1.42], 0.42, 'oa', bld, duct('oa'));
   box(0.8, 0.8, 0.06, [10.4, f + 2.1, -4.03], 'oa', bld, { group: 'oa' });
   bank('oa',[10.4,f+2.1,-4.08],[.73,.045,.07],8,[0,.09,0],{...D,group:'oa'});
   for (const x of DROPS) {
@@ -492,9 +513,11 @@ for (const k of ['gHead', 'gStub']) run(RF[k], T_GAS, 'rfg', bld, rfp('rfg'));
 const V = {
   // fresh air runs high, exhaust low, so the two stay apart in the front view
   oaIn: f => [[10.2, f + FA, -4.0], [10.2, f + FA, -2.25], [9.3, f + FA, -2.25]],
-  fa: f => [[7.7, f + FA, -2.25], [-7, f + FA, -2.25]],
+  // Cross above exhaust first, then drop below the refrigerant mains.
+  fa: f => [[7.7,f+FA,-2.25],[4.6,f+FA,-2.25],[4.6,f+FA_LOW,-2.25],
+    [3.22,f+FA_LOW,-2.25],[3.22,f+FA,-2.25],[-7,f+FA,-2.25]],
   ra: f => [[-6, f + EX, RZ], [6.8, f + EX, RZ], [6.8, f + EX, -2.95], [7.7, f + EX, -2.95]],
-  eaOut: f => [[9.3, f + EX, -2.95], [9.7, f + EX, -2.95], [9.7, f + EX, -4.0]],
+  eaOut: f => [[9.3, f + EX, -2.95], [9.7, f + EX, -2.95], [9.7,f+EX,-3.58],[6,f+EX,-3.58],[6,f+EX,-4]],
 };
 const FAG = [-7, -2, 2], EAG = [-6, -1, 4];
 for (const [, f, n] of VRF_FLOORS) {
@@ -538,21 +561,24 @@ for (const [, f, n] of VRF_FLOORS) {
   run(V.ra(f), 0.3, 'vea', bld, duct('ea'));
   run(V.eaOut(f), 0.3, 'vea', bld, duct('ea'));
   box(0.42, 0.42, 0.05, [10.2, f + FA, -4.03], 'voa', bld, { group: 'oa' });
-  box(0.38, 0.38, 0.05, [9.7, f + EX, -4.03], 'vea', bld, { group: 'ea' });
+  box(0.38, 0.38, 0.05, [6, f + EX, -4.03], 'vea', bld, { group: 'ea' });
   for (const x of FAG) { seg([x, f + FA, -2.25], [x, f + CEIL + 0.12, -2.25], 0.2, 'vfa', bld, duct('oa')); box(0.45, 0.05, 0.45, [x, f + CEIL, -2.25], 'vfag', bld, { group: 'oa' }); }
   for (const x of EAG) { seg([x, f + EX, RZ], [x, f + CEIL + 0.12, RZ], 0.2, 'vea', bld, duct('ea')); box(0.45, 0.05, 0.45, [x, f + CEIL, RZ], 'veag', bld, { group: 'ea' }); }
 }
 // Separate condensate riser with an indirect outlet above the receptor.
 const drains=[];
-function drain(pts){
-  run(pts,.067,'cd',bld,pipe('cd'));
+function drain(pts,key='cd'){
+  run(pts,.067,key,bld,pipe('cd'));
   drains.push({pts,mode:CURM,floor:CURF});
 }
 const drainX=4.25;
 const fall=(f,x)=>f+3.54-(x+8)*.012;
 for(const [,f,n] of VRF_FLOORS){
   CURF=n;
-  for(const x of DROPS) drain([[x,f+3.01,.4],[x,f+3.01,.64],[x,f+3.55,.64],[x,fall(f,x),.94]]);
+  for(const x of DROPS){
+    drain([[x,f+3.01,.4],[x,f+3.01,.64],[x,f+3.55,.64],[x,fall(f,x),.94]]);
+    cyl(.058,.135,[x,f+3.26,.64],'y','cdCheck',bld,{group:'cd',seg:12});
+  }
   drain([[-8,fall(f,-8),.94],[drainX,fall(f,drainX),.94],[drainX,fall(f,drainX)-.05,4.4]]);
 }
 CURF='riser';
@@ -560,13 +586,24 @@ drain([[drainX,fall(12,drainX)-.05,4.4],[drainX,.18,4.4]]);
 CURM='both';
 for(const [,f,n] of AHU){
   CURF=n;
-  drain([[7.9,f+.28,-.16],[7.9,f+.28,.17],[7.9,f+.085,.17],[7.9,f+.085,.41],
-    [7.9,f+.21,.41],[7.9,f+.18,1],[drainX,f+.155,1],[drainX,f+.11,4.4]]);
+  // Keep the trap accessible at the pan, then follow the equipment edge
+  // instead of cutting across the front service aisle.
+  const outlet=[7.9,f+.232,.42];
+  drain([[7.9,f+.28,-.16],[7.9,f+.28,.12],[7.9,f+.076,.12],
+    [7.9,f+.076,.42],outlet],'cdTrap');
+  cyl(.041,.14,[7.9,f+.35,.12],'y','cdClean',bld,{group:'cd'});
+  cyl(.059,.034,[7.9,f+.437,.12],'y','cdClean',bld,{group:'cd'});
+  drain([outlet,[drainX,f+.171,.42],[drainX,f+.11,4.4]]);
 }
 CURF='riser';
 drain([[drainX,12.11,4.4],[drainX,.18,4.4]]);
 CURM='all';
-geo(new THREE.CylinderGeometry(.19,.08,.14,18,1,true),[drainX,-.02,4.4],'cd',{...D,group:'cd'});
+const receptor={group:'cd',edges:false};
+geo(new THREE.CylinderGeometry(.19,.08,.14,24,1,true),[drainX,-.02,4.4],'cdOutlet',{...receptor,role:'detail'});
+geo(new THREE.TorusGeometry(.19,.014,6,32).rotateX(Math.PI/2),[drainX,.05,4.4],'cdOutlet',receptor);
+cyl(.08,.07,[drainX,-.12,4.4],'y','cdOutlet',bld,receptor);
+// Only droplets cross the open gap.
+drains.push({pts:[[drainX,.18,4.4],[drainX,-.07,4.4]],mode:'all',floor:'L01',drip:true});
 CURM='both';
 
 /* ---------- materials ---------- */
@@ -579,6 +616,8 @@ const C = c => new THREE.Color(c);
 function baseLook(u) {
   const sc = u.sys ? SYS[u.sys] : null;
   switch (u.role) {
+    case 'ceiling': return { c:0xe4e1da, o:.18, e:S.edge, eo:.55 };
+    case 'mix': return { c:S.equip[0], o:.32, e:S.edge, eo:.8 };
     case 'struct': return { c: S.struct[0], o: S.struct[1], e: S.edge, eo: S.structEdge };
     case 'volume': return { c: S.volume[0], o: S.volume[1], e: S.edge, eo: S.structEdge * 0.6 };
     case 'ground': return { c: S.ground, o: 1, e: 0, eo: 0 };
@@ -606,7 +645,7 @@ class Flow {
     this.p=centreline(pts,bore);
     this.cum = [0]; for (let i = 1; i < this.p.length; i++) this.cum.push(this.cum[i - 1] + this.p[i].distanceTo(this.p[i - 1]));
     this.L = this.cum[this.cum.length - 1];
-    this.n = Math.max(6, Math.round(this.L * density)); this.speed = speed; this.size = size;
+    this.n = sys==='cd' && this.L<.3 ? 1 : Math.max(6, Math.round(this.L * density)); this.speed = speed; this.size = size;
     this.u = new Float32Array(this.n); this.j = [];
     for (let i = 0; i < this.n; i++) {
       this.u[i] = (i + Math.random() * 0.8) / this.n;
@@ -644,7 +683,7 @@ const chwrFull = f => chwrBranch(f).concat(P.chwrMain.slice(1));
 const airChwsFull = f => A.chwsMain.slice(0, 3).concat([[3.4, f + 1.2, -3.0]], chwsBranch(f).slice(1));
 const airChwrFull = f => chwrBranch(f).concat(A.chwrMain.slice(1));
 const flows = [
-  ...drains.map(d=>new Flow(d.pts,'cd',d.floor,{...W,density:.8,speed:.9,size:2.8},d.mode)),
+  ...drains.map(d=>new Flow(d.pts,'cd',d.floor,{...W,density:.8,speed:d.drip ? .42 : .9,size:2.8},d.mode)),
   ...AHU.map(([, f]) => new Flow(chwsFull(f), 'chws', 'riser', W, 'water')),
   ...AHU.map(([, f]) => new Flow(chwrFull(f), 'chwr', 'riser', W, 'water')),
   new Flow(P.cwr, 'cwr', 'riser', W, 'water'), new Flow(P.cws, 'cws', 'riser', W, 'water'),
@@ -678,7 +717,8 @@ class Arrows {
     this.obj.visible = this.mat.opacity > 0.02;
     if (!this.obj.visible) return;
     this.off = (this.off + dt * this.speed) % this.step;
-    this.sc.setScalar(zs * 0.7);
+    // Limit arrow size in screen space when inspecting the dampers up close.
+    this.sc.setScalar(Math.min(zs * .7, 1.45 / camera.zoom));
     for (let k = 0; k < this.n; k++) {
       const s = this.off + k * this.step;
       let i = 1; while (i < this.cum.length - 1 && this.cum[i] < s) i++;
@@ -764,7 +804,7 @@ const LABELS = [
   ['cwr', 'CWR 37 °C', [11.0, 7, -3.0], 'riser', 'cw', 0, 'water'], ['cws', 'CWS 32 °C', [11.6, 3.5, -3.6], 'riser', 'cw', 0, 'water'],
   ['sa', 'SUPPLY AIR', [-6, 7.85, -2.0], 'L02', 'sa'], ['ra', 'RETURN AIR', [-4, 11.85, RZ], 'L03', 'ra'], ['diffuser', 'DIFFUSER', [-4, 10.05, -2.0], 'L03', 'sa'],
   ['mwentry', 'WATER METER', [-12.6, 2.05, -2.0], 'L01', 'equip', 1], ['mwtank', 'BREAK TANK', [-9.0, 2.65, -2.8], 'L01', 'equip', 1],
-  ['mwp', 'MAKE-UP PUMP', [-6.5, 1.0, -2.6], 'L01', 'equip', 1], ['exptank', 'EXPANSION TANK', [2.6, 1.55, -0.9], 'L01', 'equip', 1, 'water'],
+  ['mwp', 'MAKE-UP PUMP', [-6.3, 1.0, -2.6], 'L01', 'equip', 1], ['exptank', 'EXPANSION TANK', [2.6, 1.55, -0.9], 'L01', 'equip', 1, 'water'],
   ['exptank', 'EXPANSION TANK', [1.0, RY + 1.75, -3.4], 'Roof', 'equip', 1, 'air'],
   ['mw', 'MW MAKE-UP WATER', [10.85, 5.0, -3.85], 'riser', 'mw', 0, 'water'], ['mw', 'MW FILL', [3.1, 5.0, -3.85], 'riser', 'mw', 0, 'air'],
   ['mwfill', 'FILL CONTROL VALVE', [-5, 3.15, -1.55], 'L01', 'mw', 0, 'water'], ['mwfill', 'FILL CONTROL VALVE', [-5, 3.15, -3.85], 'L01', 'mw', 0, 'air'],
@@ -783,6 +823,10 @@ const PUMP_NOTE = 'Flow dots follow the duty pump. The second pump is on standby
 const ahuInfo = (lv) => ['AHU-L0' + lv + '-01', 'Return air travels through the ceiling plenum to the AHU inlet and mixes with outdoor air. The air is filtered, cooled by the chilled-water coil and pushed out the other end into the supply duct by the fan.',
   { Category: 'Mechanical Equipment', Level: '0' + lv, System: 'Chilled Water · Air', Connections: 'CHWS / CHWR · SA / RA / OA · CD' }];
 const INFO = {
+  cdTrap:['AHU Condensate Trap','The water seal prevents air from being drawn into the drain on this draw-through unit. Trap depth depends on fan pressure and equipment instructions.',{From:'Drain pan',To:'Sloping drain'}],
+  cdClean:['Trap Cleanout','A removable cap provides access for flushing and priming the trap. Keep it closed during operation.',{System:'Condensate'}],
+  cdCheck:['Condensate Check Valve','The cassette pump lifts water into the sloping branch. The check valve limits drain-back when the pump stops.',{System:'VRF condensate'}],
+  cdOutlet:['Indirect Condensate Outlet','Water falls through an open air gap into the receptor. The downstream drainage system is outside this model.',{Location:'Outside · Ground level'}],
   cd:['Condensate Drain','Moisture removed from room air collects in a drain pan. A trap serves each AHU. Cassette lift pumps raise the water to a sloping drain. The riser ends above a collection funnel with an air gap.',{Category:'Drainage',System:'Condensate'}],
   ahu2: ahuInfo(2), ahu3: ahuInfo(3), ahu4: ahuInfo(4),
   chiller: ['Water Cooled Chiller', 'The evaporator cools the chilled water to about 7 °C. The heat it takes out leaves through the condenser into the condenser water loop.',
@@ -808,10 +852,13 @@ const INFO = {
   valve: ['Chilled Water Control Valve', 'Opens and closes to let more or less chilled water through the AHU coil, so the supply air stays at its set temperature.',
     { Category: 'Pipe Accessory', System: 'Chilled Water', Location: 'CHWR at each AHU' }],
   sa: ['Supply Air Duct', 'Carries cooled air from the AHU along the ceiling and down to the diffusers.', { Category: 'Duct', System: 'Supply Air' }],
+  mixingBox:['Mixing Box','Outdoor air and return air mix here before passing through the AHU filter and cooling coil.',{Inlets:'OA · RA',Outlet:'AHU'}],
+  raDamper:['Return Air Damper','Adjusts the amount of air drawn from the ceiling plenum into the mixing box.',{System:'Return Air'}],
+  oaDamper:['Outdoor Air Damper','Regulates the ventilation air entering the mixing box through the outdoor louver.',{System:'Outdoor Air'}],
   raGrille: ['Return Air Grille', 'Room air rises through the grille into the ceiling plenum. Follow the pink arrows to the short intake near the AHU.', {Category:'Air Terminal', System:'Return Air'}],
   ra: ['Ceiling Plenum Return', 'Room air rises through the return grilles and crosses the open space above the ceiling. A short return duct near the AHU brings it to the mixing section.', { Category: 'Air Distribution', System: 'Return Air' }],
   oa: ['Outdoor Air Duct', 'A louver on the back wall lets fresh air in. It joins the return air just before the AHU, so the rooms always get some fresh air.',
-    { Category: 'Duct', System: 'Outdoor Air', Connections: 'Louver → AHU return end' }],
+    { Category: 'Duct', System: 'Outdoor Air', Connections: 'Louver → Damper → Mixing box' }],
   diffuser: ['Diffuser', 'Spreads supply air evenly into the room.', { Category: 'Air Terminal', System: 'Supply Air' }],
   mwentry: ['Water Meter & Main Valve','The metered city supply discharges across an air gap into the break tank.',{System:'Make-up Water'}],
   mwtank: ['Make-up Water Break Tank','The inlet ends above the rim. The air gap separates the city supply from the pumped system.',{Level:'L01',Outlet:'Make-up water pump'}],
@@ -841,14 +888,17 @@ const INFO = {
 
 /* ---------- state: systems, floors, selection ---------- */
 const $ = id => document.getElementById(id);
-const groupOn = { cd:true, chw: true, cw: true, rf: true, ea: true, sa: true, ra: true, oa: true, mw: true, equip: true, building: true };
+const groupOn = { ceiling:false, cd:true, chw: true, cw: true, rf: true, ea: true, sa: true, ra: true, oa: true, mw: true, equip: true, building: true };
 let sel = null, MODE = 'water';
 const VIEW = { target: [-0.4, 9.4, 0], size: 13.4 };
 const focused = () => true;
 // 'all': every mode (building) · 'both': the two chiller modes · 'water' / 'air' / 'vrf': that mode only
 const modeOk = m => m === 'all' || m === MODE || (m === 'both' && MODE !== 'vrf');
 function applyVis() {
-  for (const m of meshes) m.visible = groupOn[m.userData.group] && modeOk(m.userData.mode);
+  for (const m of meshes) {
+    const u=m.userData;
+    m.visible = groupOn[u.group] && modeOk(u.mode) && (u.key!=='mixingBox' || groupOn.ra || groupOn.oa);
+  }
   if (sel && !reg[sel].some(m => m.visible)) closeInfo();
 }
 document.querySelectorAll('#systems button').forEach(b => b.onclick = () => {
