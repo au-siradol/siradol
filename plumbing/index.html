@@ -37,6 +37,8 @@
       <button hidden data-g="sl"><i style="background:#8b4513"></i><b>SL</b><span>Sludge</span></button>
       <button hidden data-g="fp"><i style="background:#ff1f3d"></i><b>FP</b><span>Fire Pipe</span></button>
       <button hidden data-g="spr"><i style="background:#ff8fa0"></i><b>SPR</b><span>Sprinkler</span></button>
+      <button hidden data-g="access"><i class="g"></i><b>FDC</b><span>Fire Engine Bay</span></button>
+      <button hidden data-g="fuel"><i style="background:#d99a24"></i><b>FUEL</b><span>Diesel Fuel</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
     </div>
@@ -82,9 +84,9 @@ function resize() {
 new ResizeObserver(resize).observe(glWrap);
 
 /* ---------- system colours ---------- */
-const SYS = { city: 0x1f3bff, cw: 0x00c8ff, sw: 0xd2691e, sew: 0xd2691e, kw: 0xed7615, ww: 0xffc21a, v: 0x9a9a9a, air: 0xff3cc7, te: 0x2bff3a, pub: 0x8a96a3, sl: 0x8b4513, fw: 0xff1f3d, spr: 0xff8fa0 };
+const SYS = { fuel: 0xd99a24, city: 0x1f3bff, cw: 0x00c8ff, sw: 0xd2691e, sew: 0xd2691e, kw: 0xed7615, ww: 0xffc21a, v: 0x9a9a9a, air: 0xff3cc7, te: 0x2bff3a, pub: 0x8a96a3, sl: 0x8b4513, fw: 0xff1f3d, spr: 0xff8fa0 };
 const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), ['sw', 'sew', 'sl'].includes(k) ? 0.35 : 0.72).getHex()]));
-const SYS_GROUP = { city: 'city', cw: 'cw', sw: 'sw', sew: 'sw', kw: 'kw', ww: 'ww', v: 'v', air: 'air', te: 'te', pub: 'te', sl: 'sl', fw: 'fp', spr: 'spr' };
+const SYS_GROUP = { fuel: 'fuel', city: 'city', cw: 'cw', sw: 'sw', sew: 'sw', kw: 'kw', ww: 'ww', v: 'v', air: 'air', te: 'te', pub: 'te', sl: 'sl', fw: 'fp', spr: 'spr' };
 
 /* ---------- part registry ---------- */
 const meshes = []; const reg = {}; const clickables = [];
@@ -295,7 +297,9 @@ for (const f of FLOORS) {
 
 /* ---------- water storage and pumps ---------- */
 // Modelled water volume in m³ at normal fill, before equipment displacement.
-const storage = { domestic: 60, roof: 20, fire: 120 };
+// Only feed-down splits domestic storage. The fire reserve stays independent.
+const domesticVolume=60;
+const storage = { domestic: domesticVolume, roof: domesticVolume*.30, fire: 120 };
 const mainVolume = mode => storage.domestic - (mode === 'down' ? storage.roof : 0);
 const wall = .08;
 // Solve the outer plan dimension from the clear span and water depth.
@@ -405,7 +409,7 @@ function domesticPump(key) {
 }
 // cold-water risers, floor branches and fixture drops
 const UPG = [OUT, [-4.6, 3.4, 2.2], [UX, 3.4, 2.2], [UX, 3.4, ZW], [UX, RY + 3.55, ZW], [UX, RY + 3.55, -2.4], [-6.8, RY + 3.55, -2.4], [-6.8, RY + 3.08, -2.4]];   // ends inside the tank, above the water (air gap)
-const HDR = [[-5.0, RY + 1.2, -2.4], [-5.0, RY + 0.6, -2.4]];                                   // roof tank bottom outlet
+const HDR = [[-5.0, RY + 1.2, -2.4], [-5.0, RY + 0.6, -2.4]];                                   // upper water tank bottom outlet
 const DNG = [...HDR, [DX, RY + 0.6, -2.4], [DX, RY + 0.6, ZW], [DX, 3.2, ZW]];                    // feed down: L01–L02 by gravity
 const roofIn=[-4.4,RY+.28,-.6], roofOut=[-3.25,RY+.95,-.6];
 const RBS=[...HDR,[-4.4,RY+.6,-2.4],[-4.4,RY+.28,-2.4],roofIn];
@@ -421,10 +425,10 @@ CURM = 'down';
 domesticPump('tpump');
 run(UPG,T('transfer'),'cwup',bld,pipe('cw'));
 run(DNG, T('riser'), 'cwdn', bld, pipe('cw'));
-// The roof tank sits on two beams. Keep clearance at the vent shaft and booster.
-const roofBottom=RY+1.2, roofW=5.16, roofD=3.16;
+// The upper water tank sits on two beams. Keep clearance at the vent shaft and booster.
+const roofBottom=RY+1.2, roofW=5.16, roofD=2.86;
 const roofLevel=roofBottom+wall+storage.roof/((roofW-2*wall)*(roofD-2*wall));
-for (const dx of [-2.28,0,2.28]) for(const dz of [-1.28,1.28])
+for (const dx of [-2.28,0,2.28]) for(const dz of [-1.13,1.13])
   box(.12,1,.12,[-7.2+dx,RY+.5,-2.2+dz],'rtank',bld,D);
 panelTank(-7.2,RY+1,-2.2,roofW,2,roofD,'rtank',roofLevel);
 overflow(-8.85,-1.7,roofLevel+.14,roofBottom,'rtank','cw');
@@ -741,10 +745,33 @@ for (const z of [FP_Z.fpe,FP_Z.fpd+.42,FP_Z.fpj]) {
   box(0.22, 0.24, 0.22, [0.6, 1.5, z], 'fpv', bld, { group: 'fp' });
   cyl(0.11, 0.02, [0.6, 1.5, z + 0.16], 'z', 'fpv', bld, { ...D, seg: 20, group: 'fp' });
 }
-// diesel engine, radiator and day tank behind the diesel pump
+// Separate fuel tank on a raised steel frame. Front gauge, filler and vent.
+function dieselTank(x,z,outside){
+  const key='fuelTank', opt={group:'fuel'}, trim={...D,...opt};
+  const line={role:'pipe',sys:'fuel',edges:false};
+  for(const dx of [-.4,.4]){
+    box(.085,.62,.48,[x+dx,.31,z],key,bld,trim);
+    box(.19,.055,.64,[x+dx,.028,z],key,bld,trim);
+  }
+  box(1.14,.075,.62,[x,.63,z],key,bld,trim);
+  box(1.1,.79,.56,[x,1.06,z],key,bld,opt);
+  for(const y of [.71,1.418]) box(1.12,.032,.585,[x,y,z],key,bld,trim);
+  cyl(.063,.09,[x-.29,1.5,z],'y',key,bld,trim);
+  cyl(.086,.034,[x-.29,1.555,z],'y',key,bld,opt);
+  box(.09,.57,.033,[x+.32,1.06,z+.3],key,bld,trim);
+  box(.036,.38,.02,[x+.32,.994,z+.324],key,bld,line);
+  const ventZ=outside?z:4.55;
+  const vent=[[x+.22,1.45,z],[x+.22,2.34,z]];
+  if(!outside) vent.push([x+.22,2.34,ventZ]);
+  vent.push([x+.22,2.64,ventZ],[x+.22,2.64,ventZ+.18],[x+.22,2.49,ventZ+.18]);
+  run(vent,.045,'fuelVent',bld,line);
+}
+// Dedicated fire pump tank and lines. The standby engine is shown at rest.
 box(1.62,.22,1,[1.5,.11,FP_Z.fpd],'fpd',bld,pumpBody);
 diesel(1.5,FP_Z.fpd,'fpd',true);
-box(0.5, 0.8, 0.4, [2.9, 0.4, 3.0], 'fpd', bld);
+dieselTank(2.52,3.08,false);
+run([[1.97,.76,2.98],[1.53,.76,2.98],[1.53,.76,2.07]],.05,'fuelIn',bld,pipe('fuel'));
+run([[1.32,.94,2.07],[1.32,.94,3.15],[1.32,1.34,3.15],[1.97,1.34,3.15]],.05,'fuelOut',bld,pipe('fuel'));
 // header → standpipe
 const FHEAD = [[0.6, 1.8, FP_Z.fpj], [0.6, 1.8, FRZ], [FRX, 1.8, FRZ]];
 run(FHEAD, T('fireHeader'), 'fhead', bld, pipe('fw'));
@@ -752,13 +779,16 @@ run(FHEAD, T('fireHeader'), 'fhead', bld, pipe('fw'));
 // perpendicular to the split-case shaft. Keep the lowest operating level above the inlet.
 placement='above';
 const surfaceEnd=7+tankSpan(storage.fire,7.4,.18,2.97);
-surfaceTank(7,surfaceEnd,6,13.4,2.97,3.54,'ftank','fw');
-overflow(surfaceEnd-.6,6.6,3.1,.18,'ftank','fw');
-const FIRE_ABOVE=[MAIN.at(-1),[-11.9,1.4,5.3],[-11.9,-.55,5.3],[8,-.55,5.3],[8,3.84,5.3],[8,3.84,6.65],[8,3.4,6.65]];
+// Rear yard, clear of the front access lane and the FDC.
+const yard=-18;
+surfaceTank(7,surfaceEnd,yard,yard+7.4,2.97,3.54,'ftank','fw');
+overflow(surfaceEnd-.6,yard+.6,3.1,.18,'ftank','fw');
+const FIRE_ABOVE=[MAIN.at(-1),[-11.9,1.4,.35],[-11.9,-.55,.35],[-11.9,-.55,yard-.7],
+  [8,-.55,yard-.7],[8,3.84,yard-.7],[8,3.84,yard+.65],[8,3.4,yard+.65]];
 run(FIRE_ABOVE,T('city'),'ftank',bld,pipe('city'));
-box(.2,.22,.2,[8,1.1,5.3],'ftank',bld,{group:'fp'});
-box(5.1,.15,7.6,[4, -.075,9.7],'ftank',bld);
-for (const [k,z] of [['fpe',6.75],['fpd',9.35],['fpj',12.25]]) {
+box(.2,.22,.2,[8,1.1,yard-.7],'ftank',bld,{group:'fp'});
+box(5.1,.15,7.6,[4,-.075,yard+3.7],'ftank',bld);
+for (const [k,z] of [['fpe',yard+.75],['fpd',yard+3.35],['fpj',yard+6.25]]) {
   const small=k==='fpj', x=4.25, y=.55;
   run([[7.42,y,z],[x,y,z]],T(small?'jockey':'fireSuction'),'fsuct',bld,pipe('fw'));
   isolate(6.35,y,z,'fsuct','fp');
@@ -781,7 +811,9 @@ for (const [k,z] of [['fpe',6.75],['fpd',9.35],['fpj',12.25]]) {
       box(.32,.18,.32,[x,.89,z+1.14],k,bld,D);
     } else {
       diesel(x,z+1.24,k);
-      box(.54,.74,.72,[5.37,.37,z+1.08],k,bld,D);
+      dieselTank(5.83,z+1.47,true);
+      run([[5.28,.76,z+1.41],[4.62,.76,z+1.41]],.05,'fuelIn',bld,pipe('fuel'));
+      run([[4.62,.92,z+1.07],[5.03,.92,z+1.07],[5.03,1.34,z+1.07],[5.03,1.34,z+1.63],[5.28,1.34,z+1.63]],.05,'fuelOut',bld,pipe('fuel'));
     }
   }
   gauge(3.37,y,z,k);
@@ -789,7 +821,7 @@ for (const [k,z] of [['fpe',6.75],['fpd',9.35],['fpj',12.25]]) {
   for(const h of [1.04,1.47]) box(.25,.22,.25,[2.8,h,z],'fpv',bld,{group:'fp'});
   cyl(.12,.025,[2.8,1.47,z+.17],'z','fpv',bld,{group:'fp'});
 }
-run([[2.8,1.8,12.25],[2.8,1.8,4.9],[.6,1.8,4.9],[.6,1.8,FRZ],[FRX,1.8,FRZ]],T('fireHeader'),'fhead',bld,pipe('fw'));
+run([[2.8,1.8,yard+.75],[2.8,1.8,yard+6.25],[2.8,1.8,yard+7.1],[2.8,-.78,yard+7.1],[2.8,-.78,FRZ],[2.8,1.8,FRZ],[FRX,1.8,FRZ]],T('fireHeader'),'fhead',bld,pipe('fw'));
 placement=null;
 run([[FRX, 1.2, FRZ], [FRX, RY + 1.0, FRZ]], T('standpipe'), 'fsp', bld, pipe('fw'));   // base below the header, with a drain valve
 box(0.18, 0.18, 0.18, [FRX, 1.2, FRZ], 'fsp', bld, { group: 'fp' });
@@ -801,6 +833,22 @@ cyl(0.09, 0.25, [5.8, 0.8, 4.2], 'z', 'fdc', bld, { seg: 20 }); cyl(0.09, 0.25, 
 box(0.7, 0.35, 0.12, [6.0, 0.8, 4.05], 'fdc', bld);
 run([[6.0, 0.8, 3.95], [6.0, 0.8, 3.8], [6.0, 2.4, 3.8], [6.0, 2.4, FRZ], [FRX, 2.4, FRZ]], T('fdc'), 'fdc', bld, pipe('fw'));
 box(0.24, 0.24, 0.24, [6.0, 1.6, 3.8], 'fdc', bld, { group: 'fp' });
+// Keep the inlet legible when inspecting the front facade.
+for(const x of [5.8,6.2]) cyl(.115,.048,[x,.8,4.3],'z','fdc',bld,D);
+const fdcLabel=document.createElement('canvas');
+fdcLabel.width=256; fdcLabel.height=80;
+const sign=fdcLabel.getContext('2d');
+sign.fillStyle='#fff'; sign.fillRect(0,0,256,80);
+sign.fillStyle='#c42633'; sign.font='bold 68px Arial'; sign.textAlign='center'; sign.fillText('FDC',128,64);
+const plate=box(.61,.19,.025,[6,1.095,4.054],'fdc',bld);
+plate.material.map=new THREE.CanvasTexture(fdcLabel);
+plate.material.map.colorSpace=THREE.SRGBColorSpace;
+// Simple outline of the fire engine bay beside the FDC.
+const bayMark={group:'access',role:'bayMark',edges:false};
+for(const z of [4.8,8.2])
+  box(12.1,.018,.10,[10,gradeY+.012,z],'fireBay',bld,bayMark);
+for(const x of [4,16])
+  box(.10,.018,3.3,[x,gradeY+.012,6.5],'fireBay',bld,bayMark);
 // every floor: hose cabinet, zone control valve, sprinkler main, branches every 3 m, pendant heads at the ceiling
 const SPY = 3.0, SBX = [-10.5, -7.5, -5.0, -0.6, 1.5, 4.5, 7.5, 10.5], SHZ = [-2.2, 0, 2.2];
 for (const f of FLOORS) {
@@ -829,6 +877,7 @@ const C = c => new THREE.Color(c);
 function baseLook(u) {
   const sc = u.sys ? SYS[u.sys] : null;
   switch (u.role) {
+    case 'bayMark': return {c:0x908d87,o:1,e:0,eo:0};
     case 'struct': return { c: S.struct[0], o: S.struct[1], e: S.edge, eo: S.structEdge };
     case 'volume': return { c: S.volume[0], o: S.volume[1], e: S.edge, eo: S.structEdge * 0.6 };
     case 'ground': return { c: S.ground, o: 0.35, e: 0, eo: 0 };
@@ -964,27 +1013,30 @@ flows.push(new Bubbles(140, 18.2, 20.8, -1.3, 1.3, -3.2, -0.95));
 /* ---------- info ---------- */
 const PUMP_NOTE = 'Flow dots follow the duty pump. The second pump is on standby.';
 const INFO = {
+  fuelIn: ['Fuel Supply Line','Diesel flows from the low outlet of the tank to the engine fuel system.',{System:'Diesel Fuel',Direction:'Tank → Engine'}],
+  fuelOut: ['Fuel Return Line','Unused fuel flows back through a separate connection near the top of the tank.',{System:'Diesel Fuel',Direction:'Engine → Tank'}],
+  fuelVent: ['Fuel Tank Vent','The vent lets air move as the fuel level changes. Its outlet is outdoors.',{System:'Diesel Fuel'}],
   meter: ['Water Meter & Main Valve', 'City water enters the building here. Separate branches fill the domestic and fire tanks. Neither branch supplies the fixtures directly.',
     { Category: 'Plumbing Fixture', Level: 'L01', System: 'City Water', Source: 'City water main' }],
-  city: ['City Water Pipe', 'From the street main, through the meter, to the ground tank. The inlet ends above the overflow crest to provide an air gap.',
+  city: ['City Water Pipe', 'From the street main, through the meter, to the lower water tank. The inlet ends above the overflow crest to provide an air gap.',
     { Category: 'Pipe', System: 'City Water' }],
-  gtank: ['Underground Water Tank', 'A buried tank supplies the domestic pump. The access cover is at floor level.',
-    { Category: 'Plumbing Equipment', Level: 'Below L01', System: 'Cold Water', Type: 'Reinforced concrete, lined', Connections: 'City water in (top) · pump suction (foot valve)' }],
-  tpump: ['Transfer Pump', 'Sits on the floor right above the underground tank and draws water up through a suction pipe with a foot valve, then lifts it to the roof tank. Level switches in the roof tank start it when the water is low and stop it when full.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Underground tank → roof tank', Note: PUMP_NOTE }],
-  rtank: ['Roof Tank', 'Water falls from here by gravity, so floors 1–2 keep water for a while in a power cut. The low stand leaves room to see leaks under the tank and to take the outlet from its bottom. It cannot give the top floors enough pressure: floor 4 sits only about 4.5 m below the tank (≈ 0.45 bar), and most fittings want about 1 bar, so floors 3–4 get a small roof booster.',
-    { Category: 'Plumbing Equipment', Level: 'Roof', System: 'Cold Water', Connections: 'Transfer pipe in · bottom outlet to the feed-down riser and the roof booster' }],
-  bpump: ['Feed-up Booster Pump Set', 'Pushes water from the underground tank straight up to every floor. Variable-speed pumps hold a steady pressure whether one tap or a hundred are open. No roof tank, so no weight on the roof, but it needs power all the time.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Underground tank → feed-up riser', Note: PUMP_NOTE }],
+  gtank: ['Lower Water Tank', 'A buried tank supplies the domestic pump. The access cover is at floor level.',
+    { Category: 'Plumbing Equipment', Level: 'Below L01', Location:'Underground', System: 'Cold Water', Type: 'Reinforced concrete, lined', Connections: 'City water in (top) · pump suction (foot valve)' }],
+  tpump: ['Transfer Pump', 'Sits on the floor right above the underground tank and draws water up through a suction pipe with a foot valve, then lifts it to the upper water tank. Level switches in the upper water tank start it when the water is low and stop it when full.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Lower water tank → upper water tank', Note: PUMP_NOTE }],
+  rtank: ['Upper Water Tank', 'Water falls from here by gravity, so floors 1–2 keep water for a while in a power cut. The low stand leaves room to see leaks under the tank and to take the outlet from its bottom. It cannot give the top floors enough pressure: floor 4 sits only about 4.5 m below the tank (≈ 0.45 bar), and most fittings want about 1 bar, so floors 3–4 get a small roof booster.',
+    { Category: 'Plumbing Equipment', Level: 'Rooftop', System: 'Cold Water', Connections: 'Transfer pipe in · bottom outlet to the feed-down riser and the roof booster' }],
+  bpump: ['Feed-up Booster Pump Set', 'Pushes water from the underground tank straight up to every floor. Variable-speed pumps hold a steady pressure whether one tap or a hundred are open. No upper water tank, so no weight on the roof, but it needs power all the time.',
+    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Connections: 'Lower water tank → feed-up riser', Note: PUMP_NOTE }],
   ptank: ['Pressure Tank', 'A small tank with an air cushion. It soaks up pressure swings and gives a little water for small draws, so the pumps do not start and stop every time a tap opens.',
     { Category: 'Mechanical Equipment', Level: 'L01', System: 'Cold Water', Type: 'Closed, diaphragm' }],
-  cwup: ['Transfer Pipe & Suction', 'The suction pipe drops into the underground tank. The transfer pipe carries water from the pump up the shaft to the roof tank, where it drops in above the water through a float valve.',
+  cwup: ['Transfer Pipe & Suction', 'The suction pipe drops into the underground tank. The transfer pipe carries water from the pump up the shaft to the upper water tank, where it drops in above the water through a float valve.',
     { Category: 'Pipe', System: 'Cold Water', Direction: 'Up' }],
-  rbpump: ['Roof Booster Pump', 'Takes water from the roof tank and raises its pressure for floors 3 and 4, which are too close below the tank to get enough by gravity. It runs on demand with a small pressure tank in its set.',
+  rbpump: ['Roof Booster Pump', 'Takes water from the upper water tank and raises its pressure for floors 3 and 4, which are too close below the tank to get enough by gravity. It runs on demand with a small pressure tank in its set.',
     { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Cold Water', Serves: 'L03 · L04', Note: PUMP_NOTE }],
   rbr: ['Roof Booster Riser', 'Its own riser from the roof booster down to the floor-3 and floor-4 branches, kept apart from the gravity riser so the two pressures do not mix.',
     { Category: 'Pipe', System: 'Cold Water', Direction: 'Down', Serves: 'L03 · L04' }],
-  cwdn: ['Cold Water Riser', 'The main vertical pipe in the shaft. Feed down: water falls by gravity from the roof tank to floors 1–2. Feed up: the booster set pushes water up it to every floor. Each floor takes a branch in the ceiling void.',
+  cwdn: ['Cold Water Riser', 'The main vertical pipe in the shaft. Feed down: water falls by gravity from the upper water tank to floors 1–2. Feed up: the booster set pushes water up it to every floor. Each floor takes a branch in the ceiling void.',
     { Category: 'Pipe', System: 'Cold Water' }],
   cwbr: ['Cold Water Branch', 'Runs in the ceiling of the toilet room and drops to each WC cistern, urinal flush valve and basin tap.',
     { Category: 'Pipe', System: 'Cold Water' }],
@@ -1005,7 +1057,7 @@ const INFO = {
     { Category: 'Plumbing Fixture', System: 'Waste' }],
   soil: ['Soil Pipe & Stack', 'Carries flush water and toilet waste from WCs and urinals down the shaft and under the ground to the inspection chamber. Kept separate from the waste pipe so a blockage in one does not back up into the basins and floor drains.',
     { Category: 'Pipe', System: 'Soil (black water)', Direction: 'Down, by gravity', Note: 'Illustrative soil branch grade: 1.2%.' }],
-  waste: ['Waste Pipe & Stack', 'Carries grey water from basins and floor drains down its own stack to the inspection chamber.',
+  waste: ['Waste Pipe & Stack', 'Greywater from basins and floor drains goes directly to the inspection chamber, then to the biological treatment plant. No septic tank is used.',
     { Category: 'Pipe', System: 'Waste (grey water)', Direction: 'Down, by gravity' }],
   wasteVent: ['Waste Vent', 'Each basin and floor drain has a dry vent at the end of its trap arm. These vents rise above the fixture rims before joining the waste vent header.',
     { Category: 'Pipe', System: 'Vent', Connections: 'Basins and floor drain → shared vent stack' }],
@@ -1025,9 +1077,9 @@ const INFO = {
   greaseTrap: ['Grease Trap', 'Grease floats and food solids settle. Water passes under the baffle and leaves through a submerged outlet. Both covers provide access for cleaning.', {Level:'Outside · below L01',Inlet:'Kitchen sink',Outlet:'Waste inspection chamber'}],
   mh: ['Soil Inspection Chamber', 'The soil drain from the WCs and urinals arrives here outside the building. Open for rodding a blockage. It then flows on to the waste chamber.',
     { Category: 'Civil', System: 'Soil' }],
-  mhw: ['Waste Inspection Chamber', 'The waste drain from basins and floor drains arrives here on its own line, 1.65 m from the soil drain. Soil and kitchen wastewater from the grease trap join here before treatment.',
+  mhw: ['Waste Inspection Chamber', 'Water from basins and floor drains reaches this chamber without passing through a septic tank. It joins the soil drain and the outlet of the grease trap before biological treatment.',
     { Category: 'Civil', System: 'Waste · Soil → Sewage' }],
-  sew: ['Sewage Pipe', 'Soil and waste together, on their way into the treatment plant.', { Category: 'Pipe', System: 'Raw sewage' }],
+  sew: ['Sewage Pipe', 'The combined wastewater flows to screening and biological treatment. This layout has no separate septic tank.', { Category: 'Pipe', System: 'Raw sewage' }],
   screen: ['Screen Chamber', 'A sloping bar screen catches rags, plastic and anything else that would jam the pumps. The catch is raked out and sent away as solid waste.',
     { Category: 'Treatment Plant', Step: '1 · Screening' }],
   eq: ['Equalisation Tank', 'A public building gives sewage in bursts: intervals, the end of a show, school-group visits. This tank holds the bursts so the next tanks get a steady flow all day.',
@@ -1055,7 +1107,7 @@ const INFO = {
     { Category: 'Fire Protection', Level: 'Below L01', System: 'Fire Water', Type: 'Reinforced concrete, lined', Connections: 'Fill · overflow · submerged pump intakes · access cover' }],
   fpe: ['Electric Fire Pump', 'The main fire pump. It starts by itself when the pressure in the fire pipes drops, which happens when a sprinkler head opens or a hose valve is turned on, and it keeps running until a person stops it.',
     { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Type: 'Vertical turbine', Connections: 'Fire tank → header → standpipe', Note: 'Its own power line, fed ahead of the main switch, so cutting building power does not stop it.' }],
-  fpd: ['Diesel Fire Pump', 'The same duty as the electric pump, driven through a right-angle gear by a diesel engine with no electric motor, so firefighting goes on in a full power cut. Behind it: the engine, the radiator and the fuel day tank.',
+  fpd: ['Diesel Fire Pump', 'The diesel engine drives the vertical turbine pump through a right-angle gear. The amber lines connect the engine to its own fuel tank.',
     { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Connections: 'Fire tank → header', Note: 'Starts if the electric pump fails or the pressure keeps falling.' }],
   fpj: ['Jockey Pump', 'A small pump that tops up small leaks and keeps the fire pipes at full pressure, so the big pumps do not start for nothing.',
     { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Type: 'Vertical multistage' }],
@@ -1069,6 +1121,8 @@ const INFO = {
     { Category: 'Pipe', System: 'Fire Water', Direction: 'Up', Note: 'Fire water stands still in the pipes, kept under pressure, so no dots move here. It flows only when a sprinkler opens or a hose is used.' }],
   ftest: ['Roof Test Valve', 'At the top of the standpipe. Opened during the regular test to prove the pumps reach the required flow and pressure at the highest point, and to let air out of the riser.',
     { Category: 'Fire Protection', Level: 'Roof', System: 'Fire Water' }],
+  fireBay: ['Fire Engine Bay','Keep this area clear so firefighters can park and connect to the fire department connection.',{System:'Fire Protection',Location:'Front of building'}],
+  fuelTank: ['Diesel Fuel Tank','A separate fuel tank serves the diesel fire pump. The gauge indicates the fuel level. The cap on top is the filler.',{Serves:'Diesel fire pump',Connections:'Fuel supply · return · vent'}],
   fdc: ['Fire Department Connection', 'Two inlets on the front wall. The fire brigade pumps water from its truck in here if the building pumps or tank cannot keep up. The pipe joins the standpipe above the pump header, past the pump check valves, so truck water goes up to the floors and never back down into the pumps or the tank. A check valve at the wall stops building water flowing out.',
     { Category: 'Fire Protection', Level: 'L01, outside wall', System: 'Fire Water' }],
   fhc: ['Hose Cabinet & Landing Valve', 'One on every floor, next to the standpipe. The cabinet holds a hose reel for occupants; the landing valve is where firefighters plug in their own hose.',
@@ -1086,11 +1140,11 @@ const INFO = {
 
 /* ---------- state ---------- */
 const $ = id => document.getElementById(id);
-const groupOn = { city: true, cw: true, sw: true, kw: true, ww: true, v: true, air: true, te: true, sl: true, fp: true, spr: true, equip: true, building: true };
+const groupOn = { access:true, fuel: true, city: true, cw: true, sw: true, kw: true, ww: true, v: true, air: true, te: true, sl: true, fp: true, spr: true, equip: true, building: true };
 // the four main systems: a part shows when its own legend group is on AND any of its main systems is on
 const masterOn = { water: true, waste: false, soil: false, fire: false };
 const WA = ['water'], WS2 = ['waste', 'soil'], FI = ['fire'];
-const GROUP_MASTER = { city: WA, cw: WA, sw: ['soil'], kw: ['waste'], ww: ['waste'], v: WS2, air: WS2, te: WS2, sl: WS2, fp: FI, spr: FI };
+const GROUP_MASTER = { fuel: FI, access: FI, city: WA, cw: WA, sw: ['soil'], kw: ['waste'], ww: ['waste'], v: WS2, air: WS2, te: WS2, sl: WS2, fp: FI, spr: FI };
 const KEY_MASTER = {};
 for (const [ks, ms] of [
   ['meter',['water','fire']], ['gtank tpump rtank bpump ptank rbpump brvalve', WA],
@@ -1195,22 +1249,25 @@ renderer.domElement.addEventListener('pointermove', e => {
 function details(k) {
   const [title,desc,props]=INFO[k];
   const above=locationMode==='above';
+  if(k==='rtank') return [title,desc,{...props,'Storage share':'30% of domestic water (example)'}];
+  if(k==='gtank') return [title,above?'A panel tank on a raised base supplies the domestic pumps. The fill pipe ends above the overflow crest.':desc,
+    {...props,...(above?{Level:'L01',Location:'Aboveground',Type:'Panel tank',Connections:'Top fill · overflow · side outlet'}:{}),
+    'Storage share':MODE==='down'?'70% of domestic water (example)':'All domestic water (no upper tank)'}];
+  if(k==='fuelTank') return [title,desc,{...props,Location:above?'Outside · Rear pump pad':'L01 · Pump room'}];
   if(k==='cwup') return [MODE==='up'?'Pump Suction':title,
     (above?'The side outlet feeds the pump under positive static head.':'The suction line drops to a foot valve in the buried tank.')+
-    (MODE==='up'?' The booster feeds the floor riser.':' The transfer line fills the roof tank.'),
+    (MODE==='up'?' The booster feeds the floor riser.':' The transfer line fills the upper water tank.'),
     {...props,Direction:above?'From tank side':'Up'}];
   if(!above) return [title,desc,props];
   switch(k) {
-    case 'gtank': return ['Aboveground Water Tank','A panel tank on a raised base supplies the domestic pump. The fill pipe ends above the overflow crest.',
-      {...props,Level:'L01',Type:'Panel tank',Connections:'Top fill · overflow · side outlet'}];
     case 'tpump': case 'bpump': {
       const transfer=k==='tpump';
-      return [title,transfer?'The transfer pump draws from the side outlet and fills the roof tank under level control.':'The variable-speed booster draws from the side outlet and supplies all four floors.',
-        {...props,Type:transfer?'Horizontal end suction':'Vertical multistage',Connections:'Flooded inlet → '+(transfer?'roof tank':'feed-up riser')}];
+      return [title,transfer?'The transfer pump draws from the side outlet and fills the upper water tank under level control.':'The variable-speed booster draws from the side outlet and supplies all four floors.',
+        {...props,Type:transfer?'Horizontal end suction':'Vertical multistage',Connections:'Flooded inlet → '+(transfer?'upper water tank':'feed-up riser')}];
     }
     case 'ftank': return [title,'Separate outdoor reserve with independent side outlets. Maintain the minimum operating level above the pump inlets.',
       {...props,Level:'Outside · L01',Type:'Panel tank',Connections:'Fill · overflow · independent side outlets'}];
-    case 'fpe': case 'fpd': return [title,k==='fpe'?'An electric motor drives the horizontal pump. Its dedicated inlet is below the minimum operating water level.':'A diesel engine directly drives the standby horizontal pump through a shaft coupling.',
+    case 'fpe': case 'fpd': return [title,k==='fpe'?'An electric motor drives the horizontal pump. Its dedicated inlet is below the minimum operating water level.':'A diesel engine drives the horizontal pump through a shaft coupling. The amber lines connect to its dedicated fuel tank.',
       {...props,Type:'Horizontal split-case',Level:'Outside · L01'}];
     case 'fsuct': return [title,'Each pump has a separate flooded suction line with an isolation valve. The main pumps have straight horizontal inlet runs.',props];
     case 'fpj': case 'fpv': case 'fhead': return [title,desc,{...props,Level:'Outside · L01'}];

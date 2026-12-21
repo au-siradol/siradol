@@ -40,6 +40,7 @@
       <button hidden data-g="eml"><i style="background:#ff9a1a"></i><b>EML</b><span>Emergency Lighting</span></button>
       <button data-g="e"><i style="background:repeating-linear-gradient(90deg,#009639 0 4px,#ffdd00 4px 7px)"></i><b>E</b><span>Earthing</span></button>
       <button data-g="tray"><i class="g"></i><b>LAD</b><span>Cable Ladder</span></button>
+      <button hidden data-g="fuel"><i style="background:#d99a24"></i><b>FUEL</b><span>Diesel Fuel</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
     </div>
@@ -86,9 +87,9 @@ function resize() {
 new ResizeObserver(resize).observe(glWrap);
 
 /* ---------- system colours (neon) ---------- */
-const SYS = { mv: 0xb14dff, lv: 0x1f3bff, pwr: 0x00c8ff, em: 0xff1f3d, ltg: 0xffd400, eml: 0xff9a1a, e: 0x009639 };
+const SYS = { fuel: 0xd99a24, mv: 0xb14dff, lv: 0x1f3bff, pwr: 0x00c8ff, em: 0xff1f3d, ltg: 0xffd400, eml: 0xff9a1a, e: 0x009639 };
 const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), 0.72).getHex()]));
-const SYS_GROUP = { mv: 'mv', lv: 'lv', pwr: 'pwr', em: 'em', ltg: 'ltg', eml: 'eml', e: 'e' };
+const SYS_GROUP = { fuel: 'fuel', mv: 'mv', lv: 'lv', pwr: 'pwr', em: 'em', ltg: 'ltg', eml: 'eml', e: 'e' };
 
 /* ---------- part registry ---------- */
 const meshes = []; const reg = {}; const clickables = [];
@@ -360,8 +361,38 @@ for (const [n, f] of FLOORS) {
 
 /* ---------- emergency power: generator, automatic transfer switch, emergency board ---------- */
 CURM = 'emergency|lighting';
-// generator set: base fuel tank, radiator, engine, alternator, terminal box, exhaust to the front wall
-box(3.4, 0.35, 1.3, [-9.8, 0.175, 1.9], 'gen', bld);
+// Separate fuel tank on a raised steel frame. Front gauge, filler and vent.
+function dieselTank(x,z,outside){
+  const key='fuelTank', opt={group:'fuel'}, trim={...D,...opt};
+  const line={role:'pipe',sys:'fuel',edges:false};
+  for(const dx of [-.4,.4]){
+    box(.085,.62,.48,[x+dx,.31,z],key,bld,trim);
+    box(.19,.055,.64,[x+dx,.028,z],key,bld,trim);
+  }
+  box(1.14,.075,.62,[x,.63,z],key,bld,trim);
+  box(1.1,.79,.56,[x,1.06,z],key,bld,opt);
+  for(const y of [.71,1.418]) box(1.12,.032,.585,[x,y,z],key,bld,trim);
+  cyl(.063,.09,[x-.29,1.5,z],'y',key,bld,trim);
+  cyl(.086,.034,[x-.29,1.555,z],'y',key,bld,opt);
+  box(.09,.57,.033,[x+.32,1.06,z+.3],key,bld,trim);
+  box(.036,.38,.02,[x+.32,.994,z+.324],key,bld,line);
+  const ventZ=outside?z:4.55;
+  const vent=[[x+.22,1.45,z],[x+.22,2.34,z]];
+  if(!outside) vent.push([x+.22,2.34,ventZ]);
+  vent.push([x+.22,2.64,ventZ],[x+.22,2.64,ventZ+.18],[x+.22,2.49,ventZ+.18]);
+  run(vent,.045,'fuelVent',bld,line);
+}
+// Skid-mounted generator and separate day tank. These pipes are not electrical feeders.
+for(const z of [1.41,2.39]) box(3.4,.25,.16,[-9.8,.145,z],'gen',bld,D);
+for(const x of [-11.3,-10.25,-8.95]) box(.37,.085,1.26,[x,.31,1.9],'gen',bld);
+dieselTank(-6.94,1.88,false);
+const fuelPaths=[
+  ['fuelIn',[[-7.49,.76,1.78],[-7.8,.76,1.78],[-7.8,.76,1.04],[-10.12,.76,1.04],[-10.12,.76,1.46]]],
+  ['fuelOut',[[-10.48,1.14,1.46],[-10.48,1.14,.87],[-7.65,1.14,.87],[-7.65,1.34,.87],[-7.65,1.34,1.95],[-7.49,1.34,1.95]]]
+];
+for(const [key,pts] of fuelPaths){
+  run(pts,.051,key,bld,{role:'pipe',sys:'fuel',edges:false});
+}
 box(0.3, 1.5, 1.15, [-11.3, 1.1, 1.9], 'gen', bld);
 for(let i=0;i<13;i++) box(.035,.038,1.02,[-11.46,.5+i*.1,1.9],'gen',bld,D);
 for(let i=0;i<6;i++) box(.194,.16,.7,[-10.87+i*.246,1.38,1.9],'gen',bld,D);
@@ -531,6 +562,12 @@ class Flow {
 const flows = CABLES.filter(c => c.flow).map(c => Object.assign(new Flow(c.flowPts || c.pts, c.sys, c.mode,
   c.sys === 'mv' ? { density: 1.2, speed: 2.6, size: 4.2 } : c.t < 0.05 ? { density: 1.4, speed: 2.6, size: 3.0 } : {}),{variant:c.variant,key:c.key}));
 
+for(const [key,pts] of fuelPaths) {
+  const flow=new Flow(pts,'fuel','emergency|lighting',{density:3,speed:1,size:3});
+  flow.key=key;
+  flows.push(flow);
+}
+
 /* ---------- names shown on hover ---------- */
 const NAMES = {
   pole:'UTILITY POLE', overhead:'OVERHEAD LINE',
@@ -555,6 +592,9 @@ const edbInfo = n => ['Emergency Distribution Board EDB-L0' + n, 'The EMDB suppl
 const efInfo = n => ['Emergency Feeder to EDB-L0' + n, 'The fire-resistant feeder uses a separate cable ladder in the shared riser. The drawing does not show fire compartmentation or demonstrate circuit survival.',
   { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 16 mm² + PE, FRC', From: 'EMDB', To: 'EDB-L0' + n, Note: SIZE_NOTE }];
 const INFO = {
+  fuelIn: ['Fuel Supply Line','Diesel flows from the low outlet of the tank to the engine fuel system.',{System:'Diesel Fuel',Direction:'Tank → Engine'}],
+  fuelOut: ['Fuel Return Line','Unused fuel flows back through a separate connection near the top of the tank.',{System:'Diesel Fuel',Direction:'Engine → Tank'}],
+  fuelVent: ['Fuel Tank Vent','The vent lets air move as the fuel level changes. Its outlet is outdoors.',{System:'Diesel Fuel'}],
   pole: ['Utility Pole (Riser Pole)', 'At the street, the overhead line connects to outdoor cable terminations. The supply continues down the pole and underground to the transformer.',
     {Category:'Utility Infrastructure', System:'Medium Voltage', Location:'Outside the site', Note:'Schematic view. Protection and earthing details are omitted.'}],
   overhead: ['Overhead Distribution Line', 'The three conductors carry the incoming three-phase supply. Follow the flow dots to the pole and down to the underground cable.',
@@ -587,7 +627,8 @@ const INFO = {
     { Category: 'Cable', System: 'Normal Power', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '20 A circuit-breaker · 30 mA RCD', Note: SIZE_NOTE }],
   socket: ['Socket-Outlet', 'Twin socket-outlet with earthing contacts, 30 cm above the floor.',
     { Category: 'Wiring Device', System: 'Normal Power', Rating: '16 A, 230 V' }],
-  gen: ['Diesel Generator', 'The generator starts after a utility supply failure. Select Emergency power alone to see the generator supply the emergency loads after transfer.',
+  fuelTank: ['Generator Day Tank','This separate tank supplies the standby generator. The two amber lines show the fuel supply and return. Select Emergency power alone to see circulation.',{System:'Diesel Fuel',Serves:'Diesel generator',Location:'L01'}],
+  gen: ['Diesel Generator', 'The engine draws diesel from a separate day tank when the utility supply fails. Select Emergency power alone to see the generator supply the emergency loads after transfer.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '500 kVA standby', Output: '400/230 V, 3-phase', Note: SIZE_NOTE }],
   ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Select Emergency power alone to see generator operation. In combined views the MDB supplies the emergency board and the generator is on standby.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '800 A, 4-pole', Connections: 'Normal (MDB) · Generator · Out to EMDB', Note: SIZE_NOTE }],
@@ -624,7 +665,7 @@ const INFO = {
 
 /* ---------- state: systems, modes, selection ---------- */
 const $ = id => document.getElementById(id);
-const groupOn = { mv: true, lv: true, pwr: true, em: true, ltg: true, eml: true, e: true, tray: true, equip: true, building: true };
+const groupOn = { fuel: true, mv: true, lv: true, pwr: true, em: true, ltg: true, eml: true, e: true, tray: true, equip: true, building: true };
 let sel = null;
 const selectedSystems = new Set();
 const VIEW = { target: [-3.1, 7.8, 0], size: 14.9 };
@@ -634,7 +675,8 @@ const activePart = p => (!p.variant || p.variant===transformer) && (p.group==='b
 // Keep inactive cables visible. Dots trace a single source through the ATS.
 function powered(f){
   if(!activePart(f) || !groupOn[SYS_GROUP[f.sys]]) return false;
-  if(selectedSystems.size===1 && selectedSystems.has('emergency')) return f.sys==='em';
+  if(selectedSystems.size===1 && selectedSystems.has('emergency')) return f.sys==='em'||f.sys==='fuel';
+  if(f.sys==='fuel') return false;
   return f.key!=='genc';
 }
 function applyVis() {
