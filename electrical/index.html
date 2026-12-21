@@ -22,10 +22,16 @@
       <button data-tx="dry" class="on" aria-pressed="true">Dry-type</button>
       <button data-tx="oil" aria-pressed="false">Oil-immersed</button>
     </span>
+    <span role="group" aria-label="Operating conditions">
+      <button data-power="normal" class="on" aria-pressed="true">Normal operation</button>
+      <button data-power="failure" aria-pressed="false">Power failure</button>
+      <button id="fireTest" aria-pressed="false" title="Fire alarm with a sprinkler open and pressure below the pump start setting">Fire + demand</button>
+    </span>
   </div>
 
   <div id="view">
     <div id="gl"></div>
+    <div id="supplyStatus" role="status" style="position:absolute;top:0;left:0;font-size:12px;color:#666;pointer-events:none"></div>
     <div id="hover"></div>
     <div id="info"><button id="infoX" aria-label="Close">×</button><p><b id="infoT"></b> - <span id="infoD"></span></p><table id="infoP"></table></div>
   </div>
@@ -418,7 +424,7 @@ cable([[-8.6, 1.48, 1.9], [-8.6, 3.5, 1.9], [-8.6, 3.5, -2.6], [-3.6, 3.5, -2.6]
 cable([[-5.45, 2.2, -3.15], [-5.45, 2.55, -3.15], [-3.9, 2.55, -3.15], [-3.9, 2.55, -3.3], [-3.9, 2.0, -3.3]], TK.feeder, 'atsn', 'lv', 'emergency|lighting');
 
 /* ---------- emergency feeders: fire-resistant cable up the second riser ---------- */
-const XE = { fp: -2.1, 1: -1.95, 2: -2.25, 3: -2.4, 4: -2.55, roof: -2.7 };
+const XE = { 1: -1.95, 2: -2.25, 3: -2.4, 4: -2.55, roof: -2.7 };
 for (const [n, f] of FLOORS) {
   const x = XE[n];
   const pts = n === 1
@@ -428,9 +434,12 @@ for (const [n, f] of FLOORS) {
   CURM = 'emergency|lighting';
   wallBoard(edbX(n), f + 1.6, 0.5, 0.8, 'edb' + n);
 }
-// fire pump: own feeder straight from the emergency board, controller beside the pump
-cable([[XE.fp, 2.2, ZR], [XE.fp, 3.6, ZR], [6.0, 3.6, ZR], [6.0, 3.6, 1.3], [6.0, 1.8, 1.3]], TK.feeder, 'efp', 'em', 'emergency');
-CURM = 'emergency';
+// Dedicated normal take-off before the building incomer and a separate
+// generator output terminate at the controller's own transfer equipment.
+cable([[-6.67,2.2,-3.16],[-6.67,3.58,-3.16],[-6.67,3.58,-1.9],
+       [5.85,3.58,-1.9],[5.85,3.58,1.3],[5.85,1.8,1.3]],TK.feeder,'fpUtility','lv','emergency');
+cable([[-8.72,1.48,1.9],[-8.72,3.45,1.9],[-8.72,3.45,1.3],
+       [6.15,3.45,1.3],[6.15,1.8,1.3]],TK.feeder,'fpStandby','em','emergency');
 box(0.7, 1.8, 0.35, [6.0, 0.9, 1.3], 'fpc', bld);
 box(0.25, 0.12, 0.02, [6.0, 1.45, 1.485], 'fpc', bld, { finish: 0xff3b2f, edges: false });
 pumpAt(7.0, 1.3, 'fp', 0, '+x');
@@ -576,8 +585,8 @@ const NAMES = {
   f1: 'FEEDER DB-L01', f2: 'FEEDER DB-L02', f3: 'FEEDER DB-L03', f4: 'FEEDER DB-L04',
   pwr: 'SOCKET-OUTLET CIRCUIT', socket: 'SOCKET-OUTLET',
   gen: 'GENERATOR', ats: 'ATS', emdb: 'EMDB', genc: 'GENERATOR CABLE', atsn: 'NORMAL SUPPLY TO ATS', link: 'ATS–EMDB LINK',
-  ef1: 'EM FEEDER EDB-L01', ef2: 'EM FEEDER EDB-L02', ef3: 'EM FEEDER EDB-L03', ef4: 'EM FEEDER EDB-L04', efp: 'FIRE PUMP FEEDER', efan: 'FAN FEEDER',
-  edb1: 'EDB-L01', edb2: 'EDB-L02', edb3: 'EDB-L03', edb4: 'EDB-L04', fpc: 'FIRE PUMP CONTROLLER', fp: 'FIRE PUMP', fan: 'STAIR PRESSURISATION FAN',
+  ef1: 'EM FEEDER EDB-L01', ef2: 'EM FEEDER EDB-L02', ef3: 'EM FEEDER EDB-L03', ef4: 'EM FEEDER EDB-L04', efp: 'FIRE PUMP MOTOR CABLE', efan: 'FAN FEEDER',
+  edb1: 'EDB-L01', edb2: 'EDB-L02', edb3: 'EDB-L03', edb4: 'EDB-L04', fpc: 'FIRE PUMP CONTROLLER + TRANSFER SWITCH', fp: 'FIRE PUMP', fan: 'STAIR PRESSURISATION FAN',
   ltg: 'LIGHTING CIRCUIT', lum: 'LUMINAIRE', eml: 'EMERGENCY LIGHTING CIRCUIT', emlum: 'EMERGENCY LUMINAIRE', exit: 'EXIT SIGN',
 };
 
@@ -609,7 +618,7 @@ const INFO = {
     {Category:'Cable',System:'Low Voltage',Route:'Outdoor transformer → MDB'}],
   bus: ['LV Busbar Trunking', 'Enclosed busbars carry power from the indoor transformer to the incoming circuit-breaker of the MDB.',
     { Category: 'Busbar Trunking', System: 'Normal Power', Rating: '1600 A', Note: SIZE_NOTE }],
-  mdb: ['Main Distribution Board (MDB)', 'The building\'s main board. The incomer (air circuit breaker) takes the whole supply, the metering section measures it, and the outgoing sections send a feeder to each floor distribution board and another to the ATS.',
+  mdb: ['Main Distribution Board (MDB)', 'The building\'s main board. The incomer (air circuit breaker) feeds the building loads, the metering section measures it, and the outgoing sections send a feeder to each floor distribution board and another to the ATS.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Normal Power', Incomer: '1600 A ACB', Outgoing: 'DB-L01 to L04 · ATS', Note: SIZE_NOTE }],
   meb: ['Main Earthing Bar', 'This bar connects the earthing conductor and protective conductors. The supply earthing arrangement and neutral connections are not shown.',
     { Category: 'Earthing', Level: 'L01', System: 'Earthing' }],
@@ -627,29 +636,30 @@ const INFO = {
     { Category: 'Cable', System: 'Normal Power', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '20 A circuit-breaker · 30 mA RCD', Note: SIZE_NOTE }],
   socket: ['Socket-Outlet', 'Twin socket-outlet with earthing contacts, 30 cm above the floor.',
     { Category: 'Wiring Device', System: 'Normal Power', Rating: '16 A, 230 V' }],
-  fuelTank: ['Generator Day Tank','This separate tank supplies the standby generator. The two amber lines show the fuel supply and return. Select Emergency power alone to see circulation.',{System:'Diesel Fuel',Serves:'Diesel generator',Location:'L01'}],
-  gen: ['Diesel Generator', 'The engine draws diesel from a separate day tank when the utility supply fails. Select Emergency power alone to see the generator supply the emergency loads after transfer.',
+  fuelTank: ['Generator Day Tank','This separate tank supplies the standby generator. The two amber lines show the fuel supply and return. Select Power failure to see circulation.',{System:'Diesel Fuel',Serves:'Diesel generator',Location:'L01'}],
+  gen: ['Diesel Generator', 'The engine draws diesel from a separate day tank when the utility supply fails. Once voltage and frequency stabilize, the building ATS and dedicated fire pump transfer switch can select generator power.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '500 kVA standby', Output: '400/230 V, 3-phase', Note: SIZE_NOTE }],
-  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Select Emergency power alone to see generator operation. In combined views the MDB supplies the emergency board and the generator is on standby.',
+  ats: ['Automatic Transfer Switch (ATS)', 'The automatic transfer switch selects one supply at a time. Select Power failure to see a short transfer delay before the generator supplies the emergency board. Timing is illustrative.',
     { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Rating: '800 A, 4-pole', Connections: 'Normal (MDB) · Generator · Out to EMDB', Note: SIZE_NOTE }],
-  emdb: ['Emergency Main Distribution Board (EMDB)', 'The emergency board distributes power from the ATS to the emergency distribution boards, stair pressurisation fan and the example fire pump branch.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Incomer: '800 A', Outgoing: 'Fire pump · Fan · EDB-L01 to L04', Note: SIZE_NOTE }],
+  emdb: ['Emergency Main Distribution Board (EMDB)', 'The emergency board distributes power from the ATS to the emergency floor boards and stair pressurisation fan. The fire pump has separate transfer equipment.',
+    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', Incomer: '800 A', Outgoing: 'Fan · EDB-L01 to L04', Note: SIZE_NOTE }],
   genc: ['Generator Cable', 'From the generator\'s terminal box, across the ceiling of the plant room, to the generator side of the ATS.',
     { Category: 'Cable', System: 'Emergency Power', Size: '2 × (4 × 240 mm²) + PE', Note: SIZE_NOTE }],
-  atsn: ['Normal Supply to ATS', 'This feeder supplies the normal input of the ATS from the MDB. It is inactive when only Emergency power is selected.',
+  atsn: ['Normal Supply to ATS', 'This feeder supplies the normal input of the ATS from the MDB. It is inactive during a power failure.',
     { Category: 'Cable', System: 'Normal Power', Size: '2 × (4 × 240 mm²) + PE', Note: SIZE_NOTE }],
   link: ['ATS–EMDB Link', 'Short copper link from the ATS output to the EMDB incomer.', { Category: 'Busbar', System: 'Emergency Power' }],
   ef1: efInfo(1), ef2: efInfo(2), ef3: efInfo(3), ef4: efInfo(4),
   edb1: edbInfo(1), edb2: edbInfo(2), edb3: edbInfo(3), edb4: edbInfo(4),
-  efp: ['Fire Pump Feeder', 'This example shows a dedicated feeder to the fire pump controller. Supply independence, transfer equipment and protection require a project-specific fire safety design.',
-    { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 70 mm² + PE, FRC', Note: SIZE_NOTE }],
-  fpc: ['Fire Pump Controller', 'The controller starts and monitors the electric fire pump. A pressure drop is one possible start signal.',
-    { Category: 'Electrical Equipment', Level: 'L01', System: 'Emergency Power', 'Motor rating': '75 kW', Note: SIZE_NOTE }],
-  fp: ['Fire Pump', 'Electric fire pump of the sprinkler and hose system (see the plumbing page). Shown here as the main load on the emergency board.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Emergency Power', Motor: '75 kW', Note: SIZE_NOTE }],
+  fpUtility: ['Fire Pump · Normal Feeder','In this example a dedicated service connection upstream of the building main breaker supplies the fire pump transfer switch.',{Source:'Utility',To:'Fire pump controller'}],
+  fpStandby: ['Fire Pump · Standby Feeder','A separate generator output feeds the fire pump transfer switch independently of the building ATS and EMDB.',{Source:'Standby generator',To:'Fire pump controller'}],
+  efp: ['Fire Pump Motor Cable','Power flows to the motor when the controller starts the pump on low pressure.',{From:'Fire pump controller',To:'Electric fire pump'}],
+  fpc: ['Fire Pump Controller & Transfer Switch','Selects the available source and starts the motor on a pressure drop. The supply, transfer and protection arrangements require project-specific design.',
+    {Sources:'Utility · Generator','Motor rating':'75 kW',Note:SIZE_NOTE}],
+  fp: ['Electric Fire Pump','Fire + demand simulates an open sprinkler and a pressure drop below the pump start setting. Ending the demonstration resets the pump.',
+    {System:'Fire Protection',Motor:'75 kW',Note:SIZE_NOTE}],
   efan: ['Fan Feeder', 'Fire-resistant cable up the emergency riser to the stair pressurisation fan.',
     { Category: 'Cable (fire-resistant)', System: 'Emergency Power', Size: '4 × 10 mm² + PE, FRC', Note: SIZE_NOTE }],
-  fan: ['Stair Pressurisation Fan', 'The fan supplies outdoor air to the stair enclosure to help limit smoke entry during evacuation.',
+  fan: ['Stair Pressurisation Fan', 'In the fire scenario the alarm starts this fan to limit smoke entry into the stair enclosure. A utility outage alone does not start it.',
     { Category: 'Mechanical Equipment', Level: 'Roof', System: 'Emergency Power', Motor: '11 kW', Note: SIZE_NOTE }],
   ltg: ['Lighting Circuit', 'From the floor distribution board through the ceiling void, along each row of luminaires, with a short drop to each one.',
     { Category: 'Cable', System: 'Lighting', Size: '2 × 2.5 mm² + PE, in conduit', Protection: '16 A', Note: SIZE_NOTE }],
@@ -672,12 +682,63 @@ const VIEW = { target: [-3.1, 7.8, 0], size: 14.9 };
 const modeOk = m => m === 'all' ? selectedSystems.size > 0 :
   m.split('|').some(name => selectedSystems.has(name));
 const activePart = p => (!p.variant || p.variant===transformer) && (p.group==='building' || modeOk(p.mode));
-// Keep inactive cables visible. Dots trace a single source through the ATS.
+// The layer controls change visibility only. Timing is compressed for teaching.
+let outage=false, fireDemand=false, phase='utility', failedAt=0;
+const onGenerator=()=>phase==='generator';
+const motorRunning=()=>fireDemand && (!outage || onGenerator());
 function powered(f){
   if(!activePart(f) || !groupOn[SYS_GROUP[f.sys]]) return false;
-  if(selectedSystems.size===1 && selectedSystems.has('emergency')) return f.sys==='em'||f.sys==='fuel';
-  if(f.sys==='fuel') return false;
-  return f.key!=='genc';
+  if(f.sys==='fuel') return phase==='starting' || onGenerator();
+  if(f.key==='efan' || f.key==='efp') return motorRunning();
+  if(f.key==='genc' || f.key==='fpStandby') return onGenerator();
+  if(f.sys==='em' || f.sys==='eml') return !outage || onGenerator();
+  return !outage;
+}
+const phaseText={
+  utility:'',
+  battery:'Emergency lighting on battery',
+  starting:'Generator starting · Battery backup',
+  generator:'Generator supplying emergency loads'
+};
+function refreshOperation(){
+  $('supplyStatus').textContent=phaseText[phase];
+  applyVis();
+  if(sel) openInfo(sel);
+}
+function advanceTransfer(){
+  if(!outage || onGenerator()) return;
+  const elapsed=performance.now()-failedAt;
+  const next=elapsed<900?'battery':elapsed<3200?'starting':'generator';
+  if(next!==phase){phase=next;refreshOperation();}
+}
+document.querySelectorAll('[data-power]').forEach(button=>button.onclick=()=>{
+  const failed=button.dataset.power==='failure';
+  if(failed===outage) return;
+  outage=failed;
+  failedAt=performance.now();
+  phase=outage?'battery':'utility';
+  for(const b of document.querySelectorAll('[data-power]')){
+    b.classList.toggle('on',b===button);
+    b.setAttribute('aria-pressed',String(b===button));
+  }
+  refreshOperation();
+});
+$('fireTest').onclick=function(){
+  fireDemand=!fireDemand;
+  this.classList.toggle('on',fireDemand);
+  this.setAttribute('aria-pressed',String(fireDemand));
+  this.hidden=!selectedSystems.has('emergency') && !fireDemand;
+  refreshOperation();
+};
+function operatingStatus(k){
+  const source=outage?(onGenerator()?'Generator':'Awaiting transfer'):'Utility';
+  switch(k){
+    case 'ats': case 'emdb': case 'fpc': return source;
+    case 'gen': return onGenerator()?'Running':phase==='starting'?'Starting':'Standby';
+    case 'fp': case 'fan': return motorRunning()?'Running':fireDemand?'Awaiting supply':'Standby';
+    case 'exit': case 'emlum': return outage&&!onGenerator()?'Battery':k==='emlum'&&!outage?'Standby':source;
+    case 'lum': case 'socket': return outage?'Off':'Utility';
+  }
 }
 function applyVis() {
   for(const f of flows) if(!powered(f)){f.mat.opacity=0;f.obj.visible=false;}
@@ -700,6 +761,8 @@ function refreshSystems() {
     b.classList.toggle('on', active);
     b.setAttribute('aria-pressed', String(active));
   }
+  // The fire exercise targets the two motors on the emergency layer.
+  $('fireTest').hidden=!selectedSystems.has('emergency') && !fireDemand;
   // the legend lists only the selected systems, including toggled-off ones
   const available = new Set(meshes.filter(o => activePart(o.userData)).map(o => o.userData.group));
   for (const b of document.querySelectorAll('[data-g]')) {
@@ -767,7 +830,8 @@ function openInfo(k) {
   sel = k;
   const [title, desc, props] = INFO[k];
   $('infoT').textContent = title; $('infoD').textContent = desc;
-  $('infoP').innerHTML = Object.entries(props || {}).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  const status=operatingStatus(k);
+  $('infoP').innerHTML = Object.entries(status ? {Status:status,...props} : props || {}).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
   $('info').classList.add('show');
 }
 function closeInfo() { sel = null; $('info').classList.remove('show'); }
@@ -785,8 +849,10 @@ function updateVisuals(dt) {
     const keep = u.role === 'pipe' || u.role === 'lamp' || u.role.startsWith('glow') || u.finish;
     if (on) tc.copy(u.hc || (keep ? u.bc : HI.fill)); else tc.copy(u.bc);
     m.material.color.lerp(tc, k);
-    if (u.em) m.material.emissive.copy(m.material.color).multiplyScalar(u.em);
-    const o = u.bo * (dimSel ? S.dim : 1);
+    const dark=(u.key==='lum' && outage) || (u.key==='emlum' && !outage);
+    if (u.em) m.material.emissive.copy(m.material.color).multiplyScalar(dark?0:u.em);
+    if (u.key==='emlum' && u.finish && outage && !onGenerator()) m.material.color.setHex(0x555555);
+    const o = dark && u.role.startsWith('glow') ? 0 : u.bo * (dimSel ? S.dim : 1);
     m.material.opacity += (o - m.material.opacity) * k;
     m.material.depthWrite = m.material.opacity > 0.6;
     if (u.edges) {
@@ -808,7 +874,8 @@ function frame() {
     if (e >= 1) tw = null;
   }
   controls.update();
-  fans.forEach(f => f.rotation.y += dt * 5);
+  advanceTransfer();
+  if(motorRunning()) fans.forEach(f => f.rotation.y += dt * 5);
   const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
   for (const f of flows) f.update(dt, zs, powered(f) ? 1 : 0);
   updateVisuals(dt);

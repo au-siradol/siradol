@@ -31,13 +31,14 @@
       <button hidden data-g="sw"><i style="background:#d2691e"></i><b>SOIL</b><span>Soil (toilets)</span></button>
       <button hidden data-g="kw"><i style="background:#ed7615"></i><b>KW</b><span>Kitchen Waste</span></button>
       <button hidden data-g="ww"><i style="background:#ffc21a"></i><b>WASTE</b><span>Waste (basins, drains)</span></button>
+      <button hidden data-g="sew"><i style="background:#9b6045"></i><b>SEW</b><span>Combined Sewage</span></button>
       <button hidden data-g="v"><i style="background:#9a9a9a"></i><b>VENT</b><span>Vent</span></button>
       <button hidden data-g="air"><i style="background:#ff3cc7"></i><b>AIR</b><span>Aeration Air</span></button>
       <button hidden data-g="te"><i style="background:#2bff3a"></i><b>TE</b><span>Treated Effluent</span></button>
       <button hidden data-g="sl"><i style="background:#8b4513"></i><b>SL</b><span>Sludge</span></button>
-      <button hidden data-g="fp"><i style="background:#ff1f3d"></i><b>FP</b><span>Fire Pipe</span></button>
+      <button hidden data-g="fp"><i style="background:#ff1f3d"></i><b>FP</b><span>Fire Protection</span></button>
       <button hidden data-g="spr"><i style="background:#ff8fa0"></i><b>SPR</b><span>Sprinkler</span></button>
-      <button hidden data-g="access"><i class="g"></i><b>FDC</b><span>Fire Engine Bay</span></button>
+      <button hidden data-g="access"><i class="g"></i><b>BAY</b><span>Fire Engine Bay</span></button>
       <button hidden data-g="fuel"><i style="background:#d99a24"></i><b>FUEL</b><span>Diesel Fuel</span></button>
       <button data-g="equip"><i class="g"></i><b>EQUIP</b><span>Equipment</span></button>
       <button data-g="building"><i class="g"></i><b>BLDG</b><span>Building</span></button>
@@ -84,9 +85,9 @@ function resize() {
 new ResizeObserver(resize).observe(glWrap);
 
 /* ---------- system colours ---------- */
-const SYS = { fuel: 0xd99a24, city: 0x1f3bff, cw: 0x00c8ff, sw: 0xd2691e, sew: 0xd2691e, kw: 0xed7615, ww: 0xffc21a, v: 0x9a9a9a, air: 0xff3cc7, te: 0x2bff3a, pub: 0x8a96a3, sl: 0x8b4513, fw: 0xff1f3d, spr: 0xff8fa0 };
+const SYS = { fuel: 0xd99a24, city: 0x1f3bff, cw: 0x00c8ff, sw: 0xd2691e, sew: 0x9b6045, kw: 0xed7615, ww: 0xffc21a, v: 0x9a9a9a, air: 0xff3cc7, te: 0x2bff3a, pub: 0x8a96a3, sl: 0x8b4513, fw: 0xff1f3d, spr: 0xff8fa0 };
 const DOTC = Object.fromEntries(Object.entries(SYS).map(([k, v]) => [k, new THREE.Color(v).lerp(new THREE.Color(0xffffff), ['sw', 'sew', 'sl'].includes(k) ? 0.35 : 0.72).getHex()]));
-const SYS_GROUP = { fuel: 'fuel', city: 'city', cw: 'cw', sw: 'sw', sew: 'sw', kw: 'kw', ww: 'ww', v: 'v', air: 'air', te: 'te', pub: 'te', sl: 'sl', fw: 'fp', spr: 'spr' };
+const SYS_GROUP = { fuel: 'fuel', city: 'city', cw: 'cw', sw: 'sw', sew: 'sew', kw: 'kw', ww: 'ww', v: 'v', air: 'air', te: 'te', pub: 'te', sl: 'sl', fw: 'fp', spr: 'spr' };
 
 /* ---------- part registry ---------- */
 const meshes = []; const reg = {}; const clickables = [];
@@ -635,9 +636,9 @@ for(const z of [1.71,2.91]) {
 
 /* ---------- treatment plant (activated sludge), below ground beside the building ---------- */
 // soil and waste each reach their own inspection chamber, then join
-tank(13.05, 13.95, -3.9, -3.0, 'mh', 'sew', -1.3, -1.7);
+tank(13.05, 13.95, -3.9, -3.0, 'mh', 'sw', -1.3, -1.7);
 tank(13.05, 13.95, -2.25, -1.35, 'mhw', 'sew', -1.8, -2.3);
-run([[13.5, -1.3, -3.0], [13.5, -1.31, -2.25]], T('sewer'), 'sew', bld, pipe('sew'));
+run([[13.5, -1.3, -3.0], [13.5, -1.31, -2.25]], T('sewer'), 'soil', bld, pipe('sw'));
 run([[13.5, -1.9, -1.35], [13.5, -1.92, 0], [14.5, -1.935, 0]], T('sewer'), 'sew', bld, pipe('sew'));
 tank(14.5, 15.5, -1.2, 1.2, 'screen', 'sew', -2.0, -2.6);
 for (let i = 0; i < 7; i++) box(0.025, 1.6, 0.025, [15.0, -1.75, -0.9 + i * 0.3], 'screen', bld, { rot: [0, 0, 0.45], role: 'detail', edges: false });
@@ -836,11 +837,13 @@ box(0.24, 0.24, 0.24, [6.0, 1.6, 3.8], 'fdc', bld, { group: 'fp' });
 // Keep the inlet legible when inspecting the front facade.
 for(const x of [5.8,6.2]) cyl(.115,.048,[x,.8,4.3],'z','fdc',bld,D);
 const fdcLabel=document.createElement('canvas');
-fdcLabel.width=256; fdcLabel.height=80;
+fdcLabel.width=768; fdcLabel.height=300;
 const sign=fdcLabel.getContext('2d');
-sign.fillStyle='#fff'; sign.fillRect(0,0,256,80);
-sign.fillStyle='#c42633'; sign.font='bold 68px Arial'; sign.textAlign='center'; sign.fillText('FDC',128,64);
-const plate=box(.61,.19,.025,[6,1.095,4.054],'fdc',bld);
+sign.fillStyle='#fff'; sign.fillRect(0,0,768,300);
+sign.fillStyle='#c42633'; sign.textAlign='center';
+sign.font='bold 138px Arial'; sign.fillText('FDC',384,124);
+sign.font='bold 104px sans-serif'; sign.fillText('หัวรับน้ำดับเพลิง',384,256,720);
+const plate=box(.8,.31,.025,[6,1.16,4.054],'fdc',bld);
 plate.material.map=new THREE.CanvasTexture(fdcLabel);
 plate.material.map.colorSpace=THREE.SRGBColorSpace;
 // Simple outline of the fire engine bay beside the FDC.
@@ -1002,7 +1005,8 @@ for(const [mode,path] of [['down',UPG],['up',BST.slice(0,4)]]) {
   add([...SIDE,...branch,...path],'cw',W,mode,'above');
 }
 // raw sewage through the plant, then treated water out to the public sewer
-add([[13.5, -1.3, -3.45], [13.5, -1.31, -2.25], [13.5, -1.9, -1.8], [13.5,-1.9,-1.35], [13.5, -1.92, 0], [14.5,-1.935,0], [15.0, -2.0, 0], [15.3,-2.15,0],[15.8,-2.17,0], [16.2, -2.2, 0], [17.07,-3.31,.8],[17.3,-3.31,.8],[17.3, -2.95, 0.8]], 'sew', WS_);
+add([[13.5, -1.3, -3.45], [13.5, -1.31, -2.25], [13.5, -1.9, -1.8]], 'sw', WS_);
+add([[13.5, -1.9, -1.8], [13.5,-1.9,-1.35], [13.5, -1.92, 0], [14.5,-1.935,0], [15.0, -2.0, 0], [15.3,-2.15,0],[15.8,-2.17,0], [16.2, -2.2, 0], [17.07,-3.31,.8],[17.3,-3.31,.8],[17.3, -2.95, 0.8]], 'sew', WS_);
 add([[17.3, -2.95, 0.8], [17.3, -0.5, 0.8], [18.5, -0.5, 0.8], [18.5, -1.1, 0.8], [20.6, -1.1, 0], [21.2,-1.12,0], [22.6,-1.15,0]], 'sew', WS_);
 add([[22.6,-1.15,0],[23,-1.17,0],[23,-1.2,-.75],[23.4,-1.2,-.75],[23.4,-1.2,.75],[23.8,-1.2,.75], [24.0, -1.2, 0], [25.0, -1.215, 0], [25.0, -1.6, 0], [25.4,-1.6,0], [26.9,-1.625,0]], 'te', W);
 add([[26.9, -1.9, -9], [26.9, -1.9, 9]], 'pub', { density: 1.2, speed: 2.2, size: 3.6 });
@@ -1077,9 +1081,9 @@ const INFO = {
   greaseTrap: ['Grease Trap', 'Grease floats and food solids settle. Water passes under the baffle and leaves through a submerged outlet. Both covers provide access for cleaning.', {Level:'Outside · below L01',Inlet:'Kitchen sink',Outlet:'Waste inspection chamber'}],
   mh: ['Soil Inspection Chamber', 'The soil drain from the WCs and urinals arrives here outside the building. Open for rodding a blockage. It then flows on to the waste chamber.',
     { Category: 'Civil', System: 'Soil' }],
-  mhw: ['Waste Inspection Chamber', 'Water from basins and floor drains reaches this chamber without passing through a septic tank. It joins the soil drain and the outlet of the grease trap before biological treatment.',
+  mhw: ['Combined Inspection Chamber', 'Water from basins and floor drains reaches this chamber without passing through a septic tank. It joins the soil drain and the outlet of the grease trap before biological treatment.',
     { Category: 'Civil', System: 'Waste · Soil → Sewage' }],
-  sew: ['Sewage Pipe', 'The combined wastewater flows to screening and biological treatment. This layout has no separate septic tank.', { Category: 'Pipe', System: 'Raw sewage' }],
+  sew: ['Combined Sewage Pipe', 'The combined wastewater flows to screening and biological treatment. This layout has no separate septic tank.', { Category: 'Pipe', System: 'Raw sewage' }],
   screen: ['Screen Chamber', 'A sloping bar screen catches rags, plastic and anything else that would jam the pumps. The catch is raked out and sent away as solid waste.',
     { Category: 'Treatment Plant', Step: '1 · Screening' }],
   eq: ['Equalisation Tank', 'A public building gives sewage in bursts: intervals, the end of a show, school-group visits. This tank holds the bursts so the next tanks get a steady flow all day.',
@@ -1106,7 +1110,7 @@ const INFO = {
   ftank: ['Fire Water Tank', 'The separate fire reserve has its own fill branch and overflow. Required usable capacity depends on the project demand and duration.',
     { Category: 'Fire Protection', Level: 'Below L01', System: 'Fire Water', Type: 'Reinforced concrete, lined', Connections: 'Fill · overflow · submerged pump intakes · access cover' }],
   fpe: ['Electric Fire Pump', 'The main fire pump. It starts by itself when the pressure in the fire pipes drops, which happens when a sprinkler head opens or a hose valve is turned on, and it keeps running until a person stops it.',
-    { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Type: 'Vertical turbine', Connections: 'Fire tank → header → standpipe', Note: 'Its own power line, fed ahead of the main switch, so cutting building power does not stop it.' }],
+    { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Type: 'Vertical turbine', Connections: 'Fire tank → header → standpipe', Note: 'Dedicated utility and generator feeders supply a fire pump controller with its own transfer switch, separate from the building ATS and EMDB.' }],
   fpd: ['Diesel Fire Pump', 'The diesel engine drives the vertical turbine pump through a right-angle gear. The amber lines connect the engine to its own fuel tank.',
     { Category: 'Fire Protection', Level: 'L01', System: 'Fire Water', Connections: 'Fire tank → header', Note: 'Starts if the electric pump fails or the pressure keeps falling.' }],
   fpj: ['Jockey Pump', 'A small pump that tops up small leaks and keeps the fire pipes at full pressure, so the big pumps do not start for nothing.',
@@ -1123,7 +1127,7 @@ const INFO = {
     { Category: 'Fire Protection', Level: 'Roof', System: 'Fire Water' }],
   fireBay: ['Fire Engine Bay','Keep this area clear so firefighters can park and connect to the fire department connection.',{System:'Fire Protection',Location:'Front of building'}],
   fuelTank: ['Diesel Fuel Tank','A separate fuel tank serves the diesel fire pump. The gauge indicates the fuel level. The cap on top is the filler.',{Serves:'Diesel fire pump',Connections:'Fuel supply · return · vent'}],
-  fdc: ['Fire Department Connection', 'Two inlets on the front wall. The fire brigade pumps water from its truck in here if the building pumps or tank cannot keep up. The pipe joins the standpipe above the pump header, past the pump check valves, so truck water goes up to the floors and never back down into the pumps or the tank. A check valve at the wall stops building water flowing out.',
+  fdc: ['Fire Department Connection (FDC)', 'Two inlets on the front wall. The fire brigade pumps water from its truck in here if the building pumps or tank cannot keep up. The pipe joins the standpipe above the pump header, past the pump check valves, so truck water goes up to the floors and never back down into the pumps or the tank. A check valve at the wall stops building water flowing out.',
     { Category: 'Fire Protection', Level: 'L01, outside wall', System: 'Fire Water' }],
   fhc: ['Hose Cabinet & Landing Valve', 'One on every floor, next to the standpipe. The cabinet holds a hose reel for occupants; the landing valve is where firefighters plug in their own hose.',
     { Category: 'Fire Protection', System: 'Fire Water', Location: 'Every floor, beside the standpipe' }],
@@ -1140,18 +1144,18 @@ const INFO = {
 
 /* ---------- state ---------- */
 const $ = id => document.getElementById(id);
-const groupOn = { access:true, fuel: true, city: true, cw: true, sw: true, kw: true, ww: true, v: true, air: true, te: true, sl: true, fp: true, spr: true, equip: true, building: true };
+const groupOn = { access:true, fuel: true, city: true, cw: true, sw: true, sew: true, kw: true, ww: true, v: true, air: true, te: true, sl: true, fp: true, spr: true, equip: true, building: true };
 // the four main systems: a part shows when its own legend group is on AND any of its main systems is on
 const masterOn = { water: true, waste: false, soil: false, fire: false };
 const WA = ['water'], WS2 = ['waste', 'soil'], FI = ['fire'];
-const GROUP_MASTER = { fuel: FI, access: FI, city: WA, cw: WA, sw: ['soil'], kw: ['waste'], ww: ['waste'], v: WS2, air: WS2, te: WS2, sl: WS2, fp: FI, spr: FI };
+const GROUP_MASTER = { fuel: FI, access: FI, city: WA, cw: WA, sw: ['soil'], sew: WS2, kw: ['waste'], ww: ['waste'], v: WS2, air: WS2, te: WS2, sl: WS2, fp: FI, spr: FI };
 const KEY_MASTER = {};
 for (const [ks, ms] of [
   ['meter',['water','fire']], ['gtank tpump rtank bpump ptank rbpump brvalve', WA],
   ['wc urinal uscreen cubicle', ['water', 'soil']], ['kitchen espresso kitchenSink basin fdrain', ['water', 'waste']], ['chase', ['water', 'waste', 'soil']],
   ['mh soilVent', ['soil']], ['wasteVent kitchenVent loopAccess greaseTrap kitchenWaste',['waste']], ['ventcap mhw sew screen eq eqpump aer sed blower rspump sludge chl chldose fmh pubsewer', WS2],
   ['ftank fpe fpd fpj fpv fsuct fhead fsp ftest fdc fhc zcv sprm sprb shead', FI]]) for (const k of ks.split(' ')) KEY_MASTER[k] = ms;
-const SYS_MASTER = { ...Object.fromEntries(Object.entries(SYS_GROUP).map(([s, g]) => [s, GROUP_MASTER[g]])), sew: WS2 };
+const SYS_MASTER = Object.fromEntries(Object.entries(SYS_GROUP).map(([s,g])=>[s,GROUP_MASTER[g]]));
 const anyOn = ms => !ms || ms.some(x => masterOn[x]);
 const masterOk = u => anyOn(KEY_MASTER[u.key] || GROUP_MASTER[u.group]);
 let locationMode='below';

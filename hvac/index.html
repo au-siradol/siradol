@@ -360,19 +360,19 @@ for (const [, f, n] of AHU) {
 const T_MW = 0.11;
 const MW = {
   street:  [[-15, -0.1, -2.0], [-13.4, -0.1, -2.0], [-13.4, 1.4, -2.0], [-12.2, 1.4, -2.0]],
-  toTank:  [[-12.2, 1.4, -2.0], [-11.0, 1.4, -2.0], [-11.0, 2.4, -2.0], [-9.4, 2.4, -2.0], [-9.4, 2.15, -2.0]],   // ends above the water: air gap
-  toTower: [[-7.7, 0.5, -2.6], [-6.8, 0.5, -2.6], [-6.8, 0.5, -3.85], [-6.8, 3.4, -3.85], [10.85, 3.4, -3.85], [10.85, RY + 1.2, -3.85], [9.9, RY + 1.2, -3.85], [9.9, RY + 1.2, -1.5], [9.8, RY + 1.2, -1.5]],
-  fillUp:  [[-12.2, 1.4, -2.0], [-12.2, 2.8, -2.0]],
-  fillW:   [[-12.2, 2.8, -2.0], [-12.2, 2.8, -0.9], [2.6, 2.8, -0.9], [2.6, 1.2, -0.9]],
-  fillA:   [[-12.2, 2.8, -2.0], [-12.2, 2.8, -3.85], [1.4, 2.8, -3.85], [1.4, RY + 1.6, -3.85], [1.4, RY + 1.6, -3.4], [1.4, RY + 1.2, -3.4]],
+  toTank:  [[-12.2, 1.4, -2.0], [-11.0, 1.4, -2.0], [-11.0, 2.4, -2.0], [-9.4, 2.4, -2.0], [-9.4, 2.32, -2.0]],   // ends above the water: air gap
+  suction: [[-7.7,.5,-2.6],[-6.8,.5,-2.6]],
+  toTower: [ [-6.8, 0.5, -2.6], [-6.8, 0.5, -3.85], [-6.8, 3.4, -3.85], [10.85, 3.4, -3.85], [10.85, RY + 1.2, -3.85], [9.9, RY + 1.2, -3.85], [9.9, RY + 1.2, -1.5], [9.8, RY + 1.2, -1.5]],
+  // Separate fill and expansion connections at the pump suction header.
+  fillW: [[-6.8,.5,-2.6],[-6.8,.5,-1.55],[-6.8,2.8,-1.55],[2.6,2.8,-1.55],[2.6,2.8,0],[2.6,.5,0]],
+  fillA: [[-6.8,.5,-2.6],[-6.8,.5,-3.85],[-6.8,2.8,-3.85],[3.1,2.8,-3.85],[3.1,RY+.5,-3.85],[3.1,RY+.5,-3.4]],
 };
 const mwp = () => ({ role: 'pipe', sys: 'mw', edges: false });
 CURF = 'L01'; CURM = 'both';
 cyl(0.15, 0.5, [-12.6, 1.4, -2.0], 'x', 'mwentry', bld, { seg: 28 });
 cyl(0.14, 0.1, [-12.6, 1.6, -2.0], 'y', 'mwentry', bld, { seg: 28 });
 cyl(0.11, 0.02, [-12.6, 1.66, -2.0], 'y', 'mwentry', bld, D);
-run(MW.street, T_MW, 'mw', bld, mwp()); run(MW.fillUp, T_MW, 'mw', bld, mwp());
-CURM = 'water';
+run(MW.street, T_MW, 'mw', bld, mwp()); run(MW.suction, T_MW, 'mw', bld, mwp());
 for (const z of [-2.7, -1.3]) box(2.6, 0.2, 0.22, [-9.0, B + 0.1, z], 'mwtank', bld, D);
 box(2.6, 1.9, 2.0, [-9.0, B + 1.15, -2.0], 'mwtank', bld);
 for (const x of [-9.65, -9.0, -8.35]) for (const z of [-0.99, -3.01]) box(0.025, 1.9, 0.02, [x, B + 1.15, z], 'mwtank', bld, D);
@@ -388,14 +388,23 @@ cyl(.135,.46,[-6.8,.86,-2.6],'y','mwp',bld,D);
 for(const h of [.67,1.06]) cyl(.17,.048,[-6.8,h,-2.6],'y','mwp',bld,shell);
 cyl(.165,.36,[-6.8,1.26,-2.6],'y','mwp',bld,D);
 run(MW.toTank, T_MW, 'mw', bld, mwp());
+cyl(.16,.04,[-9.4,2.12,-2],'y','mwtank',bld,D);
+CURM = 'water';
 CURF = 'riser'; run(MW.toTower, T_MW, 'mw', bld, mwp()); CURF = 'L01';
 run(MW.fillW, T_MW, 'mw', bld, mwp());
-box(0.28, 0.28, 0.28, [-5, 2.8, -0.9], 'mwfill', bld, { group: 'mw' });
+function fillControl(z){
+  const style={group:'mw',seg:16};
+  cyl(.105,.28,[-5,2.8,z],'x','mwfill',bld,style);
+  cyl(.08,.16,[-5,2.94,z],'y','mwfill',bld,style);
+  cyl(.12,.048,[-5,3.02,z],'y','mwfill',bld,style);
+  cyl(.09,.22,[-4.62,2.8,z],'x','mwfill',bld,style);
+}
+fillControl(-1.55);
 expTank(2.6, B, -0.9, 'exptank');
-run([[2.6, 0.7, -0.6], [2.6,.5,0]], T_PIPE, 'chwr', bld, pipe('chwr'));
+run([[2.6, .5, -0.6], [2.6,.5,0]], T_PIPE, 'chwr', bld, pipe('chwr'));
 CURM = 'air';
 CURF = 'riser'; run(MW.fillA, T_MW, 'mw', bld, mwp()); CURF = 'L01';
-box(0.28, 0.28, 0.28, [-5, 2.8, -3.85], 'mwfill', bld, { group: 'mw' });
+fillControl(-3.85);
 CURF = 'Roof';
 expTank(1.4, RY, -3.4, 'exptank');
 run([[1.7, RY + 0.5, -3.4], [2.4, RY + 0.5, -3.4]], T_PIPE, 'chwr', bld, pipe('chwr'));
@@ -494,6 +503,10 @@ for (const [, f, n] of VRF_FLOORS) {
   run(gMain(f), T_GAS, 'rfg', bld, rfp('rfg'));
   for (const x of DROPS) {
     run(lBr(f, x), T_RF, 'rfl', bld, rfp('rfl'));
+    // Liquid metering valve just before the indoor coil.
+    const valve={group:'rf',seg:16};
+    cyl(.071,.135,[x-.12,f+3.085,-.6],'y','eev',bld,valve);
+    cyl(.056,.10,[x-.12,f+3.085,-.704],'z','eev',bld,valve);
     run(gBr(f, x), T_GAS, 'rfg', bld, rfp('rfg'));
     if(x!==DROPS[0]) for(const gas of [false,true]){
       const [p,q]=tap(f,x,gas);
@@ -637,10 +650,12 @@ const flows = [
   new Flow(P.cwr, 'cwr', 'riser', W, 'water'), new Flow(P.cws, 'cws', 'riser', W, 'water'),
   ...AHU.map(([, f]) => new Flow(airChwsFull(f), 'chws', 'riser', W, 'air')),
   ...AHU.map(([, f]) => new Flow(airChwrFull(f), 'chwr', 'riser', W, 'air')),
-  new Flow(MW.street.concat(MW.toTank.slice(1)), 'mw', 'riser', W, 'water'),
-  new Flow(MW.toTower, 'mw', 'riser', W, 'water'),
-  new Flow(MW.street.concat(MW.fillUp.slice(1), MW.fillW.slice(1)), 'mw', 'riser', { ...W, density: 0.7, speed: 1.4 }, 'water'),
-  new Flow(MW.street.concat(MW.fillUp.slice(1), MW.fillA.slice(1)), 'mw', 'riser', { ...W, density: 0.7, speed: 1.8 }, 'air'),
+  new Flow([...MW.street,...MW.toTank.slice(1),[-9.4,2.1,-2]],'mw','riser',W),
+  new Flow(MW.suction,'mw','L01',W),
+  new Flow(MW.toTower,'mw','riser',W,'water'),
+  ...['water','air'].map(mode=>Object.assign(
+    new Flow(mode==='water'?MW.fillW:MW.fillA,'mw','riser',{...W,density:.7,speed:1.6},mode),
+    {intermittent:true})),
 ];
 
 /* ---------- air: arrows along the ducts, puffs at diffusers and return grilles ---------- */
@@ -748,11 +763,11 @@ const LABELS = [
   ['chws', 'CHWS 7 °C', [3.4, 2.5, -3.0], 'riser', 'chw'], ['chwr', 'CHWR 12 °C', [3.9, 6.2, -3.4], 'riser', 'chw'],
   ['cwr', 'CWR 37 °C', [11.0, 7, -3.0], 'riser', 'cw', 0, 'water'], ['cws', 'CWS 32 °C', [11.6, 3.5, -3.6], 'riser', 'cw', 0, 'water'],
   ['sa', 'SUPPLY AIR', [-6, 7.85, -2.0], 'L02', 'sa'], ['ra', 'RETURN AIR', [-4, 11.85, RZ], 'L03', 'ra'], ['diffuser', 'DIFFUSER', [-4, 10.05, -2.0], 'L03', 'sa'],
-  ['mwentry', 'WATER METER', [-12.6, 2.05, -2.0], 'L01', 'equip', 1], ['mwtank', 'MAKE-UP WATER TANK', [-9.0, 2.65, -2.8], 'L01', 'equip', 1, 'water'],
-  ['mwp', 'MAKE-UP PUMP', [-6.5, 1.0, -2.6], 'L01', 'equip', 1, 'water'], ['exptank', 'EXPANSION TANK', [2.6, 1.55, -0.9], 'L01', 'equip', 1, 'water'],
+  ['mwentry', 'WATER METER', [-12.6, 2.05, -2.0], 'L01', 'equip', 1], ['mwtank', 'BREAK TANK', [-9.0, 2.65, -2.8], 'L01', 'equip', 1],
+  ['mwp', 'MAKE-UP PUMP', [-6.5, 1.0, -2.6], 'L01', 'equip', 1], ['exptank', 'EXPANSION TANK', [2.6, 1.55, -0.9], 'L01', 'equip', 1, 'water'],
   ['exptank', 'EXPANSION TANK', [1.0, RY + 1.75, -3.4], 'Roof', 'equip', 1, 'air'],
-  ['mw', 'MW MAKE-UP WATER', [10.85, 5.0, -3.85], 'riser', 'mw', 0, 'water'], ['mw', 'MW FILL', [1.4, 5.0, -3.85], 'riser', 'mw', 0, 'air'],
-  ['mwfill', 'BACKFLOW PREVENTER', [-5, 3.15, -0.9], 'L01', 'mw', 0, 'water'], ['mwfill', 'BACKFLOW PREVENTER', [-5, 3.15, -3.85], 'L01', 'mw', 0, 'air'],
+  ['mw', 'MW MAKE-UP WATER', [10.85, 5.0, -3.85], 'riser', 'mw', 0, 'water'], ['mw', 'MW FILL', [3.1, 5.0, -3.85], 'riser', 'mw', 0, 'air'],
+  ['mwfill', 'FILL CONTROL VALVE', [-5, 3.15, -1.55], 'L01', 'mw', 0, 'water'], ['mwfill', 'FILL CONTROL VALVE', [-5, 3.15, -3.85], 'L01', 'mw', 0, 'air'],
   ['oa', 'OUTDOOR AIR', [10.4, 6.95, -4.0], 'L02', 'oa'], ['valve', 'CONTROL VALVE', [8.4, 5.2, -3.05], 'L02', 'chw'],
   ['odu', 'VRF OUTDOOR UNIT', [7.0, RY + 2.2, -1.6], 'Roof', 'equip', 1, 'vrf'], ['cassette', 'CEILING CASSETTE', [0, 6.8, -2.0], 'L02', 'equip', 1, 'vrf'],
   ['erv', 'ERV', [8.5, 7.45, -2.6], 'L02', 'equip', 1, 'vrf'], ['refnet', 'BRANCH JOINT', [0, 7.1, -2.8], 'L02', 'rf', 0, 'vrf'],
@@ -798,20 +813,14 @@ const INFO = {
   oa: ['Outdoor Air Duct', 'A louver on the back wall lets fresh air in. It joins the return air just before the AHU, so the rooms always get some fresh air.',
     { Category: 'Duct', System: 'Outdoor Air', Connections: 'Louver → AHU return end' }],
   diffuser: ['Diffuser', 'Spreads supply air evenly into the room.', { Category: 'Air Terminal', System: 'Supply Air' }],
-  mwentry: ['Water Meter & Main Valve', 'City water enters the building here. From this point it splits: one line feeds the make-up water tank for the cooling tower, a small line tops up the chilled-water loop.',
-    { Category: 'Plumbing Fixture', Level: 'L01', System: 'Make-up Water', Source: 'City water main' }],
-  mwtank: ['Make-up Water Tank', 'Stores city water for the cooling tower only, separate from the domestic tank that serves toilets and basins. The inlet pipe stops above the water surface (an air gap), so tank water can never flow back into the city supply.',
-    { Category: 'Plumbing Equipment', Level: 'L01', System: 'Make-up Water', Serves: 'Cooling tower basin',
-      'Why separate': 'The tower draws a lot of water all the time; a shared tank could run the building short. Separate also keeps treated tower water away from drinking water, and lets its use be metered on its own.' }],
-  mwp: ['Make-up Water Pump', 'Lifts water from the make-up tank to the roof. A float valve in the cooling tower basin opens when the level drops and closes when it is full.',
-    { Category: 'Mechanical Equipment', Level: 'L01', System: 'Make-up Water', Connections: 'Tank → Tower basin', Type:'Vertical multistage' }],
-  mw: ['Make-up Water Pipe (MW)', 'Water-cooled: replaces the water the cooling tower loses all the time to evaporation, spray carried off by the wind, and blowdown (draining some water to stop minerals building up). A small branch also tops up the chilled-water loop. Air-cooled: there is no tower, so only the small fill line to the chilled-water loop is left.',
-    { Category: 'Pipe', System: 'Make-up Water', Source: 'City water' }],
-  mwfill: ['Backflow Preventer & Pressure Reducing Valve', 'On the fill line to the chilled-water loop. It lowers city pressure to what the loop needs, tops the loop up automatically, and stops treated loop water flowing back into the city supply.',
-    { Category: 'Pipe Accessory', System: 'Make-up Water → Chilled Water' }],
-  exptank: ['Expansion Tank', 'A closed tank with a rubber diaphragm inside. Chilled water grows a little when it warms and shrinks when it cools; the tank takes up that change and keeps the loop pressure steady. Connected to the return pipe just before the pump.',
-    { Category: 'Mechanical Equipment', System: 'Chilled Water', Type: 'Closed, diaphragm', Connections: 'CHWR (pump suction) · MW fill' }],
-  odu: ['VRF Outdoor Unit', 'Compressors and a large finned coil, with fans on top. It sends cold liquid refrigerant down to the indoor units and throws the room heat it gets back out to the air. The compressors speed up or slow down to match how many indoor units are running.',
+  mwentry: ['Water Meter & Main Valve','The metered city supply discharges across an air gap into the break tank.',{System:'Make-up Water'}],
+  mwtank: ['Make-up Water Break Tank','The inlet ends above the rim. The air gap separates the city supply from the pumped system.',{Level:'L01',Outlet:'Make-up water pump'}],
+  mwp: ['Make-up Water Pump','Draws from the break tank. One branch tops up the chilled-water loop. In water-cooled mode another branch supplies the tower.',{Level:'L01',Type:'Vertical multistage'}],
+  mw: ['Make-up Water Pipe (MW)','The closed loop needs occasional top-ups. The tower branch replaces water lost in evaporation, drift and blowdown.',{System:'Make-up Water'}],
+  mwfill: ['Fill Control Valve & Backflow Preventer','Admits water on low pressure and closes at the fill setpoint. Backflow protection keeps loop water out of the fill line.',{Outlet:'CHWR · pump suction'}],
+  exptank: ['Diaphragm Expansion Tank','A diaphragm separates water from a gas cushion. The lower connection accommodates volume changes. The top fitting is for gas charging.',{System:'Chilled Water',Connection:'CHWR · pump suction'}],
+  eev: ['Electronic Expansion Valve (EEV)','In cooling mode this valve meters high-pressure liquid into the indoor coil. Pressure drops across the valve and the remaining liquid evaporates as it absorbs room heat.',{System:'VRF · Cooling',Location:'Indoor coil inlet'}],
+  odu: ['VRF Outdoor Unit', 'Compressors and a large finned coil, with fans on top. In cooling mode the outdoor coil rejects heat and supplies high-pressure liquid to each indoor expansion valve. The compressors speed up or slow down to match how many indoor units are running.',
     { Category: 'Mechanical Equipment', Level: 'Roof', System: 'VRF', Connections: 'Liquid out · Gas in', Note: 'Two modules work as one system; more can be added as the building grows.' }],
   cassette: ['Ceiling Cassette (VRF Indoor Unit)', 'Sits in the ceiling. A fan pulls room air up through the centre grille, across a coil cooled by refrigerant, and blows it out on all four sides. Each one has its own control, so each room can be set to its own temperature.',
     { Category: 'Mechanical Equipment', System: 'VRF', Connections: 'Liquid · Gas · Condensate drain' }],
@@ -819,9 +828,9 @@ const INFO = {
     { Category: 'Mechanical Equipment', System: 'Outdoor Air · Exhaust Air', Connections: 'OA in · Exhaust out · Fresh air to rooms · Room air back' }],
   refnet: ['Refrigerant Branch Joint', 'A factory-made Y-fitting that splits the refrigerant to each indoor unit. It is used instead of an ordinary tee so every unit gets the right share.',
     { Category: 'Pipe Accessory', System: 'Refrigerant' }],
-  rfl: ['Refrigerant Liquid Line', 'The smaller pipe. Carries liquid refrigerant from the outdoor unit to each indoor unit, where a valve lets it boil and soak up heat from the room air.',
+  rfl: ['Refrigerant Liquid Line', 'In cooling mode this smaller pipe carries high-pressure liquid to the electronic expansion valve at each indoor coil.',
     { Category: 'Pipe (insulated copper)', System: 'Refrigerant', Direction: 'Outdoor unit → indoor units' }],
-  rfg: ['Refrigerant Gas Line', 'The larger pipe. Carries the refrigerant, now a gas holding the room heat, back up to the outdoor unit compressors.',
+  rfg: ['Refrigerant Gas Line', 'In cooling mode this larger pipe returns low-pressure refrigerant vapor to the outdoor compressors.',
     { Category: 'Pipe (insulated copper)', System: 'Refrigerant', Direction: 'Indoor units → outdoor unit' }],
   voa: ['Outdoor Air Intake', 'A louver on the back wall where the ERV draws fresh outdoor air.', { Category: 'Duct', System: 'Outdoor Air', Connections: 'Louver → ERV' }],
   vfa: ['Fresh Air Duct', 'Carries outdoor air from the ERV along the ceiling to small grilles in the rooms.', { Category: 'Duct', System: 'Outdoor Air', Connections: 'ERV → fresh air grilles' }],
@@ -954,7 +963,12 @@ function frame() {
   controls.update();
   fans.forEach(f => f.rotation.y += dt * 5);
   const zs = Math.min(1.8, Math.max(0.6, Math.sqrt(camera.zoom)));
-  for (const f of flows) f.update(dt, zs, groupOn[SYS_GROUP[f.sys]] && modeOk(f.mode) ? 1 : 0);
+  // Illustrative top-up cycle. Only the tower needs ongoing replenishment.
+  const filling=clock.elapsedTime%12 < 4;
+  for (const f of flows) {
+    const demand=f.sys!=='mw' || filling || (MODE==='water' && !f.intermittent);
+    f.update(dt,zs,demand && groupOn[SYS_GROUP[f.sys]] && modeOk(f.mode) ? 1 : 0);
+  }
   updateVisuals(dt);
   renderer.render(scene, camera);
 }
