@@ -26,6 +26,24 @@ canvas#view:focus { outline: none; }
 .seg button:hover, .tog:hover { color: #111; }
 .seg button.active, .tog.active { color: #111; text-decoration: underline; text-underline-offset: 4px; }
 .note { color: #999; font-size: 10px; }
+
+#pins { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+/* The site's shared button sizing must not flatten circular map pins. */
+#pins button { --control-height:0px; --control-font:13px; position:absolute; width:var(--diameter); height:var(--diameter) !important; padding:0 !important; border:2px solid var(--pin); border-radius:50% !important; transform:translate(-50%,-50%); background:transparent; box-shadow:0 0 0 1px #0006,inset 0 0 0 1px #0005; cursor:pointer; pointer-events:auto; }
+#pins button:hover, #pins button:focus-visible { background:color-mix(in srgb,var(--pin) 20%,transparent); }
+#pins button > span, #checks button > span { display:grid; place-items:center; border-radius:50%; width:21px; height:21px; font:bold 13px/1 system-ui; color:#092622; background:var(--pin); }
+#pins button > span { position:absolute; top:-11px; right:-9px; box-shadow:0 0 0 1px #0004; }
+#pins button[data-id="2"] > span { right:auto; left:-9px; }
+.review-mark { --pin:#23d5ab; }
+.review-mark.pending { --pin:#ffbd36; }
+#checks { --control-font:12px; border-top:1px solid #ddd; margin-top:6px; padding-top:7px; font:13px/1.45 system-ui; }
+#checkList { display:flex; flex-wrap:wrap; align-items:center; gap:3px 6px; }
+#checks button { display:inline-flex; border:0; padding:3px 4px !important; gap:5px; align-items:center; font:inherit; color:#243436; background:transparent; cursor:pointer; border-radius:5px !important; }
+#checks button:is(:hover,[aria-pressed=true]) { background:#e8f1ee; }
+#checks button.pending[aria-pressed=true] { background:#fff0ce; }
+#checkText { margin:5px 0; color:#455454; }
+#tMarks { font:12px system-ui; letter-spacing:0; }
+@media(max-width:620px) {body{padding:0 10px 6px}.bar{gap:4px}#checks{font-size:12px}#checkList{gap:2px 4px}.study-bar .sub{display:none}}
 </style>
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 </head>
@@ -38,6 +56,7 @@ canvas#view:focus { outline: none; }
 
 <div class="canvas-container">
   <canvas id="view" tabindex="0" aria-label="3D white model of the Mercedes-Benz Museum cut above one level, with that level's plan drawn on its floors; drag to orbit, scroll to zoom"></canvas>
+  <div id="pins" lang="th" hidden></div>
   <div id="status">Building the model&hellip;</div>
 </div>
 
@@ -54,9 +73,14 @@ canvas#view:focus { outline: none; }
       <button type="button" data-v="top" title="From straight above">Top</button>
     </div>
     <span>
+      <button type="button" id="tMarks" lang="th" class="tog" aria-controls="checks pins" aria-pressed="false">วงจุดแก้ไข</button>
       <button type="button" class="tog active" id="tLines" title="Show or hide the plan's lines">Plan</button>
     </span>
   </div>
+  <section id="checks" lang="th" aria-label="ตรวจพื้นชั้น 1 ตามผังหน้า 35" hidden>
+    <div id="checkList"><button type="button" id="overview">ดูทั้งชั้น</button></div>
+    <p id="checkText" aria-live="polite"></p>
+  </section>
   <p class="note" id="note">Everything above the chosen level is cut away; the plan's own lines lie on that level's floors, raised or sloped with them. Lines over voids are left out.</p>
 </div>
 
@@ -196,7 +220,79 @@ function planLines(k) {
   scene.add(g);
   return lines[k] = g;
 }
-const state = { level: 'L1', view: 'axo', lines: true };
+const state = { level: 'L1', view: 'axo', lines: true, marks: false, focus: null };
+// PDF 35 points. Green examples are existing lower_revision.py changes vs cc0546c.
+// Gold pins reproduce the two search centres in entry820-cross, never slab limits.
+const changes = [
+  ['ก',77.094,193.090,L.E1,'ขอบโค้งทางเข้า','ขอบเฉลียงตามแนวโค้งหน้า 35 ผ่านตำแหน่งเสาเอียง'],
+  ['ข',98.927,285.395,5.48,'พื้น +5.48 ม.','ปรับพื้นตรงรอยต่อกระจกกับแนวเฉียงจาก +5.62 เป็น +5.48 ม. ตามหน้า 35'],
+  ['ค',345.578,401.524,L.E1,'ขอบข้างทางลาด','ตัดส่วนยื่นตามแนวทางลาดออกจากพื้นชั้น 1 ฝั่งตะวันออกตามหน้า 35'],
+  ['1',109.633,200.155,L.E1,'วง 1','หน้า 215 ครอบคลุมเพียงขอบวง ยังยืนยันปลายขั้นท้องพื้นฝั่งนี้ไม่ได้',true],
+  ['2',85.633,241.724,L.E1,'วง 2','หน้า 193 แสดงผนังด้านล่าง แต่ไม่มีระดับยืนยันปลายขั้นท้องพื้นฝั่งนี้',true]
+];
+const pins = document.getElementById('pins'), checks = document.getElementById('checks');
+const markToggle = document.getElementById('tMarks');
+const {centre_pt:[cx,cy],pt_per_m:k} = D.scale;
+const marks = changes.map(([id,x,y,z,name,detail,pending]) => {
+  const point = new THREE.Vector3((x-cx)/k,z,(y-cy)/k);
+  const pin = document.createElement('button');
+  pin.type = 'button';
+  pin.dataset.id = id;
+  pin.className = 'review-mark' + (pending ? ' pending' : '');
+  pin.title = name + ' · ' + detail;
+  pin.setAttribute('aria-label',pin.title);
+  const tag = document.createElement('span');
+  tag.textContent = id;
+  pin.append(tag);
+  const item = pin.cloneNode(true);
+  item.append(pending ? 'รอยืนยัน' : name);
+  pins.append(pin);
+  document.getElementById('checkList').append(item);
+  const mark = {id,point,pin,item,detail,pending};
+  pin.onclick = item.onclick = () => { state.focus = mark; apply(); invalidate(); };
+  return mark;
+});
+function syncReview() {
+  const visible = state.level === 'L1' && state.marks;
+  markToggle.hidden = state.level !== 'L1';
+  markToggle.classList.toggle('active',visible);
+  markToggle.setAttribute('aria-pressed',String(visible));
+  pins.hidden = checks.hidden = !visible;
+  document.getElementById('note').hidden = visible;
+  if (!visible) state.focus = null;
+  for (const m of marks) m.item.setAttribute('aria-pressed',String(state.focus===m));
+  const m = state.focus;
+  document.getElementById('checkText').textContent = m
+    ? (m.pending ? 'วงทอง '+m.id+' · ยังไม่แก้  ' : m.id+' · แก้ไว้ก่อนหน้า  ') + m.detail
+    : 'สีเขียวคือจุดที่เคยแก้ตามหน้า 35 · สีทองคือขอบเขตพื้น 820 มม. ที่ยังไม่ยืนยัน · เลือกวงเพื่อขยาย';
+}
+function frameReview() {
+  const top = state.view === 'top';
+  const focus = state.focus;
+  const target = focus ? focus.point : new THREE.Vector3(0,L.E1,top ? 3 : 6);
+  const dist = (focus ? 38 : top ? 197 : 231) / Math.min(1,camera.aspect);
+  const eye = top ? new THREE.Vector3(0,1,.0001) : new THREE.Vector3(-.38,.94,.76);
+  controls.target.copy(target);
+  camera.position.copy(target).addScaledVector(eye.normalize(),dist);
+  controls.update();
+}
+const projected = new THREE.Vector3();
+function positionPins(){
+  if (pins.hidden) return;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  for(const {point,pin} of marks) {
+    projected.copy(point).project(camera);
+    pin.hidden = (state.focus && state.focus.point !== point) || Math.abs(projected.z)>1 || Math.abs(projected.x)>1 || Math.abs(projected.y)>1;
+    if (pin.hidden) continue;
+    const size = Math.min(102,Math.max(23,Math.min(w,h)*11/camera.position.distanceTo(point)));
+    pin.style.setProperty('--diameter',size+'px');
+    pin.style.left = (projected.x+1)*w/2+'px';
+    pin.style.top = (1-projected.y)*h/2+'px';
+  }
+}
+markToggle.onclick = () => {state.marks=!state.marks; apply();};
+document.getElementById('overview').onclick = () => {state.focus=null;apply();};
+
 function apply() {
   const Lv = LEVELS[state.level];
   cut.constant = Lv.cut;
@@ -206,7 +302,9 @@ function apply() {
   const g = planLines(state.level);
   if (g) g.visible = state.lines;
   const z = Lv.z;
-  if (state.view === 'top') { camera.position.set(0, z + 190, 0.01); controls.target.set(0, z, 0); }
+  syncReview();
+  if (!pins.hidden) frameReview();
+  else if (state.view === 'top') { camera.position.set(0, z + 190, 0.01); controls.target.set(0, z, 0); }
   else { camera.position.set(70, z + 75, 95); controls.target.set(0, z, 0); }
   controls.update();
   document.querySelectorAll('#levels button').forEach(b => b.classList.toggle('active', b.dataset.k === state.level));
@@ -217,16 +315,20 @@ function apply() {
 }
 document.querySelectorAll('#levels button').forEach(b => b.addEventListener('click', () => { state.level = b.dataset.k; apply(); }));
 document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.v; apply(); }));
-document.getElementById('tLines').addEventListener('click', () => { state.lines = !state.lines; apply(); });
+document.getElementById('tLines').addEventListener('click', () => { state.lines = !state.lines;
+  if(lines[state.level]) lines[state.level].visible=state.lines;
+  document.getElementById('tLines').classList.toggle('active',state.lines); });
 
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (!pins.hidden) frameReview();
 }
 new ResizeObserver(resize).observe(canvas);
 const qs = new URLSearchParams(location.search);
 if (LEVELS[qs.get('level')]) state.level = qs.get('level');
 if (qs.get('view') === 'top') state.view = 'top';
+state.marks = qs.get('marks') === '1';
 resize(); apply();
 window.mbm = { scene, camera, controls, renderer, state, apply:()=>{apply();invalidate();} };
 // Only render while moving, resizing or changing the model.
@@ -234,7 +336,7 @@ let pending=false;
 function invalidate(){
   if(pending)return;
   pending=true;
-  requestAnimationFrame(()=>{pending=false;controls.update();renderer.render(scene,camera);});
+  requestAnimationFrame(()=>{pending=false;controls.update();renderer.render(scene,camera);positionPins();});
 }
 controls.addEventListener('change',invalidate);
 new ResizeObserver(invalidate).observe(canvas);
