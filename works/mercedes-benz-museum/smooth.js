@@ -95,9 +95,12 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     }
   }
 
-  studio.add(new THREE.HemisphereLight(0xfffdf9, 0xa4a19e, .82));
-  for (const [x, y, z, power, color] of [
-    [-92, 114, 104, 1.10, 0xfffaf3], [108, 98, 62, 1.24, 0xf6f8ff], [-12, 138, -94, .89, 0xfffdf8]
+  const sky = new THREE.HemisphereLight(0xfffdf9, 0xa4a19e, .82), fills = [];
+  const ground = sky.groundColor.clone(), indoorGround = new THREE.Color(0xc9c7c3);
+  studio.add(sky);
+  // The last number is the same lamp's power on the walk, where it casts no shadow.
+  for (const [x, y, z, power, color, indoor] of [
+    [-92, 114, 104, 1.10, 0xfffaf3, .75], [108, 98, 62, 1.24, 0xf6f8ff, .55], [-12, 138, -94, .89, 0xfffdf8, .45]
   ]) {
     const light = new THREE.DirectionalLight(color, power);
     light.position.set(x, y, z);
@@ -105,8 +108,13 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     light.shadow.mapSize.set(1024, 1024);
     Object.assign(light.shadow.camera, { left: -74, right: 74, top: 82, bottom: -68, near: .1, far: 400 });
     Object.assign(light.shadow, { radius: 4, normalBias: .08, bias: -.00018 });
+    light.userData.power = power;
     lights.push(light);
-    studio.add(light, light.target);
+    const fill = new THREE.DirectionalLight(color, 0);
+    fill.position.set(x, y, z);
+    fill.userData.power = indoor;
+    fills.push(fill);
+    studio.add(light, light.target, fill);
   }
   scene.add(studio);
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -130,9 +138,27 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
       outlined = true;
     }
   }
-  function beforeRender(exploded) {
+  // One shadow texel is about 14 cm: fine from outside, blocks on the floor
+  // at eye level. On the walk the shadowed lamps give way to plain ones.
+  let walk = 0;
+  function light(inside) {
+    const to = inside ? 1 : 0;
+    if (walk === to) return false;
+    walk = studio.visible ? (to ? Math.min(1, walk + .04) : Math.max(0, walk - .04)) : to;
+    for (const l of lights) l.intensity = l.userData.power * (1 - walk);
+    for (const l of fills) l.intensity = l.userData.power * walk;
+    sky.intensity = .82 + (1.5 - .82) * walk;
+    sky.groundColor.lerpColors(ground, indoorGround, walk);
+    return walk !== to;
+  }
+  // Returns true while the lamps are still changing and need another frame.
+  function beforeRender(exploded, inside) {
     for (const line of assembled) line.visible = !exploded;
-    if (!studio.visible) return;
+    const fading = light(inside);
+    if (studio.visible) aimShadows();
+    return fading;
+  }
+  function aimShadows() {
     const lift = levels.at(-1).position.y / 2, walls = wallGroups[0].visible;
     if (lift === lastLift && walls === lastWalls) return;
     for (const light of lights) {
