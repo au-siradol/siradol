@@ -10,8 +10,10 @@ const url = 'works/mercedes-benz-museum';
 // Existing contact fixtures are in the original study coordinates.
 const factor = 4.316 / 4.360;
 
-test('The complete registered building and all slope markers are available from the museum', () => {
-  assert.ok(read(url+'.html').toString().includes('href="mercedes-benz-museum/model.html"'));
+test('The separate model retains its slope markers without a link from the promenade', () => {
+  const page = read(url+'.html').toString();
+  assert.ok(!page.includes('mercedes-benz-museum/model.html'));
+  assert.ok(page.includes('href="../index.html"'));
   const data = read('works/mercedes-model/scale-slopes/museum-4360.glb');
   const gl = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
   assert.equal(gl.nodes.length, 87);

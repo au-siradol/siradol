@@ -1,6 +1,6 @@
 # Mercedes-Benz Museum · The Two Promenades
 
-The Index links to `works/mercedes-benz-museum.html`. The promenade and linked model viewer both open `museum-smooth.glb`. The separate slope review uses the original `../mercedes-model/scale-slopes/museum-4360.glb` study and its nine checks. The three red marks compare measured slopes with sections on PDF pp. 56–57. Six gold marks show unresolved readings.
+The Index links to `works/mercedes-benz-museum.html`. The promenade and standalone model viewer both open `museum-smooth.glb`. The separate slope review uses the original `../mercedes-model/scale-slopes/museum-4360.glb` study and its nine checks. The three red marks compare measured slopes with sections on PDF pp. 56–57. Six gold marks show unresolved readings.
 
 Serve the repository over HTTP in a WebGL browser. The promenade loads Three.js and its six add-ons locally from `works/vendor/three-0.160.0/` (npm package `three@0.160.0`, MIT license included). The first view streams the lossless `museum-smooth.glb.gz` and the E1 opening. If streaming decompression is unavailable, the original GLB is used. The shared viewer in `works/corbusier/` opts into museum-specific loading, shading and floor registration only when the page supplies them.
 
