@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="preload" as="fetch" crossorigin href="../mercedes-model/scale-slopes/museum-4360.glb">
+<link rel="preload" as="fetch" crossorigin href="./museum-smooth.glb">
+<title>Mercedes-Benz Museum · 3D Model</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c0e10;color:#182125;font:14px/1.45 'Helvetica Neue',Helvetica,Arial,'Thonburi',sans-serif;--red:#ff5146;--gold:#fbb735;--paper:#f6f6f2}
+button,input,select{font:inherit;accent-color:#176e63}
+button{padding:0;background:none;border:0;color:inherit;cursor:pointer}
+button:focus-visible,canvas:focus-visible,input:focus-visible{outline:3px solid #42bfab;outline-offset:-2px}
+button:disabled{opacity:.42;cursor:default}
+button:hover:enabled{filter:brightness(.93)}
+[hidden]{display:none!important}
+h1,h2,p{margin:0}
+header{height:62px;display:flex;gap:18px;align-items:center;padding:0 23px;border-bottom:1px solid #d1d6d3;background:var(--paper)}
+header h1{font-weight:600;font-size:19px;letter-spacing:-.55px}
+header small,.mono{font:11px/1.35 ui-monospace,Menlo,monospace;letter-spacing:.065em}
+header small{color:#67716e;border-left:1px solid #bcc2bd;padding-left:18px}
+#open{display:none}
+#num{margin-left:auto;color:#215a50;background:#e2ede7;padding:6px 10px;border-radius:5px;font-size:13px}
+
+main{display:grid;height:calc(100vh - 62px);height:calc(100dvh - 62px);grid-template-columns:minmax(0,1fr) 282px}
+
+#stage{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 52% 44%,#1c2124 0%,#101315 56%,#080a0c 100%);color:white}
+
+#model,#overlay{display:block;position:absolute;inset:0;width:100%;height:100%}
+#model{cursor:grab;touch-action:none}
+#model:active{cursor:grabbing}
+#overlay,#pins{pointer-events:none;overflow:hidden}
+#pins{position:absolute;inset:0}
+
+aside{background:var(--paper);overflow:auto;overscroll-behavior:contain;z-index:5;padding:15px 16px 22px;scrollbar-width:thin}
+
+aside h2{font-size:17px;font-weight:600}
+.bar,.cluster,.pane,footer{display:flex;align-items:center}
+.bar,.pane{justify-content:space-between;gap:6px}
+.cluster{gap:6px;flex-wrap:wrap}
+.pane{margin:0 0 10px}
+#close{display:none}
+
+.tools{display:flex;gap:4px;background:#e6e9e4;padding:3px;border-radius:7px}
+.tools button{flex:1;padding:5px;border-radius:5px;font-size:13px;white-space:nowrap}
+.tools button:hover,.tools button.on{background:white;box-shadow:0 1px 3px #10231c14}
+
+#layers{margin-top:10px}
+#layers .row{display:grid;grid-template-columns:minmax(0,1fr) 47px;align-items:center;min-height:clamp(31px,4.4vh,44px);border-bottom:1px solid #d8dedb}
+.row label{display:flex;align-items:center;gap:9px;cursor:pointer;min-height:32px;font-weight:500;line-height:1.05}
+
+.row input{margin:0;width:16px;height:16px;cursor:pointer}
+.row:has(input:not(:checked)) label{color:#767c79}
+.row small{margin-left:auto;font:11px ui-monospace,Menlo,monospace;color:#65716d}
+.row button{padding:4px;margin-left:5px;border-radius:4px;font-size:12px;color:#286358}
+.row button.on{background:#215c52;color:white}
+.row button:hover{background:#d7e7df;color:#215c52}
+.red,.gold{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;border:2px solid var(--red)}
+.gold{border-color:#d8960a}
+.row .red,.row .gold{width:8px;height:8px}
+
+#sep{display:flex;align-items:center;gap:10px;margin:14px 0 7px}
+#sep input{width:80px;min-width:40px;flex:1}
+#space{color:#326255;font-size:12px}
+.muted{color:#68726e;font-size:12px}
+#note{margin-top:9px}
+
+#legend{position:absolute;top:16px;left:17px;display:flex;flex-wrap:wrap;gap:6px;right:10px;pointer-events:none}
+#legend button,.dark{display:flex;align-items:center;gap:7px;background:#1c2124e8;border:1px solid #43474a;padding:7px 12px;border-radius:7px;color:#d8dfdf;font-size:13px;pointer-events:auto}
+#legend button[aria-pressed=true]{background:#303538;border-color:#74797b;color:white}
+#legend button[aria-pressed=false]{color:#adb6ba}
+#legend button[aria-pressed=false] i{opacity:.5}
+#legend button:hover,.dark:hover{background:#353a3e}
+
+#views{position:absolute;bottom:19px;left:50%;transform:translateX(-50%);display:flex;white-space:nowrap;align-items:center;gap:2px;padding:4px;background:#171c1ff5;border:1px solid #43494c;border-radius:10px;box-shadow:0 5px 25px #0003}
+
+#views button{font-size:13px;border-radius:6px;padding:7px 12px;min-width:35px}
+#views button.on,#views button:hover{background:#e9eeed;color:#172428}
+#views .plus{font-size:18px;line-height:1.05}
+.divide{width:1px;height:19px;margin:0 4px;background:#454a4d}
+
+#msg{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);padding:9px 14px;background:#191d21;border-radius:8px;max-width:90%}
+#status{color:#d1d8da;font-size:12px;position:absolute;bottom:74px;left:50%;transform:translateX(-50%);padding:3px 9px;background:#101619cc;border-radius:6px;white-space:nowrap;text-align:center;pointer-events:none}
+
+.pin,.tag{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);border-radius:50%;display:flex;align-items:center;justify-content:center}
+.pin{width:39px;height:39px;border:3px solid var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);box-shadow:0 0 0 1px #0a10115c,0 1px 9px #02020244,inset 0 0 0 1px #0006}
+
+.pin:after{content:"";width:5px;height:5px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #0009}
+.tag{background:#14191cf5;border:1px solid var(--c);color:white;font-size:13px;line-height:1.2;padding:7px 10px;gap:8px;white-space:nowrap;border-radius:6px;box-shadow:0 2px 8px #0005}
+.tag b{color:var(--c);font-size:12px}
+.tag:hover,.pin:hover{background:#ffffff24}
+.tag.active{background:#213434}
+.pin.amber{border-style:dashed;width:32px;height:32px}
+
+#details{border:1px solid #ced6d1;border-radius:9px;padding:12px;background:#fff;margin-bottom:17px}
+#details strong{font-size:16px}
+#details p{font-size:13px;margin:8px 0}
+#details .mono{font-size:11px;letter-spacing:0;color:#546c64}
+#details .vals{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
+.vals div{background:#f2f3f0;padding:7px;border-radius:6px;color:#57635e;font-size:12px}
+.vals b{display:block;color:#253a34;font-size:17px}
+.vals div:last-child b{color:#b9352b}
+#return,#restore{background:#215b50;color:white;border-radius:6px;padding:8px 11px}
+#return{width:100%;margin-top:7px}
+#restore{position:absolute;right:17px;top:16px;font-size:13px}
+
+#list{display:grid;gap:4px;margin-top:10px}
+#list button{display:flex;align-items:center;gap:7px;text-align:left;width:100%;font-size:13px;min-height:30px}
+#list button:hover{color:#215c52;text-decoration:underline}
+#list button span{margin-left:auto;font-size:11px;color:#6c7370}
+
+#drawer{border-top:1px solid #c9d1cc;margin-top:14px;padding-top:12px}
+#shade{display:none}
+
+@media(max-height:740px){aside{padding-top:11px}
+.row label{min-height:29px}
+#sep{margin-top:8px}
+#note{margin-top:6px}
+header{height:50px}
+main{height:calc(100dvh - 50px)}
+}
+
+body.smooth main{grid-template-columns:1fr}
+body.smooth #stage{background:radial-gradient(ellipse 95% 90% at 43% 100%,#e6e5e2 0%,#c6c6c6 46%,transparent 100%),linear-gradient(#64686c,#aeafb1)}
+.smooth :is(#legend,#pins,#overlay,#drawer,#status,.row i),body:not(.smooth) :is(#download,#low,#extensions){display:none}
+.smooth #views{background:#f7f7f4ed;color:#222;border:1px solid #ffffff66;box-shadow:0 3px 16px #0001}
+.smooth #views button:is(.on,:hover){background:#303232;color:#fff}
+.smooth .divide{background:#ccc}
+#extensions{margin-top:10px;border-bottom:1px solid #d8dedb;padding-bottom:8px}
+#extensions label{min-height:34px}
+#caption{font-size:12px;color:#56615d}
+#switch{margin-left:auto;display:flex;background:#e4e5e2;padding:3px;border-radius:7px;white-space:nowrap}
+#switch button{font-size:13px;padding:6px 14px;border-radius:5px}
+#switch button[aria-pressed=true]{background:#262828;color:#fff}
+#num{margin-left:0}
+#download{font-size:13px;color:#292c2c}
+@media(min-width:851px){
+ .smooth aside{display:none;position:fixed;right:0;top:0;bottom:0;width:300px;box-shadow:-12px 0 48px #0002}
+ .smooth.drawer aside,.smooth.drawer #shade{display:block}
+ .smooth #shade{position:fixed;inset:0;background:#0002;z-index:4}
+ .smooth :is(#open,#close){display:block;padding:7px 12px;background:#e4e5e2;border-radius:5px}
+}
+@media(max-width:850px){main{grid-template-columns:1fr}
+aside{position:fixed;right:0;bottom:0;top:0;display:none;width:min(315px,88vw);box-shadow:-12px 0 48px #0004}
+body.drawer aside,body.drawer #shade{display:block}
+#shade{position:fixed;inset:0;background:#0006;z-index:4}
+#open,#close{display:block;padding:8px 12px;background:#1f584e;color:white;border-radius:5px}
+#close{font-size:13px}
+header{height:54px;padding:0 13px;gap:7px}
+header h1{font-size:16px}
+header small{display:none}
+main{height:calc(100dvh - 54px)}
+#num{font-size:12px;padding:4px 6px}
+#restore{top:65px}
+#views button{padding:7px 9px;font-size:12px}
+#layers .row{min-height:38px}
+}
+
+@media(max-width:520px){.tag{font-size:11px;padding:6px;gap:3px}
+.tag b{font-size:10px}
+#legend{top:12px;left:10px;gap:4px}
+#legend button{font-size:12px;padding:7px 8px}
+#views{gap:0;bottom:12px}
+#views button{padding:7px;min-width:29px}
+#num{display:none}
+header h1{margin-right:auto}
+#status{font-size:11px;bottom:66px}
+.pin{width:31px;height:31px}
+.pin.amber{width:27px;height:27px}
+}
+
+header a{color:#215b50;text-decoration:none;font-size:14px;white-space:nowrap}
+
+header a:hover{text-decoration:underline}
+
+@media(max-width:640px){header a{font-size:21px}
+header a span{display:none}
+}
+
+@media(max-width:380px){header h1{font-size:14px}
+#open{font-size:12px;padding:7px}
+}
+
+@media(min-width:741px) and (max-width:960px){header{gap:9px;padding:0 12px}#num{display:none}}
+@media(max-width:740px){
+ header{height:96px;display:grid;grid-template-columns:auto 1fr auto auto;grid-template-rows:48px 42px;gap:0 9px}
+ header h1{grid-column:2 / 4}
+ #open{grid-column:4;grid-row:1}
+ #switch{grid-row:2;grid-column:1 / 3;margin:0 auto 0 0}
+ #num{display:none}
+ #download{grid-column:3 / 5;grid-row:2;text-align:right}
+ main{height:calc(100dvh - 96px)}
+}
+@media(max-width:380px){
+ #switch button{padding:6px 9px}
+ .smooth #views button{padding:8px 5px}
+}
+</style>
+</head>
+<body class="smooth">
+<header><a href="../mercedes-benz-museum.html" aria-label="กลับหน้า The Two Promenades">← <span>Promenades</span></a><h1>Mercedes-Benz Museum</h1>
+<div id="switch" role="group" aria-label="โหมดโมเดล">
+<button id="smooth" aria-pressed="true" disabled>Smooth</button>
+<button id="check" aria-pressed="false" disabled>ตรวจความลาด</button>
+</div>
+<a id="download" href="./museum-smooth.glb" download hidden>↓ Smooth GLB</a>
+<span id="num"></span><button id="open" aria-controls="panel" aria-expanded="false">เลือกชั้น</button></header>
+<main><section id="stage" aria-label="โมเดลอาคาร 3 มิติ">
+<canvas id="model" tabindex="0" aria-label="ลากเพื่อหมุน ใช้ลูกศรหมุน กดบวกลบเพื่อซูม"></canvas>
+<svg id="overlay" aria-hidden="true"></svg><div id="pins"></div>
+<div id="legend"><button id="red" aria-pressed="true"><i class="red"></i>ต่างจาก PDF · 3</button><button id="gold" aria-pressed="false"><i class="gold"></i>ยังไม่ยืนยัน · 6</button></div>
+<button hidden id="restore">← กลับมุมเดิม</button>
+<div id="msg" role="status">กำลังเปิดโมเดล 3D…</div><div id="status">ลากเพื่อหมุน · เลื่อนเพื่อซูม · กดวงเพื่อดูตำแหน่งบนชั้นนั้น</div>
+<div id="views"><button id="iso" class="on">มุมสูง</button><button id="low">มุมต่ำ</button><button id="top">ผัง</button><button id="front">ด้านหน้า</button><div class="divide"></div><button id="minus" class="plus" aria-label="ซูมออก">−</button><button id="plus" class="plus" aria-label="ซูมเข้า">+</button><div class="divide"></div><button id="reset">คืนค่า</button></div>
+</section>
+<button id="shade" tabindex="-1" aria-label="ปิดแผง"></button>
+<aside id="panel" aria-labelledby="panelTitle">
+<div class="pane"><h2 id="panelTitle">เลือกชั้น</h2><span class="mono" id="layerCount"></span><button id="close">ปิด ×</button></div>
+<div id="details" hidden></div>
+<div class="tools"><button id="show">เปิดทั้งหมด</button><button id="hide">ปิดทั้งหมด</button><button id="floors">เฉพาะพื้น</button></div>
+<div id="extensions" class="row">
+<label><input id="includeExtensions" type="checkbox" aria-describedby="caption">ส่วนต่อขยาย 4 ชิ้น</label>
+<p id="caption">แสดงตามชั้น 0 และชั้นลอย 0 · คืนค่าจะซ่อนส่วนต่อขยาย</p>
+</div>
+<div id="layers"></div>
+<label id="sep" for="lift">แยกชั้น<input type="range" id="lift" min="0" max="100" value="0"><span id="space">0%</span></label>
+<p class="muted" id="note">ติ๊กเพื่อเปิด–ปิดอิสระ กด “เดี่ยว” เพื่อดูชั้นเดียว วงแสดงทะลุชั้นที่บังตำแหน่ง</p>
+<div id="drawer"><div class="bar"><b>ตำแหน่งตรวจความลาด</b><span class="muted">PDF</span></div><div id="list"></div></div>
+</aside></main>
+<script src="../three-r160.min.js"></script>
+<script type="module" src="./model.js"></script>
+</body>
+</html>
