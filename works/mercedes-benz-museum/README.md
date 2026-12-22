@@ -45,3 +45,9 @@ python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
 The earlier page, model and generator are archived locally under `outputs/mbm-ref/archive/website-before-E0-Roof/`. The separate modelling and plan review pages stay in place.
+
+## White model
+
+The model page opens the separate museum-smooth.glb. The low and high camera presets, warm matte material, soft illumination, transparent skylight and grey backdrop are presentation choices based on the supplied photographs. The GLB contains all 87 objects. The initial studio view hides extensions 89–92, which can be enabled in the layer drawer. The slope review uses the unchanged museum-4360.glb and its registered coordinates.
+
+Rebuild with `python3 works/mercedes-model/tools/build_museum_smooth.py` using the original local master/data/geometry.json from the source study. The generator interpolates the registered perimeter with a periodic cubic spline, refines selected rim triangles and protects potential contacts using expanded bounds. It leaves the vertical coordinates unchanged and separates normal fans at hard edges. Measurements belong to the review model. The presentation file is not a new survey or a manufacturing solid.

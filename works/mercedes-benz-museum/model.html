@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="preload" as="fetch" crossorigin href="../mercedes-model/scale-slopes/museum-4360.glb">
-<title>Mercedes-Benz Museum · ตรวจพื้นลาด 3D</title>
+<link rel="preload" as="fetch" crossorigin href="./museum-smooth.glb">
+<title>Mercedes-Benz Museum · 3D Model</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0c0e10;color:#182125;font:14px/1.45 'Helvetica Neue',Helvetica,Arial,'Thonburi',sans-serif;--red:#ff5146;--gold:#fbb735;--paper:#f6f6f2}
@@ -121,6 +122,26 @@ header{height:50px}
 main{height:calc(100dvh - 50px)}
 }
 
+body.smooth main{grid-template-columns:1fr}
+body.smooth #stage{background:radial-gradient(ellipse 95% 90% at 43% 100%,#e6e5e2 0%,#c6c6c6 46%,transparent 100%),linear-gradient(#64686c,#aeafb1)}
+.smooth :is(#legend,#pins,#overlay,#drawer,#status,.row i),body:not(.smooth) :is(#download,#low,#extensions){display:none}
+.smooth #views{background:#f7f7f4ed;color:#222;border:1px solid #ffffff66;box-shadow:0 3px 16px #0001}
+.smooth #views button:is(.on,:hover){background:#303232;color:#fff}
+.smooth .divide{background:#ccc}
+#extensions{margin-top:10px;border-bottom:1px solid #d8dedb;padding-bottom:8px}
+#extensions label{min-height:34px}
+#caption{font-size:12px;color:#56615d}
+#switch{margin-left:auto;display:flex;background:#e4e5e2;padding:3px;border-radius:7px;white-space:nowrap}
+#switch button{font-size:13px;padding:6px 14px;border-radius:5px}
+#switch button[aria-pressed=true]{background:#262828;color:#fff}
+#num{margin-left:0}
+#download{font-size:13px;color:#292c2c}
+@media(min-width:851px){
+ .smooth aside{display:none;position:fixed;right:0;top:0;bottom:0;width:300px;box-shadow:-12px 0 48px #0002}
+ .smooth.drawer aside,.smooth.drawer #shade{display:block}
+ .smooth #shade{position:fixed;inset:0;background:#0002;z-index:4}
+ .smooth :is(#open,#close){display:block;padding:7px 12px;background:#e4e5e2;border-radius:5px}
+}
 @media(max-width:850px){main{grid-template-columns:1fr}
 aside{position:fixed;right:0;bottom:0;top:0;display:none;width:min(315px,88vw);box-shadow:-12px 0 48px #0004}
 body.drawer aside,body.drawer #shade{display:block}
@@ -162,23 +183,47 @@ header a span{display:none}
 #open{font-size:12px;padding:7px}
 }
 
+@media(min-width:741px) and (max-width:960px){header{gap:9px;padding:0 12px}#num{display:none}}
+@media(max-width:740px){
+ header{height:96px;display:grid;grid-template-columns:auto 1fr auto auto;grid-template-rows:48px 42px;gap:0 9px}
+ header h1{grid-column:2 / 4}
+ #open{grid-column:4;grid-row:1}
+ #switch{grid-row:2;grid-column:1 / 3;margin:0 auto 0 0}
+ #num{display:none}
+ #download{grid-column:3 / 5;grid-row:2;text-align:right}
+ main{height:calc(100dvh - 96px)}
+}
+@media(max-width:380px){
+ #switch button{padding:6px 9px}
+ .smooth #views button{padding:8px 5px}
+}
 </style>
 </head>
-<body>
-<header><a href="../mercedes-benz-museum.html" aria-label="กลับหน้า The Two Promenades">← <span>Promenades</span></a><h1>Mercedes-Benz Museum</h1><small>STUTTGART &nbsp; / &nbsp; SLOPE REVIEW &nbsp; 4.360</small><span id="num">87 ชิ้น</span><button id="open">ชั้น / จุดตรวจ</button></header>
+<body class="smooth">
+<header><a href="../mercedes-benz-museum.html" aria-label="กลับหน้า The Two Promenades">← <span>Promenades</span></a><h1>Mercedes-Benz Museum</h1>
+<div id="switch" role="group" aria-label="โหมดโมเดล">
+<button id="smooth" aria-pressed="true" disabled>Smooth</button>
+<button id="check" aria-pressed="false" disabled>ตรวจความลาด</button>
+</div>
+<a id="download" href="./museum-smooth.glb" download hidden>↓ Smooth GLB</a>
+<span id="num"></span><button id="open" aria-controls="panel" aria-expanded="false">เลือกชั้น</button></header>
 <main><section id="stage" aria-label="โมเดลอาคาร 3 มิติ">
 <canvas id="model" tabindex="0" aria-label="ลากเพื่อหมุน ใช้ลูกศรหมุน กดบวกลบเพื่อซูม"></canvas>
 <svg id="overlay" aria-hidden="true"></svg><div id="pins"></div>
 <div id="legend"><button id="red" aria-pressed="true"><i class="red"></i>ต่างจาก PDF · 3</button><button id="gold" aria-pressed="false"><i class="gold"></i>ยังไม่ยืนยัน · 6</button></div>
 <button hidden id="restore">← กลับมุมเดิม</button>
-<div id="msg">กำลังเปิดโมเดล 3D…</div><div id="status">ลากเพื่อหมุน · เลื่อนเพื่อซูม · กดวงเพื่อดูตำแหน่งบนชั้นนั้น</div>
-<div id="views"><button id="iso" class="on">สามมิติ</button><button id="top">ผัง</button><button id="front">ด้านหน้า</button><div class="divide"></div><button id="minus" class="plus" aria-label="ซูมออก">−</button><button id="plus" class="plus" aria-label="ซูมเข้า">+</button><div class="divide"></div><button id="reset">คืนค่า</button></div>
+<div id="msg" role="status">กำลังเปิดโมเดล 3D…</div><div id="status">ลากเพื่อหมุน · เลื่อนเพื่อซูม · กดวงเพื่อดูตำแหน่งบนชั้นนั้น</div>
+<div id="views"><button id="iso" class="on">มุมสูง</button><button id="low">มุมต่ำ</button><button id="top">ผัง</button><button id="front">ด้านหน้า</button><div class="divide"></div><button id="minus" class="plus" aria-label="ซูมออก">−</button><button id="plus" class="plus" aria-label="ซูมเข้า">+</button><div class="divide"></div><button id="reset">คืนค่า</button></div>
 </section>
-<button id="shade" aria-label="ปิดแผง"></button>
-<aside id="panel">
-<div class="pane"><h2>เลือกชั้น</h2><button id="close">ปิด ×</button><span class="mono" id="layerCount"></span></div>
+<button id="shade" tabindex="-1" aria-label="ปิดแผง"></button>
+<aside id="panel" aria-labelledby="panelTitle">
+<div class="pane"><h2 id="panelTitle">เลือกชั้น</h2><span class="mono" id="layerCount"></span><button id="close">ปิด ×</button></div>
 <div id="details" hidden></div>
 <div class="tools"><button id="show">เปิดทั้งหมด</button><button id="hide">ปิดทั้งหมด</button><button id="floors">เฉพาะพื้น</button></div>
+<div id="extensions" class="row">
+<label><input id="includeExtensions" type="checkbox" aria-describedby="caption">ส่วนต่อขยาย 4 ชิ้น</label>
+<p id="caption">แสดงตามชั้น 0 และชั้นลอย 0 · คืนค่าจะซ่อนส่วนต่อขยาย</p>
+</div>
 <div id="layers"></div>
 <label id="sep" for="lift">แยกชั้น<input type="range" id="lift" min="0" max="100" value="0"><span id="space">0%</span></label>
 <p class="muted" id="note">ติ๊กเพื่อเปิด–ปิดอิสระ กด “เดี่ยว” เพื่อดูชั้นเดียว วงแสดงทะลุชั้นที่บังตำแหน่ง</p>

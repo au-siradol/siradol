@@ -192,3 +192,51 @@ test('Entrance and Preshow keep wall contacts while the atrium face stays clear'
     if (level === 1 || level === 8) assert.ok(contact, 'E'+level+' wall base');
   }
 });
+
+test('Smooth keeps all registered parts, level ranges, hard-edge normals and slope surfaces', () => {
+  const meshes = path => {
+    const buf = read(path), end = 20 + buf.readUInt32LE(12);
+    const gl = JSON.parse(buf.toString('utf8', 20, end));
+    function get(id) {
+      const a = gl.accessors[id], view = gl.bufferViews[a.bufferView];
+      const pos = buf.byteOffset + end + 8 + view.byteOffset;
+      return a.componentType === 5125 ? new Uint32Array(buf.buffer, pos, a.count)
+        : new Float32Array(buf.buffer, pos, a.count*3);
+    }
+    return gl.nodes.map(n => {
+      const p = gl.meshes[n.mesh].primitives[0], a = p.attributes;
+      return { extras:n.extras, scale:n.scale, material:gl.materials[p.material],
+        pos:get(a.POSITION), idx:get(p.indices), normal:a.NORMAL == null ? null : get(a.NORMAL) };
+    });
+  };
+  const model = meshes(url + '/museum-smooth.glb');
+  const base = meshes('works/mercedes-model/scale-slopes/museum-4360.glb');
+  const checked = new Set(JSON.parse(read(url+'/slopes.json')).map(m=>m.part));
+  const range = p => {
+    let lo = Infinity, hi = -Infinity;
+    for (let j=1; j<p.length; j+=3) { lo=Math.min(lo,p[j]); hi=Math.max(hi,p[j]); }
+    return [lo,hi];
+  };
+  assert.equal(model.length,87);
+  let delta=0;
+  for (const [i,m] of model.entries()) {
+    const source=base[i];
+    assert.deepEqual(m.extras,source.extras);
+    assert.deepEqual(m.scale,source.scale);
+    assert.deepEqual(range(m.pos),range(source.pos));
+    assert.equal(m.pos.length,m.normal.length);
+    assert.ok(m.pos.every(Number.isFinite));
+    assert.ok(m.idx.every(k=>k<m.pos.length/3));
+    for (let j=0;j<m.normal.length;j+=3) {
+      assert.ok(Math.abs(Math.hypot(m.normal[j],m.normal[j+1],m.normal[j+2])-1)<1e-5);
+    }
+    delta+=m.idx.length-source.idx.length;
+    if (checked.has(m.extras.piece)) {
+      assert.equal(m.idx.length,source.idx.length);
+      for (let j=0;j<m.idx.length;j++) for (let k=0;k<3;k++)
+        assert.equal(m.pos[3*m.idx[j]+k],source.pos[3*source.idx[j]+k]);
+    }
+    if (m.extras.piece===76) assert.equal(m.material.alphaMode,'BLEND');
+  }
+  assert.ok(delta>0);
+});
