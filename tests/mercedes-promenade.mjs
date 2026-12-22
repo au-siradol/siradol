@@ -31,13 +31,13 @@ test('The Index and the museum viewer use the current files', () => {
   const index = read('index.html').toString().replace(/<!--[\s\S]*?-->/g, '');
   assert.ok(index.includes('href="' + url + '.html"'));
   const page = read(url + '.html').toString();
-  for (const file of ['mercedes-benz-museum.glb', 'promenade.js']) {
+  for (const file of ['museum-smooth.glb', 'smooth-detail.glb', 'smooth-walk.js', 'promenade.js']) {
     assert.ok(page.includes('mercedes-benz-museum/' + file));
   }
   assert.ok(!page.includes('corbusier/mercedes-'));
 });
 
-test('Each storey has indexed surfaces and matching linework', () => {
+test('Legacy fixture: each storey has indexed surfaces and matching linework', () => {
   const data = read(url + '/mercedes-benz-museum.glb');
   assert.equal(data.toString('ascii', 0, 4), 'glTF');
   assert.equal(data.readUInt32LE(4), 2);
@@ -239,4 +239,92 @@ test('Smooth keeps all registered parts, level ranges, hard-edge normals and slo
     if (m.extras.piece===76) assert.equal(m.material.alphaMode,'BLEND');
   }
   assert.ok(delta>0);
+});
+
+import { createHash } from 'node:crypto';
+import { floorIndex } from '../works/mercedes-benz-museum/smooth-walk.js';
+
+function registered(file) {
+  const buf = read(url+'/'+file), end = 20+buf.readUInt32LE(12);
+  const gl = JSON.parse(buf.toString('utf8',20,end));
+  function array(id) {
+    const a = gl.accessors[id], v = gl.bufferViews[a.bufferView];
+    const start = buf.byteOffset+end+8+v.byteOffset;
+    return a.componentType === 5125 ? new Uint32Array(buf.buffer,start,a.count)
+      : new Float32Array(buf.buffer,start,a.count*3);
+  }
+  const meshes = gl.nodes.map(n => {
+    const p = gl.meshes[n.mesh].primitives[0];
+    const positions = array(p.attributes.POSITION).map((x,i)=>x*(n.scale?.[i%3]??1));
+    return { userData:n.extras, geometry:{ attributes:{ position:{array:positions} },
+      index:p.indices == null ? null : {array:array(p.indices)} } };
+  });
+  return { gl, meshes };
+}
+
+test('Smooth detail and exposed cuts belong to the current registered museum', () => {
+  const {gl,meshes} = registered('smooth-detail.glb');
+  assert.equal(gl.asset.extras.sha256, createHash('sha256').update(read(url+'/museum-smooth.glb')).digest('hex'));
+  const bands = new Set(), cuts = new Set(), whole = new Set(), apart = new Set();
+  for (const {userData:m,geometry:g} of meshes) {
+    if (m.piece === 1) { assert.ok(g.index); continue; }
+    assert.ok(!g.index && m.level >= 0 && m.level <= 9);
+    if (m.layer === 'body') (m.explodedOnly ? cuts : bands).add(m.level);
+    const p = g.attributes.position.array;
+    assert.equal(p.length % 6, 0);
+    for (let i=0; i<p.length; i+=6) {
+      assert.ok(Math.hypot(p[i]-p[i+3],p[i+1]-p[i+4],p[i+2]-p[i+5]) > .00009);
+      const key = [String(p.subarray(i,i+3)),String(p.subarray(i+3,i+6))].sort().join('|');
+      if (!m.explodedOnly) {
+        assert.ok(!whole.has(key), 'duplicate assembled edge '+key);
+        whole.add(key);
+      }
+      if (!m.solidOnly) {
+        const lifted = m.level+'|'+key;
+        assert.ok(!apart.has(lifted), 'duplicate exploded edge '+lifted);
+        apart.add(lifted);
+      }
+    }
+  }
+  for (let i=0;i<=8;i++) assert.ok(bands.has(i) && cuts.has(i));
+});
+
+test('Both solid walks have support on displayed Smooth, including the opened lobby', t => {
+  const body = registered('museum-smooth.glb').meshes.filter(({userData:m}) =>
+    !['wall','roof','shaft','glass','core'].includes(m.role) && ![1,89,90,91,92].includes(m.piece));
+  body.push(registered('smooth-detail.glb').meshes.find(o=>o.userData.piece === 1));
+  const pick = floorIndex(body);
+  for (const {route} of routes) {
+    for (const row of route.filter(e=>e!=='gap' && e[3])) {
+      const [x,y,z,name,level] = row;
+      // Mythos 4 sits at +27.72 on the top end of ramp 28, which stays
+      // with E4 when the building separates. Its route tag identifies E5.
+      const expected = name === 'Mythos 4' ? 4 : level;
+      const hit = pick({x,y,z},level);
+      assert.equal(hit?.level, expected, name);
+      if (name === 'Mythos 4' || name === 'Mythos 3') {
+        const piece = name === 'Mythos 4' ? 28 : 50;
+        const ramp = body.find(o => o.userData.piece === piece);
+        assert.ok(Math.abs(floorIndex([ramp])({x,y,z},expected).y - y) < .001);
+      }
+    }
+    let probes=0, reassigned=0, max=0, changes=[];
+    for (let i=1;i<route.length;i++) {
+      const a = route[i-1], b = route[i];
+      if (a==='gap' || b==='gap') continue;
+      const n = Math.ceil(Math.hypot(...a.slice(0,3).map((x,k)=>x-b[k]))/.04);
+      for (let j=0;j<n;j++) {
+        const [x,y,z] = a.slice(0,3).map((v,k)=>v+(b[k]-v)*j/n);
+        const band = j*2 < n ? a[4] : b[4];
+        const hit = pick({x,y,z},band);
+        assert.ok(hit, 'missing support at '+[x,y,z]);
+        max = Math.max(max,Math.abs(hit.y-y));
+        if (hit.level !== band) reassigned++;
+        if (changes.at(-1)!==hit.level) changes.push(hit.level);
+        probes++;
+      }
+    }
+    t.diagnostic(JSON.stringify({probes,reassigned,max,changes}));
+    assert.ok(probes > 16000 && max < .17);
+  }
 });

@@ -9,13 +9,25 @@
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <!-- everything the model needs starts loading at once, rather than one after another -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="mercedes-benz-museum/mercedes-benz-museum.glb?v=4360-1" as="fetch" crossorigin>
+<link rel="preload" href="mercedes-benz-museum/museum-smooth.glb" as="fetch" crossorigin>
+<link rel="preload" href="mercedes-benz-museum/smooth-detail.glb" as="fetch" crossorigin>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
-<link rel="modulepreload" href="corbusier/viewer.js?v=20261216-edges">
+<link rel="modulepreload" href="corbusier/viewer.js?v=20261222-smooth">
+<link rel="modulepreload" href="mercedes-benz-museum/smooth.js">
 <style>
+canvas#view.smooth {
+  background: radial-gradient(ellipse 95% 90% at 43% 100%, #e6e5e2, #c6c6c6 46%, transparent),
+              linear-gradient(#64686c, #aeafb1);
+}
+.bar, .pro { flex-wrap: wrap; }
+@media (max-width: 960px) {
+  .bar, .pro { justify-content: center; }
+  .bar { gap: 4px 14px; }
+}
+
 .study-bar a.full-model { font-weight: 600; border-bottom: 1px solid currentColor; }
 @media (max-width: 620px) { .study-bar { flex-wrap: wrap; } .study-bar .titlegroup { flex-basis: 100%; } }
 #key { text-align: center; color: #666; font-size: 11px; margin: 4px 0; }
@@ -23,10 +35,8 @@
 #status { position: absolute; inset: 50% 0 auto; text-align: center; font-size: 12px; color: #666; }
 body.study-page .seg[hidden], body.study-page .panels[hidden] { display: none; }
 @media (max-width: 830px) {
-  .bar, .pro { flex-wrap: wrap; gap: 2px; }
-  .bar { justify-content: center; }
-  .pro { justify-content: center; }
-  html body.study-page :is(.tog, .seg button) { padding-inline: 5px; }
+  .bar, .pro { gap: 2px; }
+  html body.study-page :is(.tog, .seg button) { padding-inline: 5px !important; }
 }
 @media (max-width: 550px) {
   .study-bar .titleline { white-space: normal; }
@@ -56,7 +66,7 @@ body.study-page .seg[hidden], body.study-page .panels[hidden] { display: none; }
 <div class="panels" hidden>
   <div class="bar">
     <div class="pro">
-      <button type="button" class="tog" id="tRoute" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
+      <button type="button" class="tog" id="tRoute" aria-pressed="false" title="Show or hide the promenade"><i class="dot-key"></i>Promenade</button>
       <div class="seg" id="routes" hidden>
         <button type="button" data-r="0" title="The Mythos route: the history, room by room">Mythos</button>
         <button type="button" data-r="1" title="The Collection route: the cars, room by room">Collection</button>
@@ -68,12 +78,16 @@ body.study-page .seg[hidden], body.study-page .panels[hidden] { display: none; }
       <button type="button" class="tog" id="tAxo" title="Back to the axonometric of the whole building (Esc)" hidden>Axonometric</button>
     </div>
     <div class="pro">
-      <button type="button" class="tog" id="tWalls" title="Show or hide the outer walls and roof">Walls</button>
+      <button type="button" class="tog" id="tWalls" aria-pressed="true" title="Show or hide the outer walls and roof">Walls</button>
       <div class="seg" id="looks">
         <button type="button" data-l="solid" class="active">Solid</button>
         <button type="button" data-l="explode">Exploded</button>
       </div>
-      <button type="button" class="tog" id="tLine" title="The white model with grey lines (again for black)">Line</button>
+      <div class="seg" id="styles" role="group" aria-label="Model style">
+        <button type="button" id="tSmooth" class="active" aria-pressed="true">Smooth</button>
+        <button type="button" id="tLine" aria-pressed="false">Line</button>
+        <button type="button" id="tInk" aria-pressed="false">Ink</button>
+      </div>
     </div>
   </div>
   <div id="key" hidden><span class="dash-key"></span><span></span></div>
@@ -83,9 +97,11 @@ body.study-page .seg[hidden], body.study-page .panels[hidden] { display: none; }
 const status = document.getElementById('status');
 const onError = () => { status.textContent = 'Unable to load the museum. Check your connection and WebGL, then reload.'; };
 try {
-  const [{ promenade }, { routes }] = await Promise.all([
-    import('./corbusier/viewer.js?v=20261216-edges'),
-    import('./mercedes-benz-museum/promenade.js?v=4360-1')
+  const [{ promenade }, { routes }, { smooth }, { floorIndex }] = await Promise.all([
+    import('./corbusier/viewer.js?v=20261222-smooth'),
+    import('./mercedes-benz-museum/promenade.js?v=4360-1'),
+    import('./mercedes-benz-museum/smooth.js'),
+    import('./mercedes-benz-museum/smooth-walk.js')
   ]);
   document.querySelector('.panels').addEventListener('click', () => {
     const key = document.getElementById('key');
@@ -94,9 +110,10 @@ try {
       ? 'Lift and unverified link from Collection 5 to Mythos 6' : 'Lift from E1 to E8';
   });
   promenade({
-    glb: 'mercedes-benz-museum/mercedes-benz-museum.glb?v=4360-1',
+    glb: 'mercedes-benz-museum/museum-smooth.glb',
+    smooth, floorIndex, detail: 'mercedes-benz-museum/smooth-detail.glb',
     prepared: true, routes, breaks: [4, 9, 16, 21, 25, 30, 35, 40, 45], gap: 9, top: 50,
-    overview: { elevation: 32, pos: [105, 116, 160], tgt: [0, 22, 0] },
+    overview: { elevation: 28, pos: [158, 116, -122], tgt: [0, 22, 0] },
     look: 6, routeWidth: 0.05,
     onReady() { status.hidden = true; document.querySelector('.panels').hidden = false; },
     onError

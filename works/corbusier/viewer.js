@@ -33,7 +33,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 export function promenade(C) {
   const canvas = document.getElementById('view');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: !!C.smooth });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));     // as works/kunsthal.html: a retina screen at its own sharpness
   renderer.localClippingEnabled = true;
 
@@ -86,16 +86,25 @@ export function promenade(C) {
      frame drawn, the seams whose two facets face opposite ways from the eye are drawn as edge lines. */
   const sils = [];
   function addSil(mesh, group) {
-    const P = mesh.geometry.attributes.position, nt = P.count / 3, q = k => Math.round(k * 1e4);
+    const P = mesh.geometry.attributes.position, index = C.smooth && mesh.geometry.index;
+    // Smooth's indices already separate hard normal fans. Match shared vertices directly.
+    const vertex = index ? i => index.getX(i) : i => i;
+    const nt = (index || P).count / 3, q = k => Math.round(k * 1e4);
     const vk = i => `${q(P.getX(i))},${q(P.getY(i))},${q(P.getZ(i))}`;
     const open = new Map(), seams = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     const nrm = new Float32Array(nt * 3), cos20 = Math.cos(20 * Math.PI / 180);
     for (let t = 0; t < nt; t++) {
-      a.fromBufferAttribute(P, 3 * t); b.fromBufferAttribute(P, 3 * t + 1); c.fromBufferAttribute(P, 3 * t + 2);
+      a.fromBufferAttribute(P, vertex(3 * t)); b.fromBufferAttribute(P, vertex(3 * t + 1)); c.fromBufferAttribute(P, vertex(3 * t + 2));
       const n = c.sub(b).cross(a.sub(b)); const l = n.length(); if (l < 1e-10) continue; n.divideScalar(l);
       nrm[3 * t] = n.x; nrm[3 * t + 1] = n.y; nrm[3 * t + 2] = n.z;
       for (let e = 0; e < 3; e++) {
-        const i = 3 * t + e, j = 3 * t + (e + 1) % 3, ki = vk(i), kj = vk(j), key = ki < kj ? ki + '|' + kj : kj + '|' + ki;
+        const i = vertex(3 * t + e), j = vertex(3 * t + (e + 1) % 3);
+        let key;
+        if (index) key = Math.min(i, j) * P.count + Math.max(i, j);
+        else {
+          const ki = vk(i), kj = vk(j);
+          key = ki < kj ? ki + '|' + kj : kj + '|' + ki;
+        }
         const o = open.get(key);
         if (o === undefined) { open.set(key, { t, i, j }); continue; }
         open.delete(key);
@@ -112,13 +121,17 @@ export function promenade(C) {
   }
   const eyeL = new THREE.Vector3();
   function updateSils() {
+    if (!MAT.edge.visible) return;
+    const parallel = C.smooth && camera.isOrthographicCamera;
+    if (parallel) camera.getWorldDirection(eyeL).negate();
     for (const S of sils) {
       if (!S.group.visible) continue;
       // Wall groups inherit their storey lift in Exploded. Test the silhouette in their local coordinates.
-      S.group.worldToLocal(eyeL.copy(camera.position));
+      if (!parallel) S.group.worldToLocal(eyeL.copy(camera.position));
       const A = S.seams, buf = S.line.geometry.attributes.instanceStart.data, out = buf.array; let m = 0;
       for (let k = 0; k < S.n; k++) {
-        const o = 12 * k, vx = eyeL.x - A[o], vy = eyeL.y - A[o + 1], vz = eyeL.z - A[o + 2];
+        const o = 12 * k, vx = parallel ? eyeL.x : eyeL.x - A[o],
+          vy = parallel ? eyeL.y : eyeL.y - A[o + 1], vz = parallel ? eyeL.z : eyeL.z - A[o + 2];
         const d1 = A[o + 6] * vx + A[o + 7] * vy + A[o + 8] * vz, d2 = A[o + 9] * vx + A[o + 10] * vy + A[o + 11] * vz;
         if ((d1 > 0) !== (d2 > 0)) { out.set(A.subarray(o, o + 6), 6 * m); m++; }
       }
@@ -194,7 +207,18 @@ export function promenade(C) {
   const api = { scene, camera, controls, levels, pickable, off, getEx: () => ex, ready: false };
   window.lc = api;
 
-  new GLTFLoader().load(C.glb, gltf => {
+  let studio;
+  const loader = new GLTFLoader();
+  const loadError = err => { console.error(C.glb + ' did not load', err); C.onError?.(err); };
+  if (C.smooth) {
+    controls.enabled = false;
+    Promise.all([loader.loadAsync(C.glb), loader.loadAsync(C.detail)]).then(([model, detail]) => {
+      studio = C.smooth({ model, detail, renderer, scene, levels, wallGroups, pickable, MAT, lines, exposedEdges, addSil });
+      setWalls(true);
+      modelReady();
+      controls.enabled = true;
+    }).catch(loadError);
+  } else loader.load(C.glb, gltf => {
     gltf.scene.updateMatrixWorld(true);
     // Packed GLBs carry the level and layer on each node, plus indexed edge pairs.
     if (C.prepared) {
@@ -350,7 +374,7 @@ export function promenade(C) {
       if (o.isMesh && !o.isLineSegments2 && (o.material === MAT.solid || o.material === wallMaterial || o.material === MAT.columns)) addSil(o, g); }));
     if (wallsBtn) wallsBtn.disabled = !Object.keys(wallBins).length;
     modelReady();
-  }, undefined, err => { console.error(C.glb + ' did not load', err); C.onError?.(err); });
+  }, undefined, loadError);
 
   function modelReady() {
     buildRoute();
@@ -390,12 +414,16 @@ export function promenade(C) {
   // the same line, faint, through whatever hides it, so the whole route reads in the solid model too
   const ghostMat = new THREE.MeshBasicMaterial({ color: RED, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
   // Keep the 5 cm tube legible below one pixel in an orthographic overview.
-  const guideMat = new THREE.LineBasicMaterial({color: RED, transparent: true, opacity: 0.84, depthTest: false, depthWrite: false});
+  const guideMat = C.floorIndex
+    ? new LineMaterial({color: RED, linewidth: 1.4, transparent: true, opacity: .78, depthTest: false, depthWrite: false})
+    : new THREE.LineBasicMaterial({color: RED, transparent: true, opacity: 0.84, depthTest: false, depthWrite: false});
   const stations = [];
   let line = null, caps = [], dots = [], routeNo = 0;               // routeNo: which of C.routes is drawn
   const STEP = 0.25;                                                 // the line is laid on the floor every 25 cm
 
+  let support;
   function buildRoute() {
+    if (C.floorIndex) support ??= C.floorIndex(pickable);
     // the points as given; a leg the model has no stair or ramp for is marked on the point it leads to
     const pts = [], names = [], faces = [], gapTo = [], bands = [];
     let gapNext = false;
@@ -422,38 +450,104 @@ export function promenade(C) {
     at.push(rounded.length); rounded.push(pts[pts.length - 1]);
     const plan = new Polyline(rounded), total = plan.len[plan.len.length - 1];
     // samples every STEP along it, laid on the floor found near the given height; a missing leg is straight
-    const n = Math.ceil(total / STEP), sam = [], inGap = new Uint8Array(n + 1);
-    const gapRanges = [];
-    for (let i = 1; i < pts.length; i++) if (gapTo[i]) gapRanges.push([plan.len[at[i - 1]], plan.len[at[i]]]);
-    const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
-    rc.far = 1.1;
-    for (let j = 0; j <= n; j++) {
-      const s = j / n * total, q = plan.getPoint(j / n);
-      if (gapRanges.some(([a, b]) => s > a + 1e-6 && s < b - 1e-6)) inGap[j] = 1;
-      else if (!C.prepared) { rc.set(o.set(q.x, q.y + 0.4, q.z), down); const h = rc.intersectObjects(pickable, false)[0]; if (h) q.y = h.point.y; }
-      sam.push(q);
+    // On the registered museum walks preserve every bend, stop and gap endpoint.
+    // A continuous guide across the treads avoids jolting the walking camera.
+    const sam = [], gapRanges = [];
+    let inGap, stationIndex;
+    if (support) {
+      const flags = [];
+      stationIndex = [];
+      const add = (q, band, gap) => {
+        const hit = !gap && support(q, band);
+        if (hit && Math.abs(hit.y - q.y) < .04) q.y = hit.y;
+        flags.push(gap);
+        sam.push(q);
+      };
+      add(pts[0].clone(), bands[0], false);
+      stationIndex.push(0);
+      for (let i = 1; i < pts.length; i++) {
+        const count = Math.ceil(pts[i-1].distanceTo(pts[i]) / STEP);
+        for (let j = 1; j <= count; j++) {
+          add(pts[i-1].clone().lerp(pts[i], j/count), bands[j*2 < count ? i-1 : i], gapTo[i] && j < count);
+        }
+        stationIndex.push(sam.length - 1);
+      }
+      inGap = Uint8Array.from(flags);
+    } else {
+      const n = Math.ceil(total / STEP);
+      inGap = new Uint8Array(n + 1);
+      for (let i = 1; i < pts.length; i++) if (gapTo[i]) gapRanges.push([plan.len[at[i - 1]], plan.len[at[i]]]);
+      const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
+      rc.far = 1.1;
+      for (let j = 0; j <= n; j++) {
+        const s = j / n * total, q = plan.getPoint(j / n);
+        if (gapRanges.some(([a, b]) => s > a + 1e-6 && s < b - 1e-6)) inGap[j] = 1;
+        else if (!C.prepared) { rc.set(o.set(q.x, q.y + 0.4, q.z), down); const h = rc.intersectObjects(pickable, false)[0]; if (h) q.y = h.point.y; }
+        sam.push(q);
+      }
+      // across a missing leg, straight from the floor at one end to the floor at the other
+      for (let j = 0; j <= n; j++) {
+        if (!inGap[j] || inGap[j - 1]) continue;
+        let k = j; while (k <= n && inGap[k]) k++;
+        const a = sam[j - 1], b = sam[Math.min(k, n)];
+        for (let m = j; m < k; m++) sam[m].y = a.y + (b.y - a.y) * (m - j + 1) / (k - j + 1);
+      }
+      // eased over half a metre each way, so a stair reads as a slope and a threshold as nothing
+      const ys = sam.map(q => q.y);
+      for (let j = 0; j <= n; j++) {
+        if (inGap[j]) continue;
+        let t = 0, c = 0;
+        for (let m = Math.max(0, j - 2); m <= Math.min(n, j + 2); m++) if (!inGap[m]) { t += ys[m]; c++; }
+        sam[j].y = t / c;
+      }
     }
-    // across a missing leg, straight from the floor at one end to the floor at the other
-    for (let j = 0; j <= n; j++) {
-      if (!inGap[j] || inGap[j - 1]) continue;
-      let k = j; while (k <= n && inGap[k]) k++;
-      const a = sam[j - 1], b = sam[Math.min(k, n)];
-      for (let m = j; m < k; m++) sam[m].y = a.y + (b.y - a.y) * (m - j + 1) / (k - j + 1);
-    }
-    // eased over half a metre each way, so a stair reads as a slope and a threshold as nothing
-    const ys = sam.map(q => q.y);
-    for (let j = 0; j <= n; j++) {
-      if (inGap[j]) continue;
-      let t = 0, c = 0;
-      for (let m = Math.max(0, j - 2); m <= Math.min(n, j + 2); m++) if (!inGap[m]) { t += ys[m]; c++; }
-      sam[j].y = t / c;
-    }
+    const n = sam.length - 1;
     const lifted = sam.map(q => q.clone().setY(q.y + LIFT));
     const curve = new Polyline(lifted), len = curve.len[curve.len.length - 1];
-    const geo = new THREE.TubeGeometry(curve, Math.ceil(len / 0.15), C.routeWidth ? C.routeWidth / 2 : 0.07, 8, false);   // routeWidth: the line's width (m), 14 cm unless a page says
+    const samples = Math.ceil(len / .15);
+    const ringDistance = Float64Array.from({length:samples+1}, (_, i) => i / samples * len);
+    if (support) {
+      // Pin each station and each gap endpoint to an actual tube ring.
+      stationIndex.forEach((j, i) => {
+        if (names[i] || gapTo[i] || gapTo[i+1]) {
+          const d = curve.len[j];
+          ringDistance[Math.round(d / len * samples)] = d;
+        }
+      });
+      curve.getPointAt = (u, out) => curve.getPoint(ringDistance[Math.round(u*samples)] / len, out);
+    }
+    const geo = new THREE.TubeGeometry(curve, samples, C.routeWidth ? C.routeWidth / 2 : 0.07, 8, false);   // routeWidth: the line's width (m), 14 cm unless a page says
     // a missing leg dashed: 30 cm drawn, 30 cm left out
     const segs = geo.parameters.tubularSegments, rad = geo.parameters.radialSegments;
-    if (inGap.some(v => v)) {
+    const pairs = [], centres = [], levelsAtRing = support ? new Float32Array(segs + 1) : new Uint8Array(segs + 1);
+    if (support) {
+      const stops = stationIndex.map(j => curve.len[j]);
+      const gaps = stops.flatMap((d, i) => gapTo[i] ? [[stops[i-1], d, i]] : []);
+      let k = 0;
+      for (let i = 0; i <= segs; i++) {
+        const d = ringDistance[i], point = curve.getPointAt(i / segs);
+        while (k + 1 < stops.length && d > (stops[k] + stops[k+1]) / 2) k++;
+        const gap = gaps.find(([a,b]) => d > a && d < b);
+        if (gap) {
+          // Stretch all dashes evenly between the two landings in Exploded.
+          const [a,b,j] = gap;
+          levelsAtRing[i] = bands[j-1] + (bands[j]-bands[j-1]) * (d-a)/(b-a);
+        } else {
+          const hit = support(point.clone().setY(point.y - LIFT), bands[k]);
+          levelsAtRing[i] = hit?.level ?? bands[k];
+        }
+        centres.push(point);
+      }
+      // Split the same segments in the 3D tube and in the overview guide.
+      const I = geo.index.array, keep = [];
+      for (let i = 0; i < segs; i++) {
+        const d = (ringDistance[i] + ringDistance[i+1]) / 2;
+        if (gaps.some(([a,b]) => d > a && d < b && (d-a) % .6 >= .3)) continue;
+        pairs.push(i, i+1);
+        keep.push(...I.subarray(i*rad*6, (i+1)*rad*6));
+      }
+      geo.setIndex(keep);
+    } else if (inGap.some(v => v)) {
       const I = geo.index.array, keep = [];
       for (let t = 0; t < I.length; t += 6) {
         const seg = Math.floor(t / 6 / rad), j = Math.round((seg + 0.5) / segs * n);
@@ -466,25 +560,35 @@ export function promenade(C) {
     const attr = geo.attributes.position;
     cost = null;
     line = { curve, total: len, attr, y0: Float32Array.from({ length: attr.count }, (_, i) => attr.getY(i)), segs, ring: rad + 1,
-      ringL: new Uint8Array(segs + 1), sam, inGap };
+      ringL: levelsAtRing, sam, inGap };
+    if (support) {
+      line.distances = ringDistance;
+      line.exploded = new Polyline(centres.map((p,i) => p.clone().setY(p.y + off(levelsAtRing[i], 1))));
+    }
     names.forEach((name, i) => {
       if (!name) return;
-      const j = Math.round(plan.len[at[i]] / total * n), here = curve.len[j];
+      const j = stationIndex?.[i] ?? Math.round(plan.len[at[i]] / total * n), here = curve.len[j];
       stations.push({ name, j, here, p: sam[j].clone(), L: 0, face: faces[i] });
     });
     caps = stations.map(s => { const c = new THREE.Mesh(capGeo, capMat); c.position.copy(s.p).setY(s.p.y + 0.03); routeG.add(c); return c; });
     makeDots();
     if (C.prepared) {
       const centre = new THREE.BufferGeometry();
-      const pairs = [];
-      for (let i = 0; i < n; i++) {
+      if (!support) for (let i = 0; i < n; i++) {
         if (!inGap[i] || i % 14 < 8) pairs.push(i, i + 1);
       }
-      centre.setFromPoints(lifted).setIndex(pairs);
-      line.guide = new THREE.LineSegments(centre, guideMat);
+      centre.setFromPoints(support ? centres : lifted).setIndex(pairs);
+      if (support) {
+        line.guide = lines(centre, guideMat);
+        line.guideY = Float32Array.from(centres, p => p.y);
+        line.guidePairs = centre.index.array;
+        centre.dispose();
+      } else line.guide = new THREE.LineSegments(centre, guideMat);
       line.guide.frustumCulled = false;
       line.guide.renderOrder = 6;
       routeG.add(line.guide);
+    }
+    if (C.prepared && !support) {
       // The exported walks specify their supporting slab even where several paths overlap.
       const metres = at.map(i => curve.len[Math.round(plan.len[i] / total * n)]);
       let k = 0;
@@ -493,8 +597,11 @@ export function promenade(C) {
         while (k + 1 < metres.length && d > (metres[k] + metres[k + 1]) / 2) k++;
         line.ringL[i] = bands[k];
       }
-    } else routeLevels();
-    stations.forEach(s => { s.L = ringAt(s.here / line.total); });
+    } else if (!C.prepared) routeLevels();
+    stations.forEach(s => {
+      const ring = ringAt(s.here / line.total);
+      s.L = support ? support(s.p, Math.round(ring))?.level ?? Math.round(ring) : ring;
+    });
     applyExplode();
     api.line = line; api.stations = stations; api.SEQ = SEQ;
   }
@@ -519,7 +626,14 @@ export function promenade(C) {
         for (let v = i * line.ring; v < (i + 1) * line.ring; v++) line.attr.setY(v, line.y0[v] + d);
       }
       line.attr.needsUpdate = true;
-      if (line.guide) {
+      if (line.guidePairs) {
+        const data = line.guide.geometry.attributes.instanceStart.data;
+        for (let j = 0; j < line.guidePairs.length; j++) {
+          const ring = line.guidePairs[j];
+          data.array[3*j+1] = line.guideY[ring] + off(line.ringL[ring]);
+        }
+        data.needsUpdate = true;
+      } else if (line.guide) {
         const pos = line.guide.geometry.attributes.position;
         for (let j = 0; j < pos.count; j++) {
           const dy = off(ringAt(j / (pos.count - 1)));
@@ -612,6 +726,7 @@ export function promenade(C) {
   }
   // back to the overview: from a station, it turns axonometric where it stands, then flies out
   function toOverview() {
+    if (C.smooth) touched = false;
     if (camera !== ortho) { camAnim = null; setOrtho({ pos: camera.position.clone(), tgt: controls.target.clone(), zoom: 2 / perspH() }); }
     ghostMat.visible = true;
     flyTo(overview());
@@ -628,7 +743,24 @@ export function promenade(C) {
   const WALK = 6, WALK_MIN = 1.2, WALK_MAX = 8, AHEAD = 4, BLEND = 600;
   // the eye on the line at s metres along it; its level's lift averaged over the 6 m round it, so a change of level in
   // the exploded view is a slope, not a jump
+  // The separated walk has its own arc length. Traverse a level change on the
+  // drawn connector itself, without averaging a storey drop into either deck.
+  function walkDistance(s, from, to) {
+    let lo = 0, hi = from.length - 1;
+    while (hi-lo > 1) {
+      const m = (lo+hi) >> 1;
+      if (from[m] < s) lo = m; else hi = m;
+    }
+    return THREE.MathUtils.mapLinear(s, from[lo], from[hi], to[lo], to[hi]);
+  }
   function eyeOn(s, out) {
+    if (line.exploded) {
+      const path = exTo ? line.exploded : line.curve;
+      const distance = exTo ? walkDistance(s, line.distances, path.len) : s;
+      path.getPoint(THREE.MathUtils.clamp(distance / path.len.at(-1), 0, 1), out);
+      out.y += EYE - LIFT;
+      return out;
+    }
     const T = line.total, n = line.segs, ds = T / n, W = 3;
     line.curve.getPoint(Math.min(1, Math.max(0, s / T)), out);
     // each ring of the tube stands for ds of the line; its lift counts by how much of [s - W, s + W] it covers
@@ -671,9 +803,11 @@ export function promenade(C) {
     const f = (q - cost.c[lo]) / ((cost.c[hi] - cost.c[lo]) || 1); return (lo + Math.min(1, Math.max(0, f))) / cost.n * cost.T; };
   function walkTo(s0, to, d) {                                      // s0: where on the line the walk starts
     if (!cost) cost = walkCost();
-    const q0 = costAt(s0), q1 = costAt(to.here);
+    const separated = exTo && line.exploded;
+    const distance = s => separated ? walkDistance(s, line.distances, separated.len) : costAt(s);
+    const q0 = distance(s0), q1 = distance(to.here);
     const maxSeconds = C.prepared ? 16 : WALK_MAX;
-    camAnim = { walk: true, q0, q1, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
+    camAnim = { walk: true, q0, q1, separated, s: s0, dir: Math.sign(to.here - s0), end: eyeView(to, d),
       dur: Math.min(maxSeconds, Math.max(WALK_MIN, Math.abs(q1 - q0) / WALK)) * 1000, t0: performance.now(), tl: performance.now(),
       p0: camera.position.clone(), fov0: camera.fov, look: controls.target.clone().sub(camera.position).normalize() };
     need();
@@ -690,7 +824,8 @@ export function promenade(C) {
   function walkStep(A, now) {
     // Bound catch-up after an expensive frame or a background tab.
     const el = C.prepared ? (A.elapsed = (A.elapsed || 0) + Math.min(40, Math.max(0, now - A.tl))) : now - A.t0;
-    const k = Math.min(1, el / A.dur), s = A.s = sAt(A.q0 + (A.q1 - A.q0) * ease(k));
+    const k = Math.min(1, el / A.dur), q = A.q0 + (A.q1 - A.q0) * ease(k);
+    const s = A.s = A.separated ? walkDistance(q, A.separated.len, line.distances) : sAt(q);
     const dt = Math.min(C.prepared ? 0.04 : 0.1, Math.max(0.001, (now - A.tl) / 1000)); A.tl = now;
     if (A.yaw === undefined) [A.yaw, A.pitch] = angles(A.look);
     const [yE, pE] = angles(wD.copy(A.end.tgt).sub(A.end.pos));
@@ -710,7 +845,7 @@ export function promenade(C) {
       const w1 = sstep(1 - (A.dur - el) / Math.min(1500, A.dur * 0.5));   // into the station's view over the last 1.5 s
       if (A.yT !== undefined) { yT = A.yT + wrap(yE - A.yT) * w1; pT = A.pT + (pE - A.pT) * w1; }
       const w0 = 1 - sstep(el / BLEND);
-      wP.lerp(A.p0, w0).lerp(A.end.pos, sstep(1 - (A.dur - el) / BLEND));
+      if (!A.separated) wP.lerp(A.p0, w0).lerp(A.end.pos, sstep(1 - (A.dur - el) / BLEND));
     } else wP.copy(A.end.pos);
     const g = 1 - Math.exp(-dt / 0.2), lim = TURN * dt;
     const dy = wrap(yT - A.yaw), dp = pT - A.pitch;
@@ -790,8 +925,16 @@ export function promenade(C) {
   nextBtn.addEventListener('click', () => (step === -1 ? goStep(0) : goStep((step + 1) % SEQ.length)));
   // the page opens on the building alone: the promenade and its stations come with the Promenade button
   routeG.visible = false; box.hidden = true; routeBtn.classList.remove('active');
+  let restoreWalls;
   routeBtn.addEventListener('click', () => {
     routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
+    if (C.smooth) {
+      routeBtn.setAttribute('aria-pressed', String(routeG.visible));
+      if (routeG.visible) {
+        restoreWalls = wallGroups[0].visible;
+        setWalls(false);
+      } else if (restoreWalls !== undefined) setWalls(restoreWalls);
+    }
     if (C.prepared) {
       document.getElementById('routes').hidden = !routeG.visible;
       document.getElementById('steps').hidden = !routeG.visible;
@@ -815,8 +958,14 @@ export function promenade(C) {
   routeBtns.forEach(b => { b.classList.toggle('active', +b.dataset.r === routeNo); b.addEventListener('click', () => setRoute(+b.dataset.r)); });
   // Walls: the walls and glass, hidden when the page opens (the button is turned off once the model has none)
   const wallsBtn = document.getElementById('tWalls');
-  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach((g, i) => { g.visible = !on || (i > 0 && C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on); need(); }
-  if (wallsBtn) wallsBtn.addEventListener('click', () => setWalls(!wallGroups[0].visible));
+  function setWalls(on) { wallGroups.forEach(g => { g.visible = on; }); bareGroups.forEach((g, i) => { g.visible = !on || (i > 0 && C.exposedWallHeights && ex > 0.01); }); if (wallsBtn) wallsBtn.classList.toggle('active', on);
+    if (C.smooth) wallsBtn?.setAttribute('aria-pressed', String(on));
+    need();
+  }
+  if (wallsBtn) wallsBtn.addEventListener('click', () => {
+    restoreWalls = undefined;
+    setWalls(!wallGroups[0].visible);
+  });
   /* Black, the page's own look (on a page with a Line button, #tLine): the building inverted, black with thin white
      edges, on the same white page with the promenade still red, as an ink drawing. Line turns it back to the white model
      with grey lines, and is underlined while it is. Every face and line takes its colour from MAT, so the swap is only a
@@ -833,9 +982,23 @@ export function promenade(C) {
       MAT.glass.opacity = on ? 0.55 : glassOpacity;
       lineBtn.classList.toggle('active', !on); need();
     }
-    lineBtn.addEventListener('click', () => setInk(lineBtn.classList.contains('active')));
-    setInk(true);                                                    // black from the first frame
-    api.setInk = setInk;
+    if (C.smooth) {
+      const buttons = document.querySelectorAll('#styles button');
+      const select = id => {
+        setInk(id === 'tInk');
+        studio.setSmooth(id === 'tSmooth');
+        buttons.forEach(b => {
+          b.classList.toggle('active', b.id === id);
+          b.setAttribute('aria-pressed', String(b.id === id));
+        });
+      };
+      buttons.forEach(b => b.addEventListener('click', () => select(b.id)));
+      api.setInk = on => select(on ? 'tInk' : 'tLine');
+    } else {
+      lineBtn.addEventListener('click', () => setInk(lineBtn.classList.contains('active')));
+      setInk(true);
+      api.setInk = setInk;
+    }
   }
   updateSteps();
   let touched = false;
@@ -848,7 +1011,11 @@ export function promenade(C) {
     renderer.setSize(w, h, false);
     persp.aspect = w / h; persp.updateProjectionMatrix();
     ortho.left = -w / h; ortho.right = w / h; ortho.updateProjectionMatrix();
-    if (C.prepared && api.ready && current < 0 && !touched && !camAnim) setOrtho(axoFit(exTo));
+    if (C.prepared && api.ready && current < 0 && !touched) {
+      if (!camAnim) setOrtho(axoFit(exTo));
+      else if (C.smooth && camAnim.to?.ortho) camAnim.to = axoFit(exTo);
+    }
+    if (C.floorIndex) guideMat.resolution.set(w, h);
     const pr = renderer.getPixelRatio(); MAT.edge.resolution.set(w * pr, h * pr); MAT.groundEdge.resolution.set(w * pr, h * pr);
     need();
   }
@@ -936,6 +1103,7 @@ export function promenade(C) {
     if (!dirty) return;
     dirty = false;
     lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.zoom * 1000 + camera.fov;
+    studio?.beforeRender(ex > 0.01);
     updateSils();
     if (line?.guide) line.guide.visible = camera === ortho && ghostMat.visible;
     renderer.render(scene, camera);
