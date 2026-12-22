@@ -6,6 +6,27 @@ import { routes } from '../works/mercedes-benz-museum/promenade.js';
 const read = name => readFileSync(new URL('../' + name, import.meta.url));
 const url = 'works/mercedes-benz-museum';
 
+// Existing contact fixtures are in the original study coordinates.
+const factor = 4.316 / 4.360;
+
+test('The complete registered building and all slope markers are available from the museum', () => {
+  assert.ok(read(url+'.html').toString().includes('href="mercedes-benz-museum/model.html"'));
+  const data = read('works/mercedes-model/scale-slopes/museum-4360.glb');
+  const gl = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+  assert.equal(gl.nodes.length, 87);
+  const markers = JSON.parse(read(url+'/slopes.json'));
+  const ids = new Set(gl.nodes.map(n => n.extras.piece));
+  assert.equal(ids.size, 87);
+  for (const node of gl.nodes) assert.deepEqual(node.scale, [factor, 1, factor]);
+  assert.equal(markers.length, 9);
+  assert.equal(markers.filter(m => m.pdf !== undefined).length, 3);
+  for (const marker of markers) assert.ok(ids.has(marker.part) && marker.line.length > 1);
+  for (const file of ['model.js', 'model.html']) {
+    const source = read(url+'/'+file).toString();
+    assert.ok(!/outputs\/|data:image\/jpeg|\/Users\//.test(source));
+  }
+});
+
 test('The Index and the museum viewer use the current files', () => {
   const index = read('index.html').toString().replace(/<!--[\s\S]*?-->/g, '');
   assert.ok(index.includes('href="' + url + '.html"'));
@@ -84,7 +105,7 @@ test('Both walks enter via the revolving door and reach the lift directly', () =
       length += Math.hypot(east - x, south - y);
     }
     assert.ok(length < 34);
-    assert.ok(foyer.some(([x, , y]) => Math.hypot(x + 29.62, y + 12.64) < .1));
+    assert.ok(foyer.some(([x, , y]) => Math.hypot(x + 29.62*factor, y + 12.64*factor) < .1));
     assert.equal(foyer.at(-1)[3], 'Atrium lift');
   }
 });
@@ -99,9 +120,9 @@ test('The E1 web mesh omits the curved screen and keeps both wall returns', () =
   const start = end + 8 + gl.bufferViews[pos.bufferView].byteOffset;
   const ys = [];
   for (let i = 0; i < pos.count; i++) {
-    const x = data.readFloatLE(start + 12*i);
+    const x = data.readFloatLE(start + 12*i)/factor;
     const z = data.readFloatLE(start + 12*i + 4);
-    const y = -data.readFloatLE(start + 12*i + 8);
+    const y = -data.readFloatLE(start + 12*i + 8)/factor;
     if (x < -23 && z > 5.63 && y > 4) ys.push(y);
   }
   assert.ok(ys.some(y => y < 6) && ys.some(y => y > 23));
@@ -120,7 +141,7 @@ test('The join over Collection 3 is drawn only when E5 and E6 separate', () => {
     const count = gl.accessors[indices].count / 2;
     const near = (i, p) => {
       const at = pos + data.readUInt16LE(idx + 2*i)*12;
-      return p.every((v, k) => Math.abs(data.readFloatLE(at + 4*k) - v) < .002);
+      return p.every((v, k) => Math.abs(data.readFloatLE(at + 4*k) - v*(k === 1 ? 1 : factor)) < .002);
     };
     const a = [26.611,31.7,5.039], b = [35.303,31.7,6.686];
     let found = false;
@@ -145,7 +166,7 @@ test('Entrance and Preshow keep wall contacts while the atrium face stays clear'
     const pos = offset(attributes.POSITION), idx = offset(indices);
     const point = i => {
       const at = pos + data.readUInt16LE(idx + 2*i)*12;
-      return [data.readFloatLE(at), data.readFloatLE(at+4), -data.readFloatLE(at+8)];
+      return [data.readFloatLE(at)/factor, data.readFloatLE(at+4), -data.readFloatLE(at+8)/factor];
     };
     const count = gl.accessors[indices].count / 2 - node.extras.explodedPairs;
     let contact = false;

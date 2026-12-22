@@ -2073,4 +2073,11 @@ const finish = [
 [-24.19,11.34,20.849,null,2],
 [-24.0,11.34,20.48,"Mythos 7 · Races and Records",2]
 ];
-export const routes = [mythos, collection].map(path => ({route: [...start, ...path, ...finish]}));
+// X and Z follow the same horizontal registration as the packed mesh.
+const planScale = 4.316 / 4.360;
+function register(row) {
+  if (row === "gap") return row;
+  const [east, elevation, south, station, level] = row;
+  return [east * planScale, elevation, south * planScale, station, level];
+}
+export const routes = [mythos, collection].map(path => ({route: [...start, ...path, ...finish].map(register)}));

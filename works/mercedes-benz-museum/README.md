@@ -1,6 +1,10 @@
 # Mercedes-Benz Museum · The Two Promenades
 
-The Index links to `works/mercedes-benz-museum.html`. This directory holds the two files it loads for the museum. The page shares the promenade stylesheet and viewer in `works/corbusier/` and uses Three.js 0.160.0 from jsDelivr. Serve the repository over HTTP. The browser needs WebGL and network access to the CDN.
+The Index links to `works/mercedes-benz-museum.html`. The 3D Model link opens `mercedes-benz-museum/model.html` with the full 87-piece `../mercedes-model/scale-slopes/museum-4360.glb` study, independent layer controls and nine slope checks. Coordinates in `slopes.json` are registered metres, Z up. The three red marks compare measured slopes with sections on PDF pp. 56–57. The six gold marks show unresolved readings. The full study uses the local Three.js build and carries no book images.
+
+The promenade export and both walks use the same 4.316 / 4.360 horizontal factor as the full model. It is baked into the packed positions and applied to route coordinates on import. Elevations are unchanged. The contact checker transforms the packed positions back to the original fixture coordinates.
+
+The promenade page shares the promenade stylesheet and viewer in `works/corbusier/` and uses Three.js 0.160.0 from jsDelivr. Serve the repository over HTTP. The browser needs WebGL and network access to the CDN.
 
 ## Scope
 

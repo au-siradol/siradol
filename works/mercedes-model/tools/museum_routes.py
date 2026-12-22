@@ -158,7 +158,14 @@ def build():
         print(name,len(rows),len(probes),'max grid distance',d.max(),probes[np.argmax(d)])
         assert d.max()<.20
         lines.append('const '+name+' = [\n'+',\n'.join(json.dumps(a,ensure_ascii=False,separators=(',',':')) for a in rows)+'\n];')
-    lines.append('export const routes = [mythos, collection].map(path => ({route: [...start, ...path, ...finish]}));')
+    lines.append('''// X and Z follow the same horizontal registration as the packed mesh.
+const planScale = 4.316 / 4.360;
+function register(row) {
+  if (row === "gap") return row;
+  const [east, elevation, south, station, level] = row;
+  return [east * planScale, elevation, south * planScale, station, level];
+}
+export const routes = [mythos, collection].map(path => ({route: [...start, ...path, ...finish].map(register)}));''')
     (root/'works/mercedes-benz-museum/promenade.js').write_text('\n'.join(lines)+'\n')
 
 if __name__=='__main__':

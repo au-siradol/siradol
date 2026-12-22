@@ -247,6 +247,8 @@ for (level,kind),pieces in sorted(bins.items()):
         pieces.append((lines,np.empty((0,3),int),np.arange(len(lines)).reshape(-1,2),np.empty((0,2),int)))
     v=np.concatenate([p[0] for p in pieces]).astype('<f4')
     assert len(v)<65535 and np.isfinite(v).all()
+    # Calibrate at the final packing step so contacts and strokes move together.
+    v[:, [0, 2]] *= 4.316 / 4.360
     pos=pack(v,True)
     offset=np.cumsum([0]+[len(p[0]) for p in pieces])
     primitives=[]

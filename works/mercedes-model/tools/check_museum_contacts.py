@@ -28,7 +28,9 @@ def load_glb(path):
  result={}
  for n in g['nodes']:
   p,e=g['meshes'][n['mesh']]['primitives']
-  v=arr(p['attributes']['POSITION']).reshape(-1,3)
+  # Compare in the source solids' original plan coordinates.
+  v=arr(p['attributes']['POSITION']).reshape(-1,3).astype(float)
+  v[:, [0, 2]] /= 4.316 / 4.360
   f=arr(p['indices']).reshape(-1,3)
   pairs=arr(e['indices']).reshape(-1,2)
   extra=n['extras'].get('explodedPairs',0)
