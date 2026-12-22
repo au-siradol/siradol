@@ -35,7 +35,7 @@ function footprint(geometry) {
   return plane;
 }
 
-export function smooth({ model, detail, renderer, scene, levels, wallGroups, pickable, MAT, lines, exposedEdges, addSil }) {
+export function smooth({ model, entrance, renderer, scene, levels, wallGroups, pickable, MAT, lines, exposedEdges, addSil }) {
   const plaster = new THREE.MeshStandardMaterial({
     color: 0xf6f6f4, roughness: 1, side: THREE.DoubleSide, shadowSide: THREE.BackSide
   });
@@ -76,20 +76,24 @@ export function smooth({ model, detail, renderer, scene, levels, wallGroups, pic
     mount(node, geometry, piece === 94 ? 9 : level, layer);
   });
 
-  // The supplemental lobby and edges are already registered in world metres.
-  for (const node of detail.scene.children) {
-    const { level, layer, explodedOnly, piece } = node.userData;
-    if (node.isMesh && piece === 1) mount(node, node.geometry, level, layer);
-    if (!node.isLineSegments) continue;
-    const edge = lines(node.geometry, MAT.edge);
-    if (node.userData.solidOnly) assembled.push(edge);
-    if (explodedOnly) {
-      edge.visible = false;
-      exposedEdges.push(edge);
+  // Only the E1 replacement is required for Smooth. Ink linework can
+  // arrive after the floors have already been separated.
+  const lobby = entrance.scene.children.find(n => n.isMesh && n.userData.piece === 1);
+  if (!lobby) throw Error('Missing Smooth entrance');
+  mount(lobby, lobby.geometry, 1, 'body');
+  function mountInk(detail, exploded) {
+    for (const node of detail.scene.children) {
+      if (!node.isLineSegments) continue;
+      const { level, layer, explodedOnly, solidOnly } = node.userData;
+      const edge = lines(node.geometry, MAT.edge);
+      if (solidOnly) assembled.push(edge);
+      if (explodedOnly) {
+        edge.visible = exploded;
+        exposedEdges.push(edge);
+      }
+      target(layer, level).add(edge);
     }
-    target(layer, level).add(edge);
   }
-  if (!pickable.some(mesh => mesh.userData.piece === 1)) throw Error('Missing Smooth entrance');
 
   studio.add(new THREE.HemisphereLight(0xfffdf9, 0xa4a19e, .82));
   for (const [x, y, z, power, color] of [
@@ -143,5 +147,5 @@ export function smooth({ model, detail, renderer, scene, levels, wallGroups, pic
     lastWalls = walls;
   }
   setSmooth(true);
-  return { setSmooth, beforeRender };
+  return { setSmooth, beforeRender, mountInk };
 }

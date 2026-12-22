@@ -212,8 +212,9 @@ export function promenade(C) {
   const loadError = err => { console.error(C.glb + ' did not load', err); C.onError?.(err); };
   if (C.smooth) {
     controls.enabled = false;
-    Promise.all([loader.loadAsync(C.glb), loader.loadAsync(C.detail)]).then(([model, detail]) => {
-      studio = C.smooth({ model, detail, renderer, scene, levels, wallGroups, pickable, MAT, lines, exposedEdges, addSil });
+    const source = C.modelBytes.then(bytes => bytes ? loader.parseAsync(bytes, '') : loader.loadAsync(C.glb));
+    Promise.all([source, loader.loadAsync(C.entrance)]).then(([model, entrance]) => {
+      studio = C.smooth({ model, entrance, renderer, scene, levels, wallGroups, pickable, MAT, lines, exposedEdges, addSil });
       setWalls(true);
       modelReady();
       controls.enabled = true;
@@ -377,7 +378,7 @@ export function promenade(C) {
   }, undefined, loadError);
 
   function modelReady() {
-    buildRoute();
+    if (!C.smooth) buildRoute();
     api.ready = true;
     if (current < 0 && !touched) setOrtho(axoFit(exTo));             // the opening view: the whole model, in axonometric
     need();
@@ -927,6 +928,7 @@ export function promenade(C) {
   routeG.visible = false; box.hidden = true; routeBtn.classList.remove('active');
   let restoreWalls;
   routeBtn.addEventListener('click', () => {
+    if (C.smooth && !line) buildRoute();
     routeG.visible = !routeG.visible; routeBtn.classList.toggle('active', routeG.visible);
     if (C.smooth) {
       routeBtn.setAttribute('aria-pressed', String(routeG.visible));
@@ -971,7 +973,7 @@ export function promenade(C) {
      with grey lines, and is underlined while it is. Every face and line takes its colour from MAT, so the swap is only a
      change of colours there (and the Savoye walls' own copy of MAT.solid). A page without the button stays white. */
   const lineBtn = document.getElementById('tLine');
-  if (lineBtn) {
+  if (lineBtn || C.smooth) {
     const INK = { solid: 0x111111, columns: 0x111111, edge: 0xe8e8e8, ground: 0xdcdedf, groundEdge: 0xa9acae, glass: 0x3a3d40 };
     const PAPER = {}; for (const k in INK) PAPER[k] = MAT[k].color.getHex();
     const glassOpacity = MAT.glass.opacity;
@@ -980,11 +982,32 @@ export function promenade(C) {
       for (const k in pal) MAT[k].color.setHex(pal[k]);
       if (wallMaterial !== MAT.solid) wallMaterial.color.setHex(pal.solid);
       MAT.glass.opacity = on ? 0.55 : glassOpacity;
-      lineBtn.classList.toggle('active', !on); need();
+      lineBtn?.classList.toggle('active', !on); need();
     }
     if (C.smooth) {
       const buttons = document.querySelectorAll('#styles button');
-      const select = id => {
+      const ink = document.getElementById('tInk');
+      let loaded = false, requested;
+      const select = async id => {
+        requested = id;
+        if (id === 'tInk' && !loaded) {
+          if (ink.disabled) return;
+          ink.disabled = true;
+          ink.setAttribute('aria-busy', 'true');
+          try {
+            const detail = await loader.loadAsync(C.detail);
+            studio.mountInk(detail, ex > .01);
+            loaded = true;
+          } catch (error) {
+            console.error(error);
+            if (requested === id) C.onInkError?.();
+            return;
+          } finally {
+            ink.disabled = false;
+            ink.removeAttribute('aria-busy');
+          }
+          if (requested !== id) return;
+        }
         setInk(id === 'tInk');
         studio.setSmooth(id === 'tSmooth');
         buttons.forEach(b => {
@@ -993,7 +1016,7 @@ export function promenade(C) {
         });
       };
       buttons.forEach(b => b.addEventListener('click', () => select(b.id)));
-      api.setInk = on => select(on ? 'tInk' : 'tLine');
+      api.setInk = on => select(on ? 'tInk' : 'tSmooth');
     } else {
       lineBtn.addEventListener('click', () => setInk(lineBtn.classList.contains('active')));
       setInk(true);

@@ -5,6 +5,7 @@ All lengths here are metres. No legacy vertex positions are used.
 """
 from collections import defaultdict
 from hashlib import sha256
+import gzip
 import json
 import struct
 
@@ -169,6 +170,9 @@ def outlines(parts):
 
 def build():
     raw = TARGET.read_bytes()
+    # Static hosting need not serve GLB with Content-Encoding. Keep a
+    # byte-identical fallback for browsers without streaming gzip support.
+    TARGET.with_suffix('.glb.gz').write_bytes(gzip.compress(raw, compresslevel=6, mtime=0))
     parts = list(pieces(raw))
     binary = bytearray()
     doc = dict(asset=dict(version='2.0', extras=dict(source=TARGET.name, sha256=sha256(raw).hexdigest())),
@@ -192,10 +196,20 @@ def build():
         doc['nodes'].append(dict(name=name, mesh=j, extras=extras))
         doc['meshes'].append(dict(primitives=[prim]))
 
+    def save(target):
+        doc['buffers'] = [dict(byteLength=len(binary))]
+        header = json.dumps(doc, separators=(',', ':')).encode()
+        header += b' '*(-len(header)%4)
+        target.write_bytes(struct.pack('<4sIIII', b'glTF', 2, len(header)+len(binary)+28, len(header), 0x4e4f534a)
+                           + header + struct.pack('<II', len(binary), 0x004e4942) + binary)
+
     v, f = next(p[-2:] for p in parts if p[0] == 1)
     pos, normal, idx = shade(v, f, np.ones(3))
     add('Entrance', dict(mode=4, attributes=dict(POSITION=write(pos), NORMAL=write(normal)), indices=write(idx, True)),
         piece=1, level=1, layer='body')
+    save(TARGET.with_name('smooth-entrance.glb'))
+    binary.clear()
+    doc.update(scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[])
     bins = outlines(parts)
     count = 0
     # In Solid, coincident storey lines are drawn once. In Exploded
@@ -226,11 +240,7 @@ def build():
         suffix = '-exposed' if not whole else '-assembled' if not apart else ''
         add(f'E{level}-{layer}{suffix}', dict(mode=1, attributes=dict(POSITION=write(lines))),
             level=int(level), layer=layer, explodedOnly=not whole, solidOnly=not apart)
-    doc['buffers'] = [dict(byteLength=len(binary))]
-    header = json.dumps(doc, separators=(',', ':')).encode()
-    header += b' '*(-len(header)%4)
-    OUTPUT.write_bytes(struct.pack('<4sIIII', b'glTF', 2, len(header)+len(binary)+28, len(header), 0x4e4f534a)
-                       + header + struct.pack('<II', len(binary), 0x004e4942) + binary)
+    save(OUTPUT)
     print(len(parts), 'pieces,', count, 'edge pairs,', len(binary), 'bytes')
 
 

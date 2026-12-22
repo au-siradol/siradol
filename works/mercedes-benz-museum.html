@@ -7,16 +7,13 @@
 <title>Mercedes-Benz Museum: the Two Promenades</title>
 <link rel="stylesheet" href="corbusier/promenade.css?v=20261211">
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
-<!-- everything the model needs starts loading at once, rather than one after another -->
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="mercedes-benz-museum/museum-smooth.glb" as="fetch" crossorigin>
-<link rel="preload" href="mercedes-benz-museum/smooth-detail.glb" as="fetch" crossorigin>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+{ "imports": { "three": "./vendor/three-0.160.0/build/three.module.min.js", "three/addons/": "./vendor/three-0.160.0/examples/jsm/" } }
 </script>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
-<link rel="modulepreload" href="corbusier/viewer.js?v=20261222-smooth">
-<link rel="modulepreload" href="mercedes-benz-museum/smooth.js">
+<link rel="modulepreload" href="vendor/three-0.160.0/build/three.module.min.js">
+<link rel="modulepreload" href="corbusier/viewer.js?v=20261222-fast">
+<link rel="modulepreload" href="mercedes-benz-museum/smooth.js?v=2">
+<link rel="preload" href="mercedes-benz-museum/smooth-entrance.glb" as="fetch" crossorigin>
 <style>
 canvas#view.smooth {
   background: radial-gradient(ellipse 95% 90% at 43% 100%, #e6e5e2, #c6c6c6 46%, transparent),
@@ -85,7 +82,6 @@ body.study-page .seg[hidden], body.study-page .panels[hidden] { display: none; }
       </div>
       <div class="seg" id="styles" role="group" aria-label="Model style">
         <button type="button" id="tSmooth" class="active" aria-pressed="true">Smooth</button>
-        <button type="button" id="tLine" aria-pressed="false">Line</button>
         <button type="button" id="tInk" aria-pressed="false">Ink</button>
       </div>
     </div>
@@ -96,26 +92,47 @@ body.study-page .seg[hidden], body.study-page .panels[hidden] { display: none; }
 <script type="module">
 const status = document.getElementById('status');
 const onError = () => { status.textContent = 'Unable to load the museum. Check your connection and WebGL, then reload.'; };
+// Start transfer and inflation in parallel with the local modules. Some
+// servers already decode .gz files when serving them with Content-Encoding.
+const glb = 'mercedes-benz-museum/museum-smooth.glb';
+async function loadModel() {
+  if ('DecompressionStream' in window) {
+    try {
+      const response = await fetch(glb + '.gz');
+      if (!response.ok) throw Error(response.status);
+      const body = response.headers.get('Content-Encoding') === 'gzip' ? response.body
+        : response.body.pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(body).arrayBuffer();
+    } catch (error) { console.warn('Using original Smooth GLB', error); }
+  }
+  return null;
+}
+const modelBytes = loadModel();
 try {
   const [{ promenade }, { routes }, { smooth }, { floorIndex }] = await Promise.all([
-    import('./corbusier/viewer.js?v=20261222-smooth'),
+    import('./corbusier/viewer.js?v=20261222-fast'),
     import('./mercedes-benz-museum/promenade.js?v=4360-1'),
-    import('./mercedes-benz-museum/smooth.js'),
+    import('./mercedes-benz-museum/smooth.js?v=2'),
     import('./mercedes-benz-museum/smooth-walk.js')
   ]);
   document.querySelector('.panels').addEventListener('click', () => {
+    status.hidden = true;
     const key = document.getElementById('key');
     key.hidden = !document.getElementById('tRoute').classList.contains('active');
     key.lastElementChild.textContent = document.querySelector('[data-r="1"]').classList.contains('active')
       ? 'Lift and unverified link from Collection 5 to Mythos 6' : 'Lift from E1 to E8';
   });
   promenade({
-    glb: 'mercedes-benz-museum/museum-smooth.glb',
+    glb, modelBytes, entrance: 'mercedes-benz-museum/smooth-entrance.glb',
     smooth, floorIndex, detail: 'mercedes-benz-museum/smooth-detail.glb',
     prepared: true, routes, breaks: [4, 9, 16, 21, 25, 30, 35, 40, 45], gap: 9, top: 50,
     overview: { elevation: 28, pos: [158, 116, -122], tgt: [0, 22, 0] },
     look: 6, routeWidth: 0.05,
     onReady() { status.hidden = true; document.querySelector('.panels').hidden = false; },
+    onInkError() {
+      status.textContent = 'Ink unavailable. Select Ink to retry.';
+      status.hidden = false;
+    },
     onError
   });
 } catch (error) { console.error(error); onError(); }

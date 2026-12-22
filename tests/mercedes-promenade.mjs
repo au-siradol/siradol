@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { routes } from '../works/mercedes-benz-museum/promenade.js';
@@ -262,6 +263,20 @@ function registered(file) {
   return { gl, meshes };
 }
 
+test('Smooth opens from local assets and defers Ink without changing model bytes', () => {
+  const page = read(url+'.html').toString();
+  assert.ok(!page.includes('id="tLine"') && !page.includes('cdn.jsdelivr.net'));
+  assert.ok(page.includes('id="tSmooth"') && page.includes('id="tInk"'));
+  assert.ok(!/<link[^>]+smooth-detail/.test(page));
+  const model = read(url+'/museum-smooth.glb'), packed = read(url+'/museum-smooth.glb.gz');
+  assert.ok(gunzipSync(packed).equals(model));
+  const lobby = registered('smooth-entrance.glb');
+  assert.equal(lobby.gl.asset.extras.sha256, createHash('sha256').update(model).digest('hex'));
+  assert.deepEqual(lobby.meshes.map(m=>m.userData.piece), [1]);
+  assert.ok(packed.length + read(url+'/smooth-entrance.glb').length < 5_000_000);
+  assert.ok(registered('smooth-detail.glb').meshes.every(m=>!m.geometry.index));
+});
+
 test('Smooth detail and exposed cuts belong to the current registered museum', () => {
   const {gl,meshes} = registered('smooth-detail.glb');
   assert.equal(gl.asset.extras.sha256, createHash('sha256').update(read(url+'/museum-smooth.glb')).digest('hex'));
@@ -292,7 +307,7 @@ test('Smooth detail and exposed cuts belong to the current registered museum', (
 test('Both solid walks have support on displayed Smooth, including the opened lobby', t => {
   const body = registered('museum-smooth.glb').meshes.filter(({userData:m}) =>
     !['wall','roof','shaft','glass','core'].includes(m.role) && ![1,89,90,91,92].includes(m.piece));
-  body.push(registered('smooth-detail.glb').meshes.find(o=>o.userData.piece === 1));
+  body.push(registered('smooth-entrance.glb').meshes.find(o=>o.userData.piece === 1));
   const pick = floorIndex(body);
   for (const {route} of routes) {
     for (const row of route.filter(e=>e!=='gap' && e[3])) {

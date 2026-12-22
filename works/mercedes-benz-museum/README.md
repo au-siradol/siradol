@@ -2,11 +2,11 @@
 
 The Index links to `works/mercedes-benz-museum.html`. The promenade and linked model viewer both open `museum-smooth.glb`. The separate slope review uses the original `../mercedes-model/scale-slopes/museum-4360.glb` study and its nine checks. The three red marks compare measured slopes with sections on PDF pp. 56–57. Six gold marks show unresolved readings.
 
-The promenade uses Three.js 0.160.0 from jsDelivr. Serve the repository over HTTP with WebGL and network access to the CDN. The shared viewer in `works/corbusier/` opts into museum-specific loading, shading and floor registration only when the page supplies them.
+Serve the repository over HTTP in a WebGL browser. The promenade loads Three.js and its six add-ons locally from `works/vendor/three-0.160.0/` (npm package `three@0.160.0`, MIT license included). The first view streams the lossless `museum-smooth.glb.gz` and the E1 opening. If streaming decompression is unavailable, the original GLB is used. The shared viewer in `works/corbusier/` opts into museum-specific loading, shading and floor registration only when the page supplies them.
 
 ## Display model
 
-The source is scene 01 of `Museum-E0-Roof.blend`. World coordinates in metres are (east, elevation, south). The browser applies the horizontal registration 4.316 / 4.360 once via the Smooth node matrices. The routes apply it once on import. The supplement `smooth-detail.glb` already uses registered metres and identifies the exact Smooth source by SHA-256.
+The source is scene 01 of `Museum-E0-Roof.blend`. World coordinates in metres are (east, elevation, south). The browser applies the horizontal registration 4.316 / 4.360 once via the Smooth node matrices. The routes apply it once on import. Both supplements already use registered metres and identify the exact Smooth source by SHA-256.
 
 The promenade includes E0 and Z0. It omits the same four extensions (89–92) hidden in the opening Smooth view. Walls controls the outer walls, roof and atrium light. The exhibition installations and a complete glazed facade are outside the model. Six constant-section cores and shafts separate at the storey elevations. Each ramp, Twist and stair moves as a unit. The 9 m spacing in Exploded is a display setting.
 
@@ -14,7 +14,7 @@ The web copy omits the curved entrance glazing fused to the E1 deck. The two sid
 
 ## Selective edges
 
-The supplement contains just the opened E1 mesh and linework. The generator welds the Smooth normal fans by position, extracts creases at 20°, tests adjoining top faces and soffits for continuous joins, clips lines inside the cores and intersects the floor triangles with the core profiles. Exposed storey cuts appear only when the levels separate. Line and Ink also trace visible silhouettes as the camera moves. The older `mercedes-benz-museum.glb` is retained for regression checks only.
+The page loads the opened E1 mesh from `smooth-entrance.glb` at startup and requests `smooth-detail.glb` only on the first selection of Ink. The generator welds the Smooth normal fans by position, extracts creases at 20°, tests adjoining top faces and soffits for continuous joins, clips lines inside the cores and intersects the floor triangles with the core profiles. Exposed storey cuts appear only when the levels separate. Ink also traces visible silhouettes as the camera moves. The older `mercedes-benz-museum.glb` is retained for regression checks only.
 
 ## Reading the routes
 
@@ -22,11 +22,11 @@ The book `Buy_me.pdf` gives the circulation diagrams on PDF pages 8–11, the fl
 
 The walks follow the room sequence. Their centre lines and viewing positions are interpretations. The two routes share the E1 entrance, schematic lift to E8, Preshow, first descent and E2 finish. Mythos follows the descending ramp guides. Collection branches at Mythos 2 and follows the Collection rooms and the four stair flights between consecutive rooms. Dashes mark the lift and a 1.08 m change between Collection 5 and Mythos 6 where the connecting detail remains unverified. No stair was added to fill that gap.
 
-The original floor graph uses a 0.16 m grid. On loading, the viewer indexes the actual upward-facing triangles and resolves the supporting storey again at each tube ring and station. A 40 mm vertical tolerance allows local adjustment to a finish. Larger differences on stairs retain the continuous stair guide. The tube is 50 mm wide at 0.30 m above that guide. The overview uses the same segments and dash mask. Both are lifted with the supporting mesh. The camera follows the separated path by its own length in Exploded.
+The original floor graph uses a 0.16 m grid. On the first selection of Promenade, the viewer indexes the actual upward-facing triangles and resolves the supporting storey again at each tube ring and station. A 40 mm vertical tolerance allows local adjustment to a finish. Larger differences on stairs retain the continuous stair guide. The tube is 50 mm wide at 0.30 m above that guide. The overview uses the same segments and dash mask. Both are lifted with the supporting mesh. The camera follows the separated path by its own length in Exploded.
 
 ## Local rebuild
 
-After rebuilding Smooth, regenerate the supplement with Python, NumPy, SciPy, Shapely 2.1+ and manifold3d 4. The Node checks compare the two assets and sample both solid routes at intervals of at most 40 mm. These tests measure digital surfaces only.
+After rebuilding Smooth, regenerate the compressed copy and both supplements with Python, NumPy, SciPy, Shapely 2.1+ and manifold3d 4. The Node checks compare the compressed and original bytes, verify both supplements and sample both solid routes at intervals of at most 40 mm. These tests measure digital surfaces only.
 
 ```sh
 python3 works/mercedes-model/tools/build_smooth_detail.py
