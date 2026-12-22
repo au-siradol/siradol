@@ -62,7 +62,9 @@ def creases(v, f):
     n /= np.maximum(length(n)[:, None], 1e-15)
     pair = np.stack([n[a//3], n[b//3]], axis=1)
     keep = (pair[:, 0]*pair[:, 1]).sum(1) < np.cos(np.deg2rad(20))
-    return v[e[a[keep]]], pair[keep]
+    # The vertex opposite each edge tells whether a face rises or drops from it.
+    rest = np.stack([v[f.sum(1)[k//3]-e[k].sum(1)] for k in (a[keep], b[keep])], axis=1)
+    return v[e[a[keep]]], pair[keep], rest
 
 
 def contacts(tree, tri, normals, levels, cores, bins):
@@ -112,6 +114,48 @@ def seams(lines, pair, level, surfaces):
     return hidden, same
 
 
+def buried(lines, rest, level, surfaces):
+    """Edges inside a joint between level decks, whatever their facet normals say.
+
+    Slivers along a joint can carry unusable normals, and upright creases have
+    none facing the finish. Look at the decks around the edge instead: both sides
+    of a horizontal edge, and a ring round both ends of an upright one. An edge
+    where a face stands on the finish, or hangs from the soffit, is a contact.
+    """
+    tree, tri, normals, levels = surfaces
+    a, b = lines.transpose(1, 0, 2)
+    run = (b-a)[:, [0, 2]]
+    size = length(run)
+    upright = size < 1e-6
+    level_edge = ~upright & (np.abs(a[:, 1]-b[:, 1]) < 1e-4)
+    side = np.column_stack((-run[:, 1], run[:, 0]))/np.maximum(size, 1e-12)[:, None]*.045
+    ring = [.045*np.array([np.cos(t), np.sin(t)]) for t in np.arange(8)*np.pi/4]
+    top = np.where((a[:, 1] > b[:, 1])[:, None], a, b)
+    foot = np.where((a[:, 1] > b[:, 1])[:, None], b, a)
+
+    def covered(p, offset, sign, own):
+        i, j = tree.query(sh.points(p[:, [0, 2]]+offset), predicate='intersects')
+        ok = (np.abs(((p[i]-tri[j, 0])*normals[j]).sum(1)) < .012) & (normals[j, 1]*sign > .95)
+        if own:
+            ok &= levels[j] == level
+        return np.bincount(i[ok], minlength=len(p)) > 0
+
+    found = []
+    for own in (False, True):
+        out = upright.copy()
+        for p, sign in ((top, 1), (foot, -1)):
+            for r in ring:
+                out &= covered(p, r, sign, own)
+        for sign in (1, -1):
+            flat = level_edge & ((rest[:, :, 1]-a[:, None, 1])*sign < .012).all(1)
+            for t in (.18, .5, .82):
+                for d in (side, -side):
+                    flat &= covered(a*(1-t)+b*t, d, sign, own)
+            out |= flat
+        found.append(out)
+    return found
+
+
 def outlines(parts):
     cores, deck, tags = [], [], []
     bins = defaultdict(list)
@@ -124,7 +168,7 @@ def outlines(parts):
             for k, (lo, hi) in enumerate(zip(CUTS, CUTS[1:])):
                 band = v.copy()
                 band[:, 1] = np.where(v[:, 1] == 0, lo, min(hi, cap))
-                lines, _ = creases(band, f)
+                lines, _, _ = creases(band, f)
                 y = lines[:, :, 1]
                 cut = (y[:, 0] == y[:, 1]) & (y[:, 0] > 0) & (y[:, 0] < cap-.0001)
                 for opened in (False, True):
@@ -143,11 +187,14 @@ def outlines(parts):
     for i, role, level, layer, v, f in parts:
         if role in ('core', 'shaft'):
             continue
-        lines, pair = creases(v, f)
+        lines, pair, rest = creases(v, f)
         if layer != 'body':
             bins[level, layer, False].extend(lines)
             continue
         hidden, same = seams(lines, pair, level, surfaces)
+        inside, inside_same = buried(lines, rest, level, surfaces)
+        hidden |= inside
+        same |= inside_same
         # Split chords at the core perimeter, retaining both exposed ends.
         exposed = ~same
         mask = sh.union_all([base for base, cap in cores if v[:, 1].max() <= cap]).buffer(-.00001)

@@ -1126,7 +1126,7 @@ export function promenade(C) {
     if (!dirty) return;
     dirty = false;
     lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.zoom * 1000 + camera.fov;
-    studio?.beforeRender(ex > 0.01);
+    if (studio?.beforeRender(ex > 0.01, current >= 0)) dirty = true;                       // its lamps are still changing
     updateSils();
     if (line?.guide) line.guide.visible = camera === ortho && ghostMat.visible;
     renderer.render(scene, camera);

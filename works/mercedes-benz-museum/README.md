@@ -16,6 +16,12 @@ The web copy omits the curved entrance glazing fused to the E1 deck. The two sid
 
 The page loads the opened E1 mesh from `smooth-entrance.glb` at startup and requests `smooth-detail.glb` only on the first selection of Ink. The generator welds the Smooth normal fans by position, extracts creases at 20°, tests adjoining top faces and soffits for continuous joins, clips lines inside the cores and intersects the floor triangles with the core profiles. Exposed storey cuts appear only when the levels separate. Ink also traces visible silhouettes as the camera moves. The older `mercedes-benz-museum.glb` is retained for regression checks only.
 
+The top floor is two decks at one level. `buried` in `build_smooth_detail.py` leaves out edges inside such joints in Solid: upright ones with level decks all round both ends, and horizontal ones with a level deck on both sides and no face standing on them. The facet normals are not used, because slivers along the joint make them unreliable. A few single-pixel dots remain in Ink. They come from the outlines traced as the camera moves, not from this file.
+
+## Light on the walk
+
+One texel of the Smooth shadow maps is about 14 cm. That reads as a soft shadow from outside, but as blocks on the floor and walls at eye level. While a station is selected, `smooth.js` fades the three shadowed lamps out and three plain ones in, with a stronger, lighter sky. The overview keeps its original lamps and shadows. The walk therefore has no cast shadows.
+
 ## Reading the routes
 
 The book `Buy_me.pdf` gives the circulation diagrams on PDF pages 8–11, the floor plans on 35–43, the sections on 44–49 and 56–57, the structural diagrams on 54–58 and 81–83 and the exhibition sequence from 240 onward, including 241, 250–252 and 258–259.
@@ -23,6 +29,8 @@ The book `Buy_me.pdf` gives the circulation diagrams on PDF pages 8–11, the fl
 The walks follow the room sequence. Their centre lines and viewing positions are interpretations. The two routes share the E1 entrance, schematic lift to E8, Preshow, first descent and E2 finish. Mythos follows the descending ramp guides. Collection branches at Mythos 2 and follows the Collection rooms and the four stair flights between consecutive rooms. Dashes mark the lift and a 1.08 m change between Collection 5 and Mythos 6 where the connecting detail remains unverified. No stair was added to fill that gap.
 
 The original floor graph uses a 0.16 m grid. On the first selection of Promenade, the viewer indexes the actual upward-facing triangles and resolves the supporting storey again at each tube ring and station. A 40 mm vertical tolerance allows local adjustment to a finish. Larger differences on stairs retain the continuous stair guide. The tube is 50 mm wide at 0.30 m above that guide. The overview uses the same segments and dash mask. Both are lifted with the supporting mesh. The camera follows the separated path by its own length in Exploded.
+
+Collection is assembled from separate legs (rooms, landings, stairs), so `ease` in `museum_routes.py` replaces each corner where legs meet by one curve tangent to both sides, with heights read again from the walking surface. The sharpest bend, measured as the change of heading over 0.5 m either side, went from 117° to 39°, the same as on Mythos. Stations keep their places. The grid search can choose between equal paths differently from one NumPy or SciPy version to the next: rebuilding moved ten points of the shared finish by up to 38 mm, so the published finish was kept and only the Collection block changed.
 
 ## Local rebuild
 
