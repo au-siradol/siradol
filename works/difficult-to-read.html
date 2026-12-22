@@ -174,8 +174,8 @@
 
     <!-- no toggle: this legend simply comes with the spectacles station -->
     <div class="force-controls" id="forceControls" hidden>
-        <p class="force-key"><span class="compression">Compression — the post pushes</span>
-            &nbsp;·&nbsp; <span class="tension">Tension — the post hangs</span><br>Every post is the same 0.22 m · conceptual, not calculated</p>
+        <p class="force-key"><span class="compression">Compression →←</span>
+            &nbsp;·&nbsp; <span class="tension">Tension ←→</span> &nbsp;·&nbsp; <span style="color:#424747">Load path →</span><br>Every post is the same 0.22 m · conceptual, not calculated</p>
     </div>
 
     <script type="importmap">
@@ -523,49 +523,79 @@
         const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 8000);
         camera.up.set(0, 1, 0);
 
-        // Fixed late-afternoon direction: warm outer faces, cooler diffuse fill.
+        // Neutral studio light keeps the plaster white on both lit and recessed faces.
         // Lighting stays in world space so orbiting reveals the light/shade contrast.
-        const key = new THREE.DirectionalLight(0xfff4e4, 1.65);
+        const key = new THREE.DirectionalLight(0xffffff, 1.65);
         key.position.set(-38, 32, 24);
         key.target.position.set(0, 4, 0);
         scene.add(key, key.target, camera);
-        scene.add(new THREE.HemisphereLight(0xf4f7ff, 0xa4a199, 0.82));
+        scene.add(new THREE.HemisphereLight(0xffffff, 0xa2a2a2, 0.82));
         scene.add(new THREE.AmbientLight(0xffffff, 0.16));
-        const fill = new THREE.DirectionalLight(0xe9efff, 0.28);
+        const fill = new THREE.DirectionalLight(0xffffff, 0.28);
         fill.position.set(25, 12, -32);
         scene.add(fill);
 
-        // Keep the white building, with a restrained brightness lift under the roof.
+        // Matte study model. Coordinates are in metres, shared by all the
+        // building meshes. Keep every post identical until the force reading.
+        function plaster(fades = false) {
+            const mat = new THREE.MeshLambertMaterial({
+                color: 0xffffff, side: THREE.DoubleSide, transparent: fades, depthWrite: !fades
+            });
+            mat.onBeforeCompile = shader => {
+                shader.uniforms.storey = { value: REAL.floorHeight };
+                shader.uniforms.roofBase = { value: REAL.numFloors * REAL.floorHeight - REAL.roofEdge / 2 };
+                shader.uniforms.plate = { value: REAL.slabThick };
+                shader.uniforms.plateHalf = { value: new THREE.Vector2(REAL.plateWidth/2, REAL.plateDepth/2) };
+                shader.uniforms.coreHalf = { value: new THREE.Vector2(REAL.coreLen/2, REAL.coreDep/2) };
+                shader.vertexShader = 'varying vec3 modelPoint;\n' + shader.vertexShader.replace(
+                    '#include <begin_vertex>', '#include <begin_vertex>\nmodelPoint = position;');
+                shader.fragmentShader = `
+                    varying vec3 modelPoint;
+                    uniform float storey, plate, roofBase;
+                    uniform vec2 coreHalf, plateHalf;
+                ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+                    vec3 p = modelPoint;
+                    vec3 n = inverseTransformDirection(normal, viewMatrix);
+                    float height = mod(p.y, storey);
+                    float joint = min(height, max(0., storey - plate - height));
+                    float recess = length(max(abs(p.xz) - coreHalf, 0.));
+                    float horizontal = abs(n.y);
+                    float contact = mix(exp(-joint * 5.), exp(-recess * 2.6), horizontal);
+                    // The core stops at the soffit. Keep the roof exterior clear.
+                    contact *= 1. - step(roofBase, p.y);
+                    float daylight = smoothstep(-11., 11., -p.x + p.z * .55);
+                    float bounce = .115 + .11 * max(0., -n.y);
+                    // Side light falls off inside the open storeys.
+                    float inset = min(plateHalf.x - abs(p.x), plateHalf.y - abs(p.z));
+                    float shelter = smoothstep(0., 4.8, inset) * (1. - step(roofBase, p.y));
+                    outgoingLight *= 1. - .36 * shelter;
+                    outgoingLight += diffuseColor.rgb * bounce;
+                    outgoingLight *= (.88 + .18 * daylight) * (1. - .21 * contact);
+                    // Fine surface grain stays attached to the model during orbit.
+                    vec3 seed = fract(floor(p * 38.) * .1031);
+                    seed += dot(seed, seed.yzx + 33.33);
+                    outgoingLight *= .979 + .042 * fract((seed.x + seed.y) * seed.z);
+                    #include <opaque_fragment>
+                `);
+            };
+            return mat;
+        }
+        const solid = plaster(), interior = plaster(true);
         const MAT = {
-            card: new THREE.MeshLambertMaterial({
-                color: 0xffffff, side: THREE.DoubleSide, shadowSide: THREE.BackSide
-            }),
-            // Local bounce-light approximation for the roof underside only.
-            soffit: new THREE.MeshLambertMaterial({
-                color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.22,
-                side: THREE.DoubleSide
-            }),
-            slabReading: new THREE.MeshLambertMaterial({
-                color: 0xffffff, side: THREE.DoubleSide,
-                transparent: true, opacity: 0.18, depthWrite: false
-            }),
-            wallReading: new THREE.MeshLambertMaterial({
-                color: 0xffffff, side: THREE.DoubleSide,
-                transparent: true, opacity: 0.18, depthWrite: false
-            })
+            slab: solid, roof: solid, soffit: solid, post: solid,
+            upperSlab: plaster(true), core: interior, wall: interior, stair: interior
         };
 
         let modelG = new THREE.Group();
         scene.add(modelG);
-        const forceG = new THREE.Group();
-        forceG.visible = false;
-        scene.add(forceG);
+        // Screen-space strokes keep their weight through zoom and transparent layers.
+        const diagram = document.createElement('canvas');
+        diagram.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+        diagram.setAttribute('aria-hidden','true');
+        wrap.insertBefore(diagram, scaleCv);
+        const ink = diagram.getContext('2d');
+        const paths = [], members = [];
         let forceMode = false;
-        // Dark and nearly opaque, with a wider crease angle than before: on white,
-        // a pale grey web at 0.45 read as a smudge. Fewer lines, each one legible,
-        // beats many faint ones — 35 degrees drops the seams that the roof's
-        // tessellation leaves behind and keeps the edges that are really there.
-        // 65% transparency means 35% opacity, with a luminous unlit surface.
         const neonMaterial = new THREE.MeshBasicMaterial({
             color: 0x39ff14, transparent: true, opacity: 0.35,
             side: THREE.DoubleSide, depthWrite: false
@@ -573,43 +603,87 @@
         const neonInteriorMaterial = neonMaterial.clone();
         neonInteriorMaterial.opacity = 0.15; // core, stairs and top-floor walls: 85% transparent
         function buildForceView(p) {
-            clearGroup(forceG);
-
-            // ONE question only: which of these identical-looking posts pushes, and
-            // which hangs. The transfer routes along the roof edge and the
-            // cantilever walls, and the grey applied-gravity arrows, were drawn
-            // here before and are gone: they described the rest of the path, which
-            // is true but is not what the page is asking. The compression arrow
-            // that ran down inside the core went with them — it was the end of a
-            // transfer route, and on its own it would point from nowhere.
-            // Source: Flammer's lecture, 4:41–5:52 (user-supplied transcript).
-            // Qualitative topology only: no stiffness, reinforcement or force solver.
-            // stronger than the legend's text swatches: these have to hold their own
-            // against a wireframe of the whole building
-            const compression = 0xc0392b, tension = 0x1f6fb2;
-            const fh = p.floorHeight, roofY = p.numFloors*fh-p.roofEdge;
-            const wallY = 2*fh+0.45;
-            const vec = (x,y,z) => new THREE.Vector3(x,y,z);
-            function route(a,b,color) {
-                const delta = b.clone().sub(a), length = delta.length();
-                if (length < 0.01) return;
-                forceG.add(new THREE.ArrowHelper(delta.normalize(),a,length,color,
-                    Math.min(0.45,length*0.28),Math.min(0.22,length*0.14)));
+            paths.length = members.length = 0;
+            const fh = p.floorHeight, soffit = p.numFloors * fh - p.roofEdge;
+            const edge = soffit + p.roofEdge / 2;
+            // Above the 2 m openings, within the four cantilever wall heads.
+            const lintel = (2 * fh + 2 + soffit) / 2;
+            const at = (q,y) => new THREE.Vector3(q.x,y,q.z);
+            const corners = postsAt('corner',p);
+            // Schematic support routes, not stress trajectories or force magnitudes.
+            // The two roof-edge branches meet each wall tip only once.
+            for (const c of corners) {
+                const core = {x:Math.sign(c.x)*p.coreLen/2, z:Math.sign(c.z)*p.coreDep/2};
+                paths.push([at(c,edge),at(c,lintel)], [at(c,lintel),at(core,lintel)],
+                    [at(core,lintel),at(core,-p.slabThick)]);
             }
-            p.floors.forEach((floor,index) => postsAt(floor.pos,p).forEach(q => {
-                const bottom = index*fh;
-                if (index === 0) {
-                    // Ground-storey props deliver load from the slab above to base.
-                    route(vec(q.x,fh-p.slabThick,q.z),vec(q.x,0,q.z),compression);
-                } else if (index === 1) {
-                    // Corner hangers terminate at the diagonal cantilever walls,
-                    // not at invented continuous cables passing through the roof.
-                    route(vec(q.x,bottom,q.z),vec(q.x,wallY,q.z),tension);
-                } else {
-                    // Upper slab's mid-side hangers deliver load into the roof edge.
-                    route(vec(q.x,bottom,q.z),vec(q.x,roofY,q.z),tension);
+            p.floors.forEach((floor,i) => postsAt(floor.pos,p).forEach(q => {
+                const low = i*fh, high = i === 2 ? soffit : low + fh - p.slabThick;
+                members.push([at(q,low),at(q,high),i === 0]);
+                if (i === 0) paths.push([at(q,fh),at(q,-p.slabThick),null]);
+                if (i === 1) paths.push([at(q,low),at(q,lintel),null]);
+                if (i === 2) {
+                    paths.push([at(q,low),at(q,edge),null]);
+                    for (const c of corners)
+                        if (q.x === c.x || q.z === c.z) paths.push([at(q,edge),at(c,edge)]);
                 }
             }));
+        }
+
+        function drawForces() {
+            diagram.hidden = !forceMode;
+            if (!forceMode) return;
+            if (diagram.width !== canvas.width || diagram.height !== canvas.height) {
+                diagram.width = canvas.width;
+                diagram.height = canvas.height;
+            }
+            ink.setTransform(diagram.width/cw,0,0,diagram.height/ch,0,0);
+            ink.clearRect(0,0,cw,ch);
+            ink.lineCap = 'round';
+            const scale = Math.min(1, Math.max(.68,cw/850));
+            function segment(start,end,compression) {
+                const a = start.clone().applyMatrix4(camera.matrixWorldInverse);
+                const b = end.clone().applyMatrix4(camera.matrixWorldInverse);
+                if (a.z >= -camera.near || b.z >= -camera.near) return;
+                a.applyMatrix4(camera.projectionMatrix);
+                b.applyMatrix4(camera.projectionMatrix);
+                const dx = (b.x-a.x)*cw/2, dy = (a.y-b.y)*ch/2;
+                const length = Math.hypot(dx,dy);
+                if (length < 1) return;
+                ink.save();
+                ink.translate((1+a.x)*cw/2,(1-a.y)*ch/2);
+                ink.rotate(Math.atan2(dy,dx));
+                function arrow(from,to,width,head) {
+                    const base = to - Math.sign(to-from)*head;
+                    ink.lineWidth = width;
+                    ink.beginPath(); ink.moveTo(from,0); ink.lineTo(base,0); ink.stroke();
+                    if (!head) return;
+                    ink.beginPath(); ink.moveTo(to,0); ink.lineTo(base,head*.42);
+                    ink.lineTo(base,-head*.42); ink.closePath(); ink.fill();
+                }
+                if (compression == null) {
+                    ink.strokeStyle = ink.fillStyle = '#424747';
+                    // Offset the single load arrow beside the paired end actions.
+                    const gap = compression === null ? Math.min(8*scale,length*.16) : 0;
+                    ink.lineWidth = scale;
+                    ink.beginPath(); ink.moveTo(0,0); ink.lineTo(gap,gap);
+                    ink.lineTo(length-gap,gap); ink.lineTo(length,0); ink.stroke();
+                    ink.translate(0,gap);
+                    if (length > 18*scale) arrow(.52*length-7*scale,.52*length,scale,6*scale);
+                } else {
+                    // End actions ON the isolated member: compression inward, tension outward.
+                    ink.strokeStyle = ink.fillStyle = compression ? '#c0392b' : '#1f6fb2';
+                    const h = Math.min(11*scale,length*.18);
+                    for (const end of [0,length]) {
+                        const sign = end ? -1 : 1;
+                        const outer = end + sign*length*.035, inner = end + sign*length*.38;
+                        arrow(compression ? outer : inner, compression ? inner : outer,2.4*scale,h);
+                    }
+                }
+                ink.restore();
+            }
+            for (const path of paths) segment(...path);
+            for (const member of members) segment(...member);
         }
         // Acropolis-inspired contour model, traced approximately from the supplied
         // plan. Heights are illustrative: the reference supplies no elevation data.
@@ -742,9 +816,7 @@
             const byTint = {};
             for (const t of B.tris) (byTint[t.tint] || (byTint[t.tint] = [])).push(t);
             for (const tint in byTint) {
-                const material = tint === 'upperSlab' ? MAT.slabReading
-                    : tint === 'core' || tint === 'wall' || tint === 'stair' ? MAT.wallReading
-                    : tint === 'soffit' ? MAT.soffit : MAT.card;
+                const material = MAT[tint];
                 const mesh = new THREE.Mesh(triGeom(byTint[tint]), material);
                 mesh.userData.neonInterior = ['core', 'wall', 'stair'].includes(tint);
                 modelG.add(mesh);
@@ -758,7 +830,7 @@
                 for (let i = 0; i < pos.count; i++) pos.setY(i, B.lift(pos.getX(i), pos.getZ(i)));
                 pos.needsUpdate = true;
                 g.computeVertexNormals();
-                modelG.add(new THREE.Mesh(g, MAT.card));
+                modelG.add(new THREE.Mesh(g, MAT.roof));
             }
 
             // ---- plan lines lying on the floors (the furniture)
@@ -847,15 +919,15 @@
         function render() {
             // Neon surfaces reveal the interior; force arrows remain solid.
             modelG.visible = true;
-            forceG.visible = forceMode;
+
             const slabT = Math.max(0, Math.min(1, (walkPosition - 0.2) / 0.3));
-            MAT.slabReading.opacity = 0.18 + 0.82 * slabT * slabT * (3 - 2 * slabT);
-            MAT.slabReading.depthWrite = slabT >= 1;
+            MAT.upperSlab.opacity = 0.18 + 0.82 * slabT * slabT * (3 - 2 * slabT);
+            MAT.upperSlab.depthWrite = slabT >= 1;
             // Reveal the column/slab reading from afar, restore the solid walls
             // before the close-view orbit unlocks.
             const wallT = Math.max(0, Math.min(1, (walkPosition - 0.5) / 0.25));
-            MAT.wallReading.opacity = 0.18 + 0.82 * wallT * wallT * (3 - 2 * wallT);
-            MAT.wallReading.depthWrite = wallT >= 1;
+            interior.opacity = 0.18 + 0.82 * wallT * wallT * (3 - 2 * wallT);
+            interior.depthWrite = wallT >= 1;
             const hillFade = Math.max(0, Math.min(1, 1 - walkPosition / 0.42));
             const hillOpacity = hillFade * hillFade * (3 - 2 * hillFade);
             hillG.visible = hillOpacity > 0.001;
@@ -876,6 +948,7 @@
                 } else if (object.isLine) object.visible = !forceMode;
             });
             renderer.render(scene, camera);
+            drawForces();
             drawScaleBar();
         }
 
