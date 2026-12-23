@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nomadic Dome: Tubes Afloat in Cables</title>
+<style>
+body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; background: #f4f4f4; color: #111; margin: 0; padding: 0 24px 8px; height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
+.study-bar { max-width: 960px; width: 100%; margin: 0 auto; padding: 14px 0 8px; border-bottom: 1px solid #111; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; box-sizing: border-box; flex-shrink: 0; }
+.study-bar a { color: #111; text-decoration: none; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
+.study-bar a:hover { color: #1976d2; }
+.study-bar .titlegroup { flex: 1 1 0; display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; min-width: 0; }
+.study-bar .idx { font-size: 11px; color: #999; letter-spacing: 1px; flex: none; }
+.study-bar .titleline { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; text-align: right; }
+.study-bar .titleline b { font-weight: 600; color: #111; }
+.study-bar .titleline .sep { color: #ccc; margin: 0 7px; }
+.study-bar .titleline .sub { color: #666; font-weight: normal; }
+
+.canvas-container { max-width: 960px; width: 100%; margin: 16px auto 0; position: relative; flex: 1 1 0; min-height: 200px; }
+canvas#view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: #fff; border: 1px solid #eaeaea; box-sizing: border-box; cursor: grab; touch-action: none; }
+canvas#view:active { cursor: grabbing; }
+canvas#view.can-cut { cursor: crosshair; }
+canvas#view:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
+.key { position: absolute; left: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: #393f48; pointer-events: none; background: rgba(255,255,255,.85); padding: 2px 5px; margin: -2px -5px; }
+.key span::before { content: ""; display: inline-block; width: 16px; border-top: 2px solid var(--ink); margin-right: 5px; vertical-align: middle; }
+
+.stations { max-width: 960px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex-shrink: 0; }
+.station { border: 0; border-top: 1px solid #b5b5b5; background: none; padding: 8px 0 4px; cursor: pointer; color: #999; font: inherit; font-size: 11px; text-align: left; }
+.station:hover { color: #555; }
+.station.on { color: #111; border-top-color: #111; box-shadow: inset 0 1px #111; font-weight: 600; }
+.station:focus-visible, .tog:focus-visible, summary:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
+
+.panel { max-width: 960px; width: 100%; margin: 6px auto 0; flex-shrink: 0; font-size: 11px; }
+.note { font-size: 12px; line-height: 1.45; color: #393f48; margin: 0; min-height: 2.9em; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; margin-top: 8px; }
+.shape-ctl { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: #666; }
+.shape-ctl b { color: #111; font-variant-numeric: tabular-nums; }
+.shape-ctl .line { display: flex; justify-content: space-between; gap: 12px; }
+input[type=range] { width: 100%; margin: 6px 0; -webkit-appearance: none; appearance: none; height: 1px; background: #999; outline-offset: 8px; cursor: pointer; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: #111; cursor: pointer; }
+input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border-radius: 50%; background: #111; border: none; cursor: pointer; }
+.btn-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.tog { height: 28px; background: #fff; cursor: pointer; padding: 0 11px; font: inherit; font-size: 11px; color: #111; white-space: nowrap; border: 0; }
+.tog { border: 1px solid #b5b5b5; height: 30px; }
+.tog.active { background: #111; color: #fff; }
+.tog:hover:not(.active) { background: #f0f0f0; }
+details { margin-top: 6px; color: #666; line-height: 1.45; position: relative; }
+summary { cursor: pointer; width: max-content; }
+details .sheet { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; background: #fff; border: 1px solid #b5b5b5; padding: 14px 18px; z-index: 3; max-height: 55vh; overflow: auto; box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; color: #393f48; }
+details h4 { margin: 0 0 4px; font-size: 11px; color: #111; }
+details p { margin: 0 0 8px; }
+details a { color: inherit; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  body { padding: 0 14px 8px; }
+  .canvas-container { margin-top: 10px; }
+  .cols { grid-template-columns: 1fr; gap: 8px; }
+  .btn-row { justify-content: flex-start; }
+  .note { min-height: 5.8em; }
+  details .sheet { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .study-bar .titleline { white-space: normal; line-height: 1.35; }
+  .study-bar .titleline .sep { display: none; }
+  .study-bar .titleline b, .study-bar .titleline .sub { display: block; }
+}
+</style>
+<link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
+</head>
+<body class="study-page page-nomadic-dome">
+
+<div class="study-bar">
+  <a href="../index.html">&larr; Index</a>
+  <span class="titlegroup">
+    <span class="idx">24</span>
+    <span class="titleline"><b>Tubes Afloat in Cables</b><span class="sep">&mdash;</span><span class="sub">Nomadic Dome, Yamanakako 2024</span></span>
+  </span>
+</div>
+
+<div class="canvas-container">
+  <canvas id="view" tabindex="0" aria-label="3D model of the dome. Drag to turn, click a cable to cut it."></canvas>
+  <div class="key" id="key" hidden><span style="--ink:#c1331e">Tube, pushing</span><span style="--ink:#045abb">Cable, pulling</span><span style="--ink:#a9a9a9">Cable, slack</span></div>
+</div>
+
+<div class="stations" id="stations">
+  <button type="button" class="station" data-s="tube">1 &nbsp;One tube</button>
+  <button type="button" class="station" data-s="line">2 &nbsp;Ground to opening</button>
+  <button type="button" class="station" data-s="ring">3 &nbsp;One ring</button>
+  <button type="button" class="station" data-s="dome">4 &nbsp;Whole dome</button>
+</div>
+
+<div class="panel">
+  <p class="note" id="note" aria-live="polite"></p>
+  <div class="cols">
+    <label class="shape-ctl">
+      <span class="line"><span>Cable tightness</span><span id="read"></span></span>
+      <input type="range" id="tension" min="0" max="1" step="0.01" value="1" autocomplete="off">
+    </label>
+    <div class="btn-row">
+      <button type="button" class="tog" id="mend" hidden>Rejoin cables</button>
+      <button type="button" class="tog" id="forces" aria-pressed="false">Show forces</button>
+      <button type="button" class="tog" id="inside" aria-pressed="false">Stand inside</button>
+    </div>
+  </div>
+  <details id="sources"><summary>Sources and assumptions</summary>
+    <div class="sheet">
+      <div>
+        <h4>Who and when</h4>
+        <p>Designed by Ephemeral Research with the engineer Jun Sato. First built in Santiago de Chile in 2017 for YAP Constructo 7, then rebuilt in Yamanakako, Japan, in 2024.</p>
+        <h4>From the drawings (Santiago)</h4>
+        <p>Outer ring 32 &times; 12 m, opening 4 m wide, 24 tubes in each of five rings, every second ring turned half a step. Tube tops at 3.65, 4.64, 5.27, 5.77 and 6.06 m; the lowest floating end at 2.16 m. The architects give cables 3 to 6 mm thick and tubes 1 to 3.6 m long. Anchors and raking masts are scaled off the 1:200 site plan.</p>
+        <h4>Published for Yamanakako</h4>
+        <p>About 30 &times; 13 m and 6 m high, partly rebuilt from the Chilean pieces.</p>
+      </div>
+      <div>
+        <h4>My reading</h4>
+        <p>No Yamanakako drawing was found, so this model is the Santiago geometry stretched to the published size. A photograph shows the same system; the number of tubes there is not confirmed.</p>
+        <p>The tube diameter and the real cable forces were not found. The model assumes 60 mm aluminium tubes and 6 mm steel cables throughout. The silver and grey of the model are read from photographs. Read its forces and movements as comparisons, not as engineering values. Wind, snow and the mesh skin are left out.</p>
+        <h4>Sources</h4>
+        <p><a href="https://www.archdaily.com/963684/despues-del-domo-claudio-torres-salazar-plus-yuji-harada-plus-clarita-reutter-susaeta-plus-emile-straub">ArchDaily, drawings</a> &middot; <a href="https://www.mchap.co/mchap-emerge-2018-projects/after-dome-_-yap">MCHAP</a> &middot; <a href="https://yamanakaterrace.com/about.html">Yamanaka Terrace</a> &middot; <a href="https://www.toumon.arch.waseda.ac.jp/8188">Waseda workshop notice</a></p>
+      </div>
+    </div>
+  </details>
+</div>
+
+<script src="three-r160.min.js"></script>
+<script src="orbit-controls-r160.js"></script>
+<script src="nomadic-dome.js?v=3"></script>
+<script src="nomadic-people.js?v=5"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setClearColor(0xffffff);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 400);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.12;
+controls.maxPolarAngle = Math.PI * 0.62; controls.minDistance = 1; controls.maxDistance = 160;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xbbaaa0, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(8, 20, 14); scene.add(sun);
+
+const F = 18;                                  // the tube at the front of the plan
+const RED = new THREE.Color(0xc1331e), BLUE = new THREE.Color(0x045abb), PALE = new THREE.Color(0x8fb4dc);
+const SLACK = new THREE.Color(0xa9a9a9), GHOST = new THREE.Color(0xdcdcdc), INK = new THREE.Color(0x111111);
+const SILVER = new THREE.Color(0xe4e7ea), STEEL = new THREE.Color(0x858a8f), MIST = new THREE.Color(1.08, 1.08, 1.08);   // as in the photographs; the rest in haze
+const SEG = 6;
+
+let model, stage = 'tube', shown = [], veiled = [], hover = -1;
+let inside = false, real = true, busy = true, dirty = true, tMax = 1, lastCut = null;
+
+/* ---------- drawing ---------- */
+const cyl = new THREE.CylinderGeometry(1, 1, 1, 12);
+const thin = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+const tubes = new THREE.InstancedMesh(cyl, new THREE.MeshLambertMaterial(), 130);
+const cables = new THREE.InstancedMesh(thin, new THREE.MeshBasicMaterial(), 560 * SEG);
+for (const o of [tubes, cables]) { o.frustumCulled = false; o.setColorAt(0, INK); scene.add(o); }
+const ground = new THREE.Group(); scene.add(ground);
+const people = new THREE.Group(); scene.add(people);
+
+const UP = new THREE.Vector3(0, 1, 0), A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3();
+const Q = new THREE.Quaternion(), MID = new THREE.Vector3(), SC = new THREE.Vector3(), MX = new THREE.Matrix4(), COL = new THREE.Color();
+function rod(mesh, n, a, b, radius, colour) {
+  D.subVectors(b, a); const l = D.length() || 1e-6;
+  Q.setFromUnitVectors(UP, D.multiplyScalar(1 / l));
+  MID.addVectors(a, b).multiplyScalar(0.5);
+  mesh.setMatrixAt(n, MX.compose(MID, Q, SC.set(radius, l, radius)));
+  mesh.setColorAt(n, colour);
+}
+const at = (v, i) => v.set(model.X[3 * i], model.X[3 * i + 1], model.X[3 * i + 2]);
+
+// folded paper people; those under the dome step out when it sinks towards them
+for (const [name, x, z, turn, under] of NomadicPeople.PLACES) { const p = NomadicPeople.mesh(THREE, name, turn); p.position.set(x, 0, z); Object.assign(p.userData, { under, name, base: turn }); people.add(p); }
+
+function drawGround() {
+  for (const o of ground.children) { o.geometry.dispose(); o.material.dispose(); }
+  ground.clear();
+  const { a, b } = model.size, pts = [];
+  for (let i = 0; i <= 96; i++) { const t = i / 96 * 2 * Math.PI; pts.push(new THREE.Vector3(a * Math.cos(t), 0.005, b * Math.sin(t))); }
+  ground.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xcfcfcf })));
+  const plate = new THREE.CircleGeometry(0.2, 20).rotateX(-Math.PI / 2);
+  const held = model.nodes.map((_, i) => i).filter(i => model.fixed[i]);
+  const im = new THREE.InstancedMesh(plate, new THREE.MeshBasicMaterial({ color: 0x9a9a9a }), held.length);
+  held.forEach((i, n) => im.setMatrixAt(n, MX.makeTranslation(model.X0[3 * i], 0.01, model.X0[3 * i + 2])));
+  im.frustumCulled = false; ground.add(im);
+}
+
+const seg = [];                                // cable pieces on screen, for picking
+function drawMembers() {
+  let nt = 0, nc = 0; seg.length = 0;
+  const pixel = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, canvas.clientHeight);
+  model.members.forEach((e, k) => {
+    if (model.cut[k] || veiled[k]) return;
+    at(A, e.a); at(B, e.b);
+    const on = shown[k], T = model.T[k];
+    MID.addVectors(A, B).multiplyScalar(0.5);
+    const eye = pixel * camera.position.distanceTo(MID) / 2;   // half a screen pixel, in metres
+    if (real && on) {                          // material colours, near true thickness
+      if (!e.cable) { rod(tubes, nt++, A, B, Math.max(e.kind === 'raker' ? 0.04 : 0.03, eye * 1.2), SILVER); return; }
+    }
+    if (!e.cable) { rod(tubes, nt++, A, B, Math.max(e.kind === 'raker' ? 0.045 : 0.035, on ? eye * (stage === 'dome' ? 2.6 : 3.4) : 0), on ? RED : real ? MIST : GHOST); return; }
+    const l = A.distanceTo(B), extra = model.L0[k] - l;
+    if (extra > 0.004) {                       // slack: draw it as a shallow curve
+      const sag = Math.sqrt(0.375 * l * extra), p = A.clone(), q = new THREE.Vector3(), r = Math.min(0.012, eye * (real && on ? 0.5 : on && stage !== 'dome' ? 0.9 : 0.6));
+      for (let s = 1; s <= SEG; s++) {
+        const t = s / SEG; q.lerpVectors(A, B, t); q.y = Math.max(0.01, q.y - 4 * sag * t * (1 - t));
+        rod(cables, nc++, p, q, r, k === hover ? INK : on ? (real ? STEEL : SLACK) : GHOST); if (on) seg.push([k, p.clone(), q.clone()]); p.copy(q);
+      }
+      return;
+    }
+    const f = Math.min(1, Math.sqrt(Math.max(0, T) / tMax));
+    COL.lerpColors(PALE, BLUE, Math.min(1, 0.25 + f * 1.1));
+    rod(cables, nc++, A, B, k === hover ? eye * 2.5 : !on ? eye * 0.6 : real ? Math.max(0.003, eye * 0.5) : eye * (stage === 'dome' ? 0.4 + 0.6 * f : 0.7 + 1.3 * f), k === hover ? INK : on ? (real ? STEEL : COL) : GHOST);
+    if (on) seg.push([k, A.clone(), B.clone()]);
+  });
+  tubes.count = nt; cables.count = nc;
+  for (const o of [tubes, cables]) { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; }
+}
+
+/* ---------- what each step shows ---------- */
+function choose() {
+  pickOut();
+  // in the close views, take away what stands between the eye and the subject
+  veiled = model.members.map(() => false);
+  if (stage !== 'tube' && stage !== 'line') return;
+  const ends = new Set(); model.members.forEach((e, k) => { if (shown[k]) { ends.add(e.a); ends.add(e.b); } });
+  const v = VIEWS[stage], dir = new THREE.Vector3(...v.dir).normalize(), mid = new THREE.Vector3();
+  veiled = model.members.map((e, k) => {
+    if (shown[k] || !e.cable && (ends.has(e.a) || ends.has(e.b))) return false;
+    for (const n of [e.a, e.b]) if (mid.fromArray(model.X0, 3 * n).sub(D.set(...v.t)).dot(dir) > v.near) return true;
+    return false;
+  });
+}
+function pickOut() {
+  const { members, top, bottom } = model;
+  if (stage === 'dome') { shown = members.map(() => true); return; }
+  if (stage === 'tube') { const mine = new Set([top[2][F], bottom[2][F]]); shown = members.map(e => mine.has(e.a) || mine.has(e.b)); return; }
+  if (stage === 'ring') { shown = members.map(e => e.ring === 1 && e.kind !== 'ridge' || e.kind === 'mast'); return; }
+  const set = new Set();
+  for (const [r, list] of [[0, [F]], [1, [F, F - 1]], [2, [F]], [3, [F, F - 1]], [4, [F]]]) for (const i of list) { set.add(top[r][i]); set.add(bottom[r][i]); }
+  shown = members.map(e => set.has(e.a) && set.has(e.b) || e.kind === 'guy' && e.i === F && !e.tie);
+}
+const VIEWS = {
+  tube: { t: [0, 4.0, 3.9], dir: [0.34, 0.03, 1], size: [5.6, 4.2], near: 0.4 },
+  line: { t: [0, 2.6, 5.9], dir: [1, 0.1, 0.16], size: [11.5, 8.2], near: 1.6 },
+  ring: { t: [0, 2.2, 0], dir: [0.16, 0.5, 1], size: [40, 12] },
+  dome: { t: [0, 2.4, 0], dir: [0.3, 0.2, 1], size: [37, 11] }
+};
+let move = null;
+function goTo(instant) {
+  const to = new THREE.Vector3(), eye = new THREE.Vector3(); let fov = 28;
+  if (inside) { eye.set(-9.5, 1.6, 2.2); to.set(-2.5, 3.1, 0); fov = canvas.clientWidth < 600 ? 82 : 66; }
+  else {
+    const v = VIEWS[stage], h = 2 * Math.tan(fov * Math.PI / 360), asp = camera.aspect;
+    to.set(...v.t); if (stage === 'tube' || stage === 'line') to.z *= model.size.b / 6.5;
+    eye.set(...v.dir).normalize().multiplyScalar(Math.max(v.size[1] / h, v.size[0] / h / asp) * 1.12).add(to);
+  }
+  if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { camera.position.copy(eye); controls.target.copy(to); camera.fov = fov; camera.updateProjectionMatrix(); move = null; dirty = true; return; }
+  move = { s: performance.now(), p0: camera.position.clone(), t0: controls.target.clone(), f0: camera.fov, eye, to, fov };
+}
+
+/* ---------- words ---------- */
+const TEXT = {
+  tube: 'This tube touches no other tube. Together, the cables at its head press it down and the cables at its foot lift it up. Squeezed between them, it floats. Click a cable to cut it.',
+  line: 'Only the outer mast stands on the ground. From its head one cable climbs to the head of the next tube, and another drops to that tube’s foot. The step repeats four times, each tube shorter and higher. Two tubes appear at every second step because those rings are turned by half a space.',
+  ring: 'The sloping cables lift the 24 tube feet and drag them outward. One closed loop of cable holds the feet together, and it is the hardest-pulled cable in the dome. Cut the loop, then rejoin it and cut a sloping cable instead.',
+  dome: 'Five rings, 120 upright tubes, and only the outer 24 reach the ground. Cables pull the edge down to ground anchors, so the dome is not free-standing. Let the cables out and it sinks.'
+};
+const NAMES = { ridge: 'an upper cable', diagonal: 'a sloping cable', hoop: 'a loop cable', guy: 'a ground cable' };
+const m2 = v => v.toFixed(2) + ' m';
+function words() {
+  const c = model.carrying();
+  $('read').innerHTML = 'Top <b>' + m2(model.crown()) + '</b> &middot; <b>' + (c.all - c.carrying) + '</b> of ' + c.all + ' cables slack';
+  let s = TEXT[stage];
+  if (lastCut) {
+    const e = model.members[lastCut.k]; let d = 0;
+    for (let r = 1; r < 5; r++) for (const n of [...model.top[r], ...model.bottom[r]]) d = Math.max(d, lastCut.X[3 * n + 1] - model.X[3 * n + 1]);
+    s = 'You cut ' + NAMES[e.kind] + (busy ? '. The rest is finding a new balance\u2026' : '. The most affected tube dropped ' + m2(d) + (e.kind === 'hoop' && d > 0.2 ? '. The loop was holding many tubes, not one.' : '. The neighbouring cables took over most of its pull.'));
+  } else if (model.tension() < 0.97) s = 'Loosened, each cable is up to ' + (5 * (1 - model.tension()) ** 2).toFixed(1) + '% longer. The tubes are unchanged: the dome sinks because its cables no longer hold them tight. Tighten it and it lifts itself again.';
+  if ($('note').textContent !== s) $('note').textContent = s;
+}
+
+/* ---------- controls ---------- */
+function wake() { busy = true; quiet = 0; started = model.iterations(); dirty = true; }
+let quiet = 0, started = 0;
+function setStage(s) {
+  stage = s; inside = false; lastCut = null; hover = -1; choose();
+  for (const b of document.querySelectorAll('.station')) { b.classList.toggle('on', b.dataset.s === s); b.setAttribute('aria-pressed', b.dataset.s === s); }
+  $('inside').hidden = s !== 'dome';
+  people.visible = s === 'dome';
+  toggles(); goTo(); words(); dirty = true;
+}
+function toggles() {
+  $('inside').classList.toggle('active', inside); $('inside').setAttribute('aria-pressed', inside);
+  $('mend').hidden = !model.cut.some(Boolean);
+}
+function build() {
+  model = NomadicDome.createModel('yamanakako');
+  model.setTension(+$('tension').value); model.restore();
+  lastCut = null; hover = -1;
+  tMax = model.prestressForce.reduce((m, v) => Math.max(m, v), 0);
+  drawGround(); choose(); wake(); toggles(); words();
+}
+function cut(k) {
+  lastCut = { k, X: model.X.slice() }; model.cutCable(k); hover = -1; canvas.classList.remove('can-cut'); wake(); toggles(); words();
+}
+$('stations').addEventListener('click', e => { const b = e.target.closest('.station'); if (b) setStage(b.dataset.s); });
+$('tension').addEventListener('input', e => { lastCut = null; model.setTension(+e.target.value); wake(); words(); });
+$('mend').addEventListener('click', () => { model.mend(); lastCut = null; wake(); toggles(); words(); });
+$('forces').addEventListener('click', () => { real = !real; $('forces').classList.toggle('active', !real); $('forces').setAttribute('aria-pressed', !real); $('key').hidden = real; dirty = true; });
+$('inside').addEventListener('click', () => { inside = !inside; toggles(); goTo(); });
+document.addEventListener('click', e => { if (!$('sources').contains(e.target)) $('sources').open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('sources').open = false; });
+
+const p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
+function pick(ev, reach) {
+  const box = canvas.getBoundingClientRect(), x = ev.clientX - box.left, y = ev.clientY - box.top;
+  let best = -1, near = reach;
+  for (const [k, a, b] of seg) {
+    p1.copy(a).project(camera); p2.copy(b).project(camera);
+    if (p1.z > 1 || p2.z > 1) continue;
+    const ax = (p1.x + 1) * box.width / 2, ay = (1 - p1.y) * box.height / 2, dx = (p2.x + 1) * box.width / 2 - ax, dy = (1 - p2.y) * box.height / 2 - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+    if (d < near) { near = d; best = k; }
+  }
+  return best;
+}
+let down = null;
+canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, id: e.pointerId, one: e.isPrimary }; move = null; });
+canvas.addEventListener('pointermove', e => {
+  if (e.buttons || e.pointerType === 'touch') return;
+  const k = pick(e, 7); if (k !== hover) { hover = k; canvas.classList.toggle('can-cut', k >= 0); dirty = true; }
+});
+canvas.addEventListener('pointerleave', () => { if (hover >= 0) { hover = -1; dirty = true; } });
+canvas.addEventListener('pointerup', e => {
+  if (down && down.one && down.id === e.pointerId && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) { const k = pick(e, e.pointerType === 'touch' ? 14 : 7); if (k >= 0) cut(k); }
+  down = null;
+});
+controls.addEventListener('change', () => { dirty = true; });
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); goTo(true);
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (move) {
+    const t = Math.min(1, (now - move.s) / 1100), e = t * t * (3 - 2 * t);
+    camera.position.lerpVectors(move.p0, move.eye, e); controls.target.lerpVectors(move.t0, move.to, e);
+    camera.fov = move.f0 + (move.fov - move.f0) * e; camera.updateProjectionMatrix(); dirty = true;
+    if (t >= 1) move = null;
+  }
+  controls.update();
+  if (busy) {
+    const end = performance.now() + 9; let r;
+    do r = model.step(40); while (performance.now() < end);
+    quiet = r < 1e-3 ? quiet + 1 : 0;
+    if (quiet > 2 || model.iterations() - started > 150000) busy = false;
+    dirty = true; words();
+  }
+  if (!dirty) return;
+  dirty = false;
+  drawMembers();
+  if (people.visible) for (const p of people.children) {
+    const u = p.userData;
+    p.visible = !u.under || model.crown() > 6.06 * model.size.h * 0.92;
+    const a = NomadicPeople.facing(u.name, u.base, Math.atan2(camera.position.x - p.position.x, camera.position.z - p.position.z));
+    if (p.visible && Math.abs(a - u.turn) > 0.004) u.face(a);
+  }
+  renderer.render(scene, camera);
+}
+
+build(); resize(); setStage('tube'); goTo(true);
+window.nomadicDome = { get model() { return model; }, get busy() { return busy; }, cut, setStage };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
