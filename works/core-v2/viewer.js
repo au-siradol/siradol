@@ -75,11 +75,12 @@ function createViewer(T,Orbit,host){
  }
  function invalidate(){
   if(frame||flat)return
-  frame=requestAnimationFrame(time=>{
+  frame=requestAnimationFrame(()=>{
+   // Apply only the newest pointer sample, then paint it in this same frame.
+   // Leave frame set during rebuild so pose() cannot queue a redundant draw.
+   if(applyGesture())render()
    frame=0
-   if(painted&&pending.size&&enabled&&(!drag||!time||time-lastPreview>=80)){
-    drawPreviews();lastPreview=time
-   }
+   if(painted&&pending.size&&enabled)drawPreviews()
    studio();renderer.render(scene,camera);projectLabels()
    painted=true;queuePreviews()
   })
@@ -227,15 +228,18 @@ function createViewer(T,Orbit,host){
    #include <opaque_fragment>`)
  }
  function baseShadow(shader){
-  shader.uniforms.plateHalf={value:H}
+  shader.uniforms.rimEdges={value:loop(P).map(([a,b])=>new T.Vector4(a[0]-100,a[1],b[0]-a[0],b[1]-a[1]))}
   shader.vertexShader='varying vec2 table;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n table=vec2(position.x,-position.y);')
   shader.fragmentShader=`varying vec2 table;
-   uniform float plateHalf;
+   uniform vec4 rimEdges[8];
    float plateGap(vec2 q){
-    vec2 p=abs(q);
-    float e=plateHalf*${endRatio.toFixed(6)};
-    float w=e+(plateHalf-e)*clamp((100.-p.x)/80.,0.,1.);
-    return length(max(vec2(p.x-100.,p.y-w),vec2(0.)));
+    float best=1.e6,side=1.;
+    for(int i=0;i<8;i++){
+     vec2 v=q-rimEdges[i].xy,d=rimEdges[i].zw;
+     vec2 diff=v-d*clamp(dot(v,d)/dot(d,d),0.,1.);
+     best=min(best,dot(diff,diff));side=min(side,d.x*v.y-d.y*v.x);
+    }
+    return side<0.?sqrt(best):0.;
    }
    `+shader.fragmentShader.replace('#include <tonemapping_fragment>',`
    float gap=plateGap(table);
@@ -243,14 +247,20 @@ function createViewer(T,Orbit,host){
    gl_FragColor.a=opacity*(mask+.10*gl_FragColor.a);
    #include <tonemapping_fragment>`)
  }
+ function modelMaterial(color,opacity,photo){
+  const mat=new T.MeshLambertMaterial({color,side:T.DoubleSide,transparent:opacity<1,opacity,depthWrite:opacity===1})
+  if(photo){
+   mat.userData.photo=photo
+   mat.onBeforeCompile=color===0xffdb87?softButter:windowLight
+  }
+  return mat
+ }
  function solid(geo,color,opacity,edge,body=true){
   const butter=body&&(concrete||active>=0)
-  if(butter&&color!==homeColors[0])color=0xffdb87
-  const mesh=new T.Mesh(geo,new T.MeshLambertMaterial({color,side:T.DoubleSide,transparent:opacity<1,opacity,depthWrite:opacity===1}))
+  if(butter&&color!==homeColors[0]&&color!==peakColour&&color!==restraintColour)color=0xffdb87
+  const mesh=new T.Mesh(geo,modelMaterial(color,opacity,butter?part:null))
   mesh.userData.part=part
   if(butter){
-   mesh.material.userData.photo=part
-   mesh.material.onBeforeCompile=color===0xffdb87?softButter:windowLight
    mesh.userData.body=true
    mesh.receiveShadow=true
   }
@@ -268,6 +278,16 @@ function createViewer(T,Orbit,host){
   geo.rotateX(-Math.PI/2);geo.translate(0,y,0)
   solid(geo,color,opacity,edge,body)
  }
+ function landingGuard(r,i,top){
+  const profiles=guardProfile(r,i).map(q=>new T.Shape(shape(q)))
+  if(!profiles.length)return
+  const geo=new T.ExtrudeGeometry(profiles,{depth:1/metre,bevelEnabled:false})
+  geo.rotateX(-Math.PI/2);geo.translate(0,top,0)
+  const panel=new T.Mesh(geo,modelMaterial(concrete?0xffdb87:0x999690,1,concrete?{kind:'Wall',level:i+1}:null))
+  panel.name='landing-guard'
+  panel.castShadow=panel.receiveShadow=true
+  group.add(panel)
+ }
  function ramp(r,h){
   const d=sub(r.to,r.from),run=len(d)
   // One non-indexed mesh per flight, with daylight between treads.
@@ -277,54 +297,60 @@ function createViewer(T,Orbit,host){
    const ring=[[x0,y0-depth],[x1,y1-depth],[x1,y1],[x0,y0]]
    for(const i of faces)xyz.push(...ring[i%4],i<4?z0:z1)
   }
-  for(let j=0;j<treads;j++){
-   const y=(j+1)*riseHeight
-   strip(j*going,(j+1)*going,y,y,-r.width/2,r.width/2,treadDepth)
-  }
-  // Clip both runners at the lower landing. The far ends meet the slab edge.
-  for(const side of [-1,1]){
-   const z=side*r.width*.38,w=.23
-   const x=run*drop/pitchRise
-   strip(x,run,drop-treadDepth,pitchRise-treadDepth,z-w,z+w,drop-treadDepth)
-   strip(0,x,drop-treadDepth,drop-treadDepth,z-w,z+w,drop-treadDepth)
-  }
-  // Short ties to the closest wall face where the flight follows a fold.
-  const normal=[-d[1]/run,d[0]/run],segments=loop(wallOutline(W[part.level]))
-  for(const j of [2,8,14]){
-   const centre=mix(r.from,r.to,(j+.5)/treads),span=r.width/2+.42/metre
-   let closest=Infinity,sign=1
-   for(const side of [-1,1]){
-    const tip=add(centre,mul(normal,span*side))
-    for(const [a,b] of segments){
-     const distance=hit(centre,tip,a,b)*span
-     if(distance<closest){closest=distance;sign=side}
-    }
+  if(explode||spread){
+   strip(0,run,.85,32,-r.width/2,r.width/2,.85)
+  }else{
+   for(let j=0;j<treads;j++){
+    const y=(j+1)*riseHeight
+    strip(j*going,(j+1)*going,y,y,-r.width/2,r.width/2,treadDepth)
    }
-   if(!Number.isFinite(closest))continue
-   const x=(j+.5)*going,y=(j+1)*riseHeight-treadDepth
-   strip(x-.35,x+.35,y,y,Math.min(sign*closest,sign*r.width*.38),Math.max(sign*closest,sign*r.width*.38),.52)
+   // Single spine with a horizontal bearing at the lower landing.
+   const x=run*drop/pitchRise,w=.075/metre
+   strip(x,run,drop-treadDepth,pitchRise-treadDepth,-w,w,drop-treadDepth)
+   strip(0,x,drop-treadDepth,drop-treadDepth,-w,w,drop-treadDepth)
   }
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
   geo.computeVertexNormals()
   geo.rotateY(-Math.atan2(d[1],d[0]))
   geo.translate(...point(r.from,h).toArray())
+  const first=group.children.length
   solid(geo,concrete?0xa8a49d:0xb4d1ef,concrete?(explode?.68:1):.44,0x216bc2)
-  if(active>=0||concrete&&!explode&&!spread)return
+  if(concrete&&active<0){
+   const mat=group.children[first].material
+   mat.onBeforeCompile=windowLight
+   mat.color.set(0xc8c8c8)
+  }
+ }
+ function clearanceVolume(r,h,mini){
+  const d=sub(r.to,r.from)
   const outline2D=new T.Shape(stairSpace(r).profile.map(([x,y])=>new T.Vector2(x,y)))
   const volume=new T.ExtrudeGeometry(outline2D,{depth:r.width,bevelEnabled:false})
   volume.translate(0,0,-r.width/2)
   volume.rotateY(-Math.atan2(d[1],d[0]))
   volume.translate(...point(r.from,h).toArray())
   const envelope=new T.Mesh(volume,new T.MeshBasicMaterial({
-   color:0x65b0cb,transparent:true,opacity:explode?.24:.15,side:T.DoubleSide,depthWrite:false
+   color:0x65b0cb,transparent:true,opacity:mini?.22:.24,side:T.DoubleSide,depthWrite:false
   }))
-  envelope.userData.part=part
   envelope.name='stair-clearance'
   const outline=new T.LineSegments(new T.EdgesGeometry(volume),new T.LineBasicMaterial({
-   color:0x44879e,transparent:true,opacity:explode?.8:.54,depthWrite:false
+   color:0x44879e,transparent:true,opacity:mini?.55:.8,depthWrite:false
   }))
   group.add(envelope,outline)
+ }
+ // Pick the cutout on the slab, not the sloping flight beneath it.
+ function openingFrame(r,h,i,j,editing){
+  const q=slabOpening(r)
+  const shape2D=new T.ShapeGeometry(new T.Shape(shape(q)))
+  shape2D.rotateX(-Math.PI/2);shape2D.translate(0,h+.12,0)
+  const target=new T.Mesh(shape2D,new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false,depthWrite:false}))
+  target.userData.part={kind:'Stair',level:i,index:j}
+  target.name='stair-opening';group.add(target)
+  wire([...q,q[0]].map(p=>point(p,h+.14)),editing?0x216bc2:0x593e27)
+  const rim=group.children.at(-1)
+  rim.name='opening-rim';rim.userData.part=target.userData.part
+  rim.userData.fade=active<0?[0,1]:[1,1]
+  if(editing){rim.material.depthTest=false;rim.material.depthWrite=false;rim.renderOrder=49;rim.material.transparent=true}
  }
  function knob(p,h,id,color){
   const mesh=new T.Mesh(new T.SphereGeometry(mode==='Services'?2.65:String(id).startsWith('move')?2.45:1.8,12,8),new T.MeshBasicMaterial({color,transparent:true,depthTest:false,depthWrite:false}))
@@ -532,7 +558,10 @@ function createViewer(T,Orbit,host){
    }
   }
   if(active===2){
-   if(n<W.length-1)fl.stairs.forEach(r=>stairInk(r,top,mini));
+   if(n<W.length-1)fl.stairs.forEach(r=>{
+    clearanceVolume(r,y,mini)
+    stairInk(r,top,mini)
+   })
    // Trace the folded support on the plate it carries.
    const trace=wallOutline(wall)
    const ink=new T.ShapeGeometry(new T.Shape(shape(trace)))
@@ -656,7 +685,7 @@ function createViewer(T,Orbit,host){
    if(data.fade){
     const [a,b]=data.fade,opacity=a+(b-a)*value
     obj.material.opacity=opacity;obj.visible=opacity>.001
-    obj.material.transparent=opacity<1||!!data.handle
+    obj.material.transparent=opacity<1||!!data.handle||obj.name==='opening-rim'
     obj.material.depthWrite=!obj.material.transparent
     if(data.body)obj.castShadow=opacity>=.95
    }
@@ -680,6 +709,9 @@ function createViewer(T,Orbit,host){
   }
   requestAnimationFrame(tick)
  }
+ // Retain solid meshes and their edges across edits. Never reuse the
+ // deformed buffers of a solved stability study for an unloaded model.
+ let pieces=new Map(),layoutKey=''
  function rebuild(){
   if(!last){fit(true);last=String(W.length)}
   else if(last!==String(W.length)){
@@ -698,37 +730,61 @@ function createViewer(T,Orbit,host){
   host.classList?.toggle('studio',shadows)
   renderer.shadowMap.enabled=shadows
   renderer.shadowMap.needsUpdate=shadows
-  for(const obj of group.children){obj.geometry.dispose();obj.material.dispose()}
+  const layout=JSON.stringify([active,level,concrete,explode,!!spread,P,W.length])
+  const reuse=layout===layoutKey&&!animated.length&&!(active===0&&results[loadCase])
+  layoutKey=layout
+  const previous=pieces,discard=new Set(group.children)
+  pieces=new Map()
+  function piece(name,shapeKey,build){
+   const key=JSON.stringify(shapeKey)
+   const old=reuse&&previous.get(name)
+   if(old&&old.key===key){
+    for(const obj of old.objects){
+     discard.delete(obj)
+     obj.position.y=obj.userData.rest??obj.position.y
+     group.add(obj)
+    }
+    pieces.set(name,old)
+   }else{
+    const first=group.children.length
+    build()
+    pieces.set(name,{key,objects:group.children.slice(first)})
+   }
+  }
   for(const {el} of labels)el.remove()
   group.clear();handles=[];labels=[];animated=[];part=null
-  if(shadows){
-   // Feather the tabletop shadow analytically, avoiding a second render pass.
-   const ground=new T.Mesh(new T.PlaneGeometry(360,220),new T.ShadowMaterial())
-   ground.material.onBeforeCompile=baseShadow
-   ground.rotation.x=-Math.PI/2;ground.position.y=-slabDepth-.12;ground.receiveShadow=true
-   ground.userData.fade=[active===2?.11:.32,0];group.add(ground)
-   ground.material.color.set(0x694928)
-  }
-  // Top of the omitted cellar. This display plate stays outside the shell mesh.
-  part={kind:'Base',level:0}
-  const baseIndex=group.children.length
-  prism(P,-slabDepth,slabDepth,0xffdb87,1,0xb39865)
-  const basePlate=group.children[baseIndex]
-  basePlate.name='base-plate'
-  const baseAlpha=active===2?.45:active===3?.38:active===1?.32:1
-  basePlate.userData.fade=[baseAlpha,baseAlpha]
-  part=null
-  if(explode||spread)for(const p of P){
-   wire([point(p,0),point(p,W.length*32)],0xc7c7c7,true)
-   Object.assign(group.children.at(-1).userData,{fade:[0,.55],guide:true})
-  }
+  piece('base',null,()=>{
+   if(shadows){
+    // Feather the tabletop shadow analytically, avoiding a second render pass.
+    const ground=new T.Mesh(new T.PlaneGeometry(360,220),new T.ShadowMaterial())
+    ground.material.onBeforeCompile=baseShadow
+    ground.rotation.x=-Math.PI/2;ground.position.y=-slabDepth-.12;ground.receiveShadow=true
+    ground.userData.fade=[active===2?.11:.32,0];group.add(ground)
+    ground.material.color.set(0x694928)
+   }
+   // Top of the omitted cellar. This display plate stays outside the shell mesh.
+   part={kind:'Base',level:0}
+   const baseIndex=group.children.length
+   prism(P,-slabDepth,slabDepth,0xffdb87,1,0xb39865)
+   const basePlate=group.children[baseIndex]
+   basePlate.name='base-plate'
+   const baseAlpha=active===2?.45:active===3?.38:active===1?.32:1
+   basePlate.userData.fade=[baseAlpha,baseAlpha]
+   part=null
+   if(explode||spread)for(const p of P){
+    wire([point(p,0),point(p,W.length*32)],0xc7c7c7,true)
+    Object.assign(group.children.at(-1).userData,{fade:[0,.55],guide:true})
+   }
+  })
   W.forEach((p,i)=>{
    const first=group.children.length,base=i*32,fl=state.floors[i],top=base+32,selected=i===level
    const ramps=i<W.length-1?fl.stairs:[]
    const slots=ramps.map(slabOpening)
-   const hot=active===0&&(planIssue()?planIssue().startsWith('L'+(i+1)+' '):storyResponse()?.worst===i)
+   const issue=active===0&&planIssue()
+   const hot=active===0&&(issue?issue.startsWith('L'+(i+1)+' '):storyResponse()?.worst===i)
+   const tint=hot?(issue?restraintColour:peakColour):null
    part={kind:'Floor',level:i}
-   prism(P,top-slabDepth,slabDepth,plain&&concrete?0x8a8781:0xeae9e5,1,0xbcbcbc,slots)
+   piece('floor'+i,slots,()=>prism(P,top-slabDepth,slabDepth,plain&&concrete?0x8a8781:0xeae9e5,1,0xbcbcbc,slots))
    // The gravity field itself is the opaque slab when solved. In the
    // spatial studies cut back the upper slabs to reveal the selected level.
    const cut=active>=3,solidStudy=active===0||active===1
@@ -736,7 +792,7 @@ function createViewer(T,Orbit,host){
    group.children[first].userData.fade=plain?[concrete?1:.42,.16]:[slab,slab]
    const wallStart=group.children.length
    part={kind:'Wall',level:i}
-   prism(wallOutline(p),base,wallHeight,hot?homeColors[0]:plain&&concrete?0x7c7973:0x999690,1,0x9a9a9a)
+   piece('wall'+i,[p,tint],()=>prism(wallOutline(p),base,wallHeight,tint?tint:plain&&concrete?0x7c7973:0x999690,1,0x9a9a9a))
    const alpha=solidStudy?1:cut&&selected?.46:active===2?0:.10
    if(active===4&&selected)group.children[wallStart].renderOrder=7
    group.children[wallStart].userData.fade=plain?[concrete?1:.78,selected?.58:.34]:[alpha,alpha]
@@ -759,18 +815,19 @@ function createViewer(T,Orbit,host){
    ramps.forEach((r,index)=>{
     part={kind:'Stair',level:i,index}
     const a=group.children.length
-    ramp(r,base)
+    piece('flight'+i+':'+index,r,()=>ramp(r,base))
     if(active===0)attachResponse(group.children.slice(a),i,base)
     const stairAlpha=active===2?0:solidStudy?1:selected?.72:.065
     group.children[a].userData.fade=plain?[concrete?1:.44,concrete?.68:.44]:[stairAlpha,stairAlpha]
     if(!plain)group.children[a+1].userData.fade=[stairAlpha===1||!stairAlpha?0:.04,stairAlpha===1||!stairAlpha?0:.04]
-    if(group.children.length>a+2){
-     const full=plain&&concrete
-     group.children[a+2].userData.fade=[full?0:.18,.24]
-     group.children[a+3].userData.fade=[full?0:.55,.8]
+    if((plain&&explode)||(active!==2&&mode==='Stair'&&selected)){
+     openingFrame(r,top,i,index,selected&&mode==='Stair')
     }
    })
    part=null
+   if(plain&&!explode&&!spread&&ramps.length)piece('guards'+i,[ramps,W[i+1]],()=>{
+    ramps.forEach(r=>landingGuard(r,i,top))
+   })
    if(!plain)overlay(i,base,fl,active)
    if((mode==="Services"?i===W.length-1:selected)&&(explode||!plain)){
     const a=group.children.length
@@ -778,11 +835,17 @@ function createViewer(T,Orbit,host){
      wire(p.map(q=>point(q,base+wallHeight+.2)),0x216bc2)
      p.forEach((q,j)=>knob(q,base+wallHeight,j,0x216bc2))
     }
-    if(mode==='Slab')wire([...P,P[0]].map(q=>point(q,top+.15)),0x216bc2)
-    if(mode==='Slab'||mode==='Wall'&&(plain||active===1))for(const j of [1,2,5,6])knob(P[j],top,'edge'+j,0x216bc2)
+    if(mode==='Slab'){
+     const slabY=baseSelected?0:top
+     wire([...P,P[0]].map(q=>point(q,slabY+.15)),0x216bc2)
+     for(const j of [1,2,5,6])knob(P[j],slabY,'edge'+j,0x216bc2)
+    }else if(mode==='Wall'&&active===1&&!explode){
+     for(const j of [1,2,5,6])knob(P[j],top,'edge'+j,0x216bc2)
+    }
     if(mode==='Stair')ramps.forEach((r,j)=>{
-     knob(r.from,base,'from'+j,0x216bc2);knob(r.to,top,'to'+j,0x216bc2)
-     knob(mix(r.from,r.to,.5),base+16,'move'+j,0x124f98)
+     for(const [key,p] of Object.entries(openingHandles(r,j))){
+      knob(p,top+.14,key+j,key==='move'?0x124f98:0x216bc2)
+     }
     })
     if(mode==='Services')fl.shafts.forEach((p,j)=>knob(p,base+32.5,j,0x105d9b))
     if(mode==='View')sight.forEach((v,j)=>{if(v)knob(v.eye,base+(active===4?.6:eyeHeight),j,homeColors[j])})
@@ -794,6 +857,7 @@ function createViewer(T,Orbit,host){
     Object.assign(obj.userData,{layer:i,rest:obj.position.y,landing:moveUp})
    }
   })
+  for(const obj of discard){obj.geometry.dispose();obj.material.dispose()}
   pose(spread);transitionTo(+explode)
   if(active===0)motion(drag?0:studyMotion())
  }
@@ -808,15 +872,15 @@ function createViewer(T,Orbit,host){
   button.append(el,legend)
   return {el,ctx,legend,button,i}
  }):[]
- let painted=false,lastPreview=0,enabled=previews.length===6&&previews.every(t=>t.ctx)
+ let painted=false,enabled=previews.length===6&&previews.every(t=>t.ctx)
  function refresh(){
   if(!enabled)return false
-  const body=JSON.stringify([H,W,state.floors.map(f=>f.stairs)])
+  const body=JSON.stringify([P,W,state.floors.map(f=>f.stairs)])
   const shafts=JSON.stringify(state.floors.map(f=>f.shafts))
   const keys=[loadCase+level,'',shafts,level,sightKey,sightKey]
   const pair=(a,b)=>'<b>A '+a+'</b><b>B '+b+'</b>'
   for(const t of previews){
-   const i=t.i,key=body+'|'+keys[i],solution=i===0?results[loadCase]:i===1?results.service:null
+   const i=t.i,key=i>=4?sightKey:body+'|'+keys[i],solution=i===0?results[loadCase]:i===1?results.service:null
    if(t.key===key&&solution===t.solution)continue
    t.key=key;t.solution=solution
    if(i===3)t.legend.innerHTML=W.map((wall,n)=>{
@@ -830,7 +894,7 @@ function createViewer(T,Orbit,host){
   return true
  }
  function queuePreviews(){
-  if(painted&&enabled&&pending.size&&!drag)invalidate()
+  if(painted&&enabled&&pending.size)invalidate()
  }
  if(enabled){
   const watch=new ResizeObserver(entries=>{
@@ -873,7 +937,7 @@ function createViewer(T,Orbit,host){
    if(!alpha)continue
    const mat=obj.material.clone()
    mat.onBeforeCompile=windowLight;mat.opacity=alpha;mat.transparent=alpha<1;mat.depthWrite=alpha===1
-   mat.color.set(i===0&&kind==='Wall'&&(issue?issue.startsWith('L'+(n+1)+' '):worst===n)?homeColors[0]:0xffdb87)
+   mat.color.set(i===0&&kind==='Wall'&&(issue?issue.startsWith('L'+(n+1)+' '):worst===n)?(issue?restraintColour:peakColour):0xffdb87)
    const warped=animated.find(a=>a.obj===obj)
    const own=!base&&(!!warped||i===0&&!!results[loadCase])
    const m=new T.Mesh(own?obj.geometry.clone():obj.geometry,mat)
@@ -930,6 +994,8 @@ function createViewer(T,Orbit,host){
     renderer.render(scene,miniCamera)
     ctx.clearRect(0,0,w,h);ctx.drawImage(canvas,0,canvas.height-h,w,h,0,0,w,h)
     releaseTile()
+    // Set insertion order gives each changed view a turn during a long drag.
+    if(drag)break
    }
   }catch(error){
    console.warn('Using plan previews',error)
@@ -955,13 +1021,14 @@ function createViewer(T,Orbit,host){
   const r=canvas.getBoundingClientRect()
   ray.setFromCamera(new T.Vector2((e.clientX-r.left)*2/r.width-1,1-(e.clientY-r.top)*2/r.height),camera)
   group.updateMatrixWorld(true)
-  const hits=ray.intersectObjects(group.children.filter(o=>o.visible&&o.userData.part),false)
+  const hits=ray.intersectObjects(group.children.filter(o=>o.visible&&o.userData.part&&!(explode&&o.userData.body&&o.userData.part.kind==='Stair')),false)
   // Thin transparent plates should not swallow a click on a flight or wall.
   const front=hits[0]?.object.userData.part
-  const priority=active===2&&hits.find(h=>h.object.userData.part.kind==='Services')
+  const priority=active===2?hits.find(h=>h.object.userData.part.kind==='Services'):
+   hits.find(h=>h.object.name==='opening-rim'||h.object.name==='stair-opening')
   const hit=priority||hits.find(h=>h.object.userData.part.level===front.level&&!['Floor','Base'].includes(h.object.userData.part.kind))
   const piece=hit?.object.userData.part||front
-  if(piece?.kind==='Base')return {kind:'Floor',level:0}
+  if(piece?.kind==='Base')return {kind:'Floor',level:0,base:true}
   if(active>=4&&piece?.kind==='Floor')return {...piece,level:Math.min(W.length-1,piece.level+1)}
   if(piece?.kind!=='Wall')return piece
   const q=[hit.point.x+100,hit.point.z]
@@ -1003,8 +1070,16 @@ function createViewer(T,Orbit,host){
   const d=sub(p,gesture.origin)
   if(!gesture.changed&&len(d)<.25)return
   gesture.changed=true
-  move(gesture.id,d,gesture.start)
+  gesture.delta=d
+  invalidate()
  })
+ function applyGesture(){
+  if(!gesture?.delta)return false
+  const {id,delta,start}=gesture
+  gesture.delta=null
+  move(id,delta,start,false)
+  return true
+ }
  function release(e){
   if(clickStart?.id===e.pointerId){
    const start=clickStart;clickStart=null
@@ -1012,10 +1087,11 @@ function createViewer(T,Orbit,host){
   }
   if(!gesture||gesture.pointer!==e.pointerId)return
   const {changed,id}=gesture
+  applyGesture()
   finishDrag();gesture=null;orbit.enabled=true
   if(!changed&&e.type==='pointerup'){
    const kind=id.startsWith('edge')||mode==='Slab'?'Floor':mode
-   choosePart({kind,level,index:kind==='Wall'?Math.max(0,joint-1):side},e)
+   choosePart({kind,level,base:baseSelected,index:kind==='Wall'?Math.max(0,joint-1):side},e)
   }else{controls();render()}
  }
  for(const event of ['pointerup','pointercancel','lostpointercapture'])host.addEventListener(event,release)

@@ -34,7 +34,7 @@ const still=stage.innerHTML
 stage.onpointerdown({target:{closest:()=>null},button:0,pointerId:1,clientX:0,clientY:0,preventDefault(){}})
 stage.onpointermove({pointerId:1,clientX:100,clientY:60});frame();stage.onpointerup({pointerId:1})
 assert.notEqual(stage.innerHTML,still)
-click('explode');drag('1',-7,2)
+click('explode');assert.doesNotMatch(stage.innerHTML,/data-h=/);click('mode:Wall');drag('1',-7,2)
 for(const [i,value] of views().entries())assert.notEqual(value,start[i],'view '+(i+1)+' should refresh while dragging')
 assert.equal(tiles[0].parentElement['data-changed'],'true')
 assert.equal(tiles[3].parentElement['data-changed'],'true')
@@ -46,7 +46,7 @@ click('plan')
 for(const [mode,h] of [['Wall','2'],['Slab','5'],['Stair','move1'],['Stair','from0'],['Stair','to1'],['Services','1'],['View','0']]){
  click('mode:'+mode);drag(h,3,4);up()
 }
-for(const act of ['mode:Stair','wide','thin','reverse','mode:Services','mode:Wall','add','remove','more','less','less','less','reset']){click(act);check()}
+for(const act of ['mode:Stair','wide','thin','reverse','mode:Services','mode:Wall','add','remove','less','less','less','reset']){click(act);check()}
 assert.deepEqual(views(),start)
 console.log('Board: linked views before pointerup, zoom, undo, 5 tools, floors and reset passed.')
 
@@ -151,37 +151,30 @@ console.log('Three sealed wall meshes, 300 mm slabs and aligned soffits passed')
 const envelopes=()=>meshes().filter(m=>m.name==='stair-clearance')
 assert.equal(envelopes().length,0)
 click('forces');flush()
-const spaces=envelopes()
-assert.equal(spaces.length,4)
-for(const m of spaces){
- m.geometry.computeBoundingBox()
- assert.ok(Math.abs(m.geometry.boundingBox.max.y-m.geometry.boundingBox.min.y-54)<.00001)
- assert.ok(m.material.transparent)
- const path=m.geometry.parameters.shapes.getPoints()
- assert.ok(path[0].x<0&&path[0].y===path[1].y)
- assert.ok(path[3].x>path[2].x&&path[3].y===path[2].y)
-}
+assert.equal(envelopes().length,0)
 click('concrete');flush()
 assert.equal(envelopes().length,0)
 click('explode');flush();orbitDrag();click('fit');flush()
-assert.equal(envelopes().length,4)
+assert.equal(envelopes().length,0)
 const solids=()=>meshes().filter(m=>m.isMesh&&m.geometry.type==='ExtrudeGeometry'&&!m.name)
 assert.ok(solids().every(m=>m.material.transparent&&m.material.opacity<1))
-click('forces');flush();assert.equal(envelopes().length,4)
+click('forces');flush();assert.equal(envelopes().length,0)
 click('concrete');flush()
 click('explode');flush()
 assert.equal(envelopes().length,0)
 assert.ok(solids().every(m=>!m.material.transparent))
 click('explode');flush()
-assert.equal(knobs().length,11)
-const screen=p=>{const u=p.clone().project(camera);return {clientX:(1+u.x)*420,clientY:(1-u.y)*320,pointerId:2}}
+assert.equal(knobs().length,0)
+selectAt(new THREE.Vector3(5,90+14,0))
+assert.equal(knobs().length,7)
+function screen(p){const u=p.clone().project(camera);return {clientX:(1+u.x)*420,clientY:(1-u.y)*320,pointerId:2}}
 const pos=knobs()[1].position.clone()
 listeners.pointerdown({...screen(pos),button:0,stopPropagation(){},preventDefault(){}})
 listeners.pointermove(screen(pos.clone().add(new THREE.Vector3(-5,0,8))));flush()
 assert.ok(knobs()[1].position.distanceTo(pos.clone().add(new THREE.Vector3(-5,0,8)))<1e-6)
 views().forEach((v,i)=>assert.notEqual(v,start[i]))
 listeners.pointerup({pointerId:2});flush()
-for(const act of ['undo','concrete','mode:Slab','mode:Stair','mode:Services','mode:View','forces','fit','more','less','plan','plan','reset']){
+for(const act of ['undo','concrete','mode:Slab','mode:Stair','mode:Services','mode:View','forces','fit','less','plan','plan','reset']){
  click(act);flush()
  for(const obj of meshes())assert.ok(obj.geometry.attributes.position.array.every(Number.isFinite))
 }
@@ -191,7 +184,19 @@ console.log('Studio viewer: perspective drag on the selected wall updated affect
 assert.ok(nodes['#context'].hidden)
 assert.doesNotMatch(nodes['#viewerButtons'].innerHTML,/concrete|forces/i)
 assert.equal(parts('Stair').length,4)
+assert.equal(meshes().filter(m=>m.name==='landing-guard').length,4)
+for(const guard of meshes().filter(m=>m.name==='landing-guard')){
+ assert.equal(guard.material.transparent,false)
+ assert.equal(guard.material.color.getHex(),parts('Wall')[0].material.color.getHex())
+ assert.equal(guard.material.onBeforeCompile,parts('Wall')[0].material.onBeforeCompile)
+ const shader={uniforms:{},...THREE.ShaderLib.lambert}
+ guard.material.onBeforeCompile(shader)
+ assert.ok(shader.fragmentShader.includes('wallGap'))
+ assert.equal(guard.geometry.type,'ExtrudeGeometry')
+ assert.ok(guard.geometry.attributes.position.count>=36)
+}
 for(const flight of parts('Stair')){
+ assert.equal(flight.material.color.getHex(),0xc8c8c8)
  const pos=flight.geometry.attributes.position
  // 17 separate horizontal treads, with open risers.
  for(let j=0;j<17;j++){
@@ -207,6 +212,8 @@ assert.ok(Math.abs(basePlate().geometry.boundingBox.max.y)<1e-5)
 assert.ok(Math.abs(basePlate().geometry.boundingBox.min.y+.3*200/18.45)<1e-5)
 click('explode');flush()
 assert.equal(basePlate().position.y,0)
+assert.ok(!meshes().some(m=>m.name==='landing-guard'))
+for(const m of parts('Stair'))if(!m.userData.target&&m.geometry.attributes.position.count>24)assert.equal(m.geometry.attributes.position.count,36)
 const context=nodes['#context']
 function selectAt(p){
  const event={...screen(p),button:0,stopPropagation(){},preventDefault(){}}
@@ -215,10 +222,24 @@ function selectAt(p){
  flush()
 }
 selectAt(new THREE.Vector3(-62,32,22))
-assert.match(context.innerHTML,/Floor 1/)
-selectAt(new THREE.Vector3(58,90+16,9.26))
+assert.ok(context.hidden)
+assert.deepEqual(knobs().map(m=>m.userData.handle),['edge1','edge2','edge5','edge6'])
+assert.ok(knobs().every(m=>m.position.y===32))
+assert.doesNotMatch(src,/floors\.(pop|push)\(|btn\('(more|less)'/)
+assert.doesNotMatch(context.innerHTML,/\+ Floor|data-act="more"/)
+const openings=meshes().filter(m=>m.name==='stair-opening')
+assert.equal(openings.length,4)
+const cut=openings.find(m=>m.userData.part.level===1&&m.userData.part.index===1)
+cut.geometry.computeBoundingBox()
+selectAt(cut.localToWorld(cut.geometry.boundingBox.getCenter(new THREE.Vector3())))
 assert.match(context.innerHTML,/Auto-place/)
 assert.match(context.innerHTML,/Stair · Floor 2/)
+for(const id of ['from1','move1','to1']){
+ const grip=meshes().find(m=>m.userData.handle===id).position
+ const {min,max}=cut.geometry.boundingBox
+ assert.ok(Math.abs(grip.y-(min.y+cut.position.y))<.05)
+ assert.ok(Math.min(Math.abs(grip.x-min.x),Math.abs(grip.x-max.x),Math.abs(grip.z-min.z),Math.abs(grip.z-max.z))<.001)
+}
 click('wide');flush()
 assert.match(nodes['#viewerButtons'].innerHTML,/Undo/)
 assert.doesNotMatch(context.innerHTML,/Undo/)
@@ -229,6 +250,7 @@ assert.equal(context.hidden,false)
 click('undo');flush()
 selectAt(new THREE.Vector3(5,90+14,0))
 assert.match(context.innerHTML,/Auto-Fold Floor/)
+assert.ok(knobs().every(m=>!m.userData.handle.startsWith('edge')))
 assert.doesNotMatch(context.innerHTML,/Auto-Fold All/)
 const floors=()=>[0,1,2].map(i=>{click('level:'+i);flush();return views()[1].split('<path fill-rule')[i+1].split('stroke-width="1.5"')[0].split('<path d=').at(-1)})
 const original=floors()
@@ -256,7 +278,7 @@ for(let i=0;i<6;i++){
  assert.ok(camera.position.distanceTo(baseCamera)<.001)
  assert.equal(parts('Wall').length,3)
  assert.ok(nodes['#viewerButtons'].innerHTML.includes('Explode'))
- assert.doesNotMatch(nodes['#viewerButtons'].innerHTML,/← Model/)
+ assert.match(nodes['#viewerButtons'].innerHTML,/data-act="close"[^>]*>← Model/)
  assert.doesNotMatch(nodes['#layerTools'].innerHTML,/level:|Undo|Align below|method|[?]/)
  if(i>0)assert.equal(nodes['#layerTools'].innerHTML,'')
  assert.equal(el.onpointerenter,undefined)
@@ -290,7 +312,16 @@ for(let i=0;i<6;i++){
   assert.equal(parts('Services').length,6)
   assert.ok(parts('Services').every(m=>!m.material.transparent))
   assert.ok(parts('Stair').every(m=>!m.visible))
-  assert.equal(envelopes().length,0)
+  const spaces=envelopes()
+  assert.equal(spaces.length,4)
+  for(const m of spaces){
+   m.geometry.computeBoundingBox()
+   assert.ok(Math.abs(m.geometry.boundingBox.max.y-m.geometry.boundingBox.min.y-54)<.00001)
+   assert.ok(m.material.transparent)
+   const path=m.geometry.parameters.shapes.getPoints()
+   assert.ok(path[0].x<0&&path[0].y===path[1].y)
+   assert.ok(path[3].x>path[2].x&&path[3].y===path[2].y)
+  }
   assert.ok(parts('Services').every(m=>m.material.color.getHex()===0x59baff))
   const shafts=j=>parts('Services').filter(m=>m.userData.part.index===j).map(m=>[m.position.x,m.position.z])
   const tops=knobs().filter(m=>m.userData.handle!=null)
@@ -309,7 +340,10 @@ for(let i=0;i<6;i++){
   }
  }
  for(const obj of meshes())assert.ok(obj.geometry.attributes.position.array.every(Number.isFinite))
- events.keydown({key:'Escape'});flush()
+ if(i%2)events.keydown({key:'Escape'})
+ else click('close')
+ flush()
+ assert.doesNotMatch(nodes['#viewerButtons'].innerHTML,/← Model/)
  assert.equal(el['aria-pressed'],'false')
  assert.ok(camera.position.distanceTo(baseCamera)<.001)
 }
@@ -369,7 +403,15 @@ for(const i of [0]){
 console.log('6 single-mass overlays, 3D drag, undo, reversible explode, play/pause and Escape passed')
 
 // Move a wall across a flight, then verify both the displacement and the clearance.
-const probe=src.replace('// V1-style orthographic viewer.',readFileSync(new URL('./core-v2-occupancy.js',import.meta.url),'utf8')+`
+const probe=src.replace('// Studio perspective viewer.',readFileSync(new URL('./core-v2-occupancy.js',import.meta.url),'utf8')+`
+ for(const id of [1,2,5,6]){
+  const before=structuredClone(state),limits=plateLimits()
+  editPlate(id,[2,1],before)
+  if(P.some((p,j)=>len(sub(p,j===id?add(before.plate[j],[2,1]):before.plate[j]))>1e-6))throw Error('Corner '+id+' '+$('#notice').textContent)
+  editPlate(id,[500,500],before)
+  if(checkPlate(P,limits)||!$('#notice').textContent)throw Error('Plate limit')
+  state=before;sync()
+ }
  const props=foldInfo()
  if(!props.some(q=>q.bend==='Concave')||!props.some(q=>q.bend==='Convex')||!props.every(q=>q.width>0))throw Error('Shared fold')
  const box=[[0,0],[10,0],[10,10],[0,10]]
@@ -442,7 +484,7 @@ const probe=src.replace('// V1-style orthographic viewer.',readFileSync(new URL(
  if(stairTest(1,1,flight)(0,0))throw Error('Expected a collision')
  if(!avoidWalls()||!stairTest(1,1,flight)(0,0))throw Error('Flight not clear')
  if(len(sub(old,flight.from))===0)throw Error('Flight not moved')
- // V1-style orthographic viewer.`)
+ // Studio perspective viewer.`)
 Function('document','DOMPoint','requestAnimationFrame',probe)(document,Point,fn=>frame=fn)
 console.log('Stair moved clear of the edited wall')
 
@@ -484,6 +526,7 @@ class SharedRenderer extends Renderer{
    assert.equal(c.position.x,0);assert.equal(c.position.z,0);assert.equal(c.up.z,-1)
    assert.ok(c.position.y>48+300)
   }
+  if(parts.some(m=>m.name==='support-trace'))assert.equal(parts.filter(m=>m.name==='stair-clearance').length,4)
   drawn.push(parts.map(o=>o.name))
  }
 }
@@ -511,3 +554,29 @@ click('zoom:5');flush();dragMass('1',1,2)
 assert.deepEqual([...new Set(copies)].sort(),[4,5])
 assert.equal(contexts,1)
 console.log('One renderer, shared geometry, first paint, solved layers, cached orbit and selective eye redraw passed')
+
+// Send several events between paints. One frame must reflect the final sample,
+// retain unaffected solids, and never repaint the entire side panel at once.
+click('reset');flush();click('explode');flush()
+for(const [tool,id] of [['Wall','1'],['Stair','move1']]){
+ click('mode:'+tool);flush()
+ const knob=()=>meshes().find(m=>m.userData.handle===id).position.clone()
+ const origin=knob(),base=meshes().find(m=>m.name==='base-plate')
+ listeners.pointerdown({...screen(origin),button:0,stopPropagation(){},preventDefault(){}});flush()
+ const before=mainFrames.length
+ copies.length=0
+ for(let i=1;i<=5;i++)listeners.pointermove(screen(origin.clone().add(new THREE.Vector3(i/5,0,0))))
+ assert.equal(frames.length,1)
+ frames.shift()()
+ assert.equal(mainFrames.length,before+1)
+ assert.equal(copies.length,1)
+ assert.ok(meshes().includes(base))
+ assert.ok(Math.abs(knob().x-origin.x-1)<.001)
+ flush()
+ assert.deepEqual([...new Set(copies)].sort(),[0,1,2,3,4,5])
+ listeners.pointermove(screen(origin.clone().add(new THREE.Vector3(1.2,0,0))))
+ listeners.pointerup({type:'pointerup',pointerId:2});flush()
+ assert.ok(Math.abs(knob().x-origin.x-1.2)<.001)
+ click('undo');flush()
+}
+console.log('Coalesced drags, one preview per drag frame, retained base and final pointer sample passed')

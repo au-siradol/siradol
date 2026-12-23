@@ -24,11 +24,15 @@ const slabDepth=.30*200/18.45, wallHeight=32-slabDepth, halfWall=1.65
 const stairSteps=18,clearance=22
 // The upper slab is the landing after the last rise.
 const treads=stairSteps-1,riseHeight=32/stairSteps,pitchRise=32-riseHeight
-// Open steel treads with two inset runners, in the model's 1:metre units.
+// Open steel treads with a central stringer, in the model's 1:metre units.
 const treadDepth=.045/metre,runnerDepth=.085/metre
 const flightDrop=run=>runnerDepth*Math.hypot(run,pitchRise)/run+treadDepth
+function referencePlate(){
+ const e=endRatio*baseWidth
+ return [[0,-e],[80,-baseWidth],[120,-baseWidth],[200,-e],[200,e],[120,baseWidth],[80,baseWidth],[0,e]]
+}
 function fresh(){
- return {level:1,width:baseWidth,floors:baseline.map((wall,i)=>{
+ return {level:1,plate:referencePlate(),width:baseWidth,floors:baseline.map((wall,i)=>{
  const [foot,head]=i===1?[12.2,16.75]:[7.2,11.3]
  return {wall:structuredClone(wall),stairs:[-1,1].map(d=>({
   from:[foot*200/18.45,d*.85/metre],to:[head*200/18.45,d*.85/metre],width:1/metre
@@ -81,7 +85,7 @@ function valid(p){
  const e=edges(p)
  if(e.some(([u,v],i)=>len(sub(u,v))<4||e.slice(i+2).some(([x,y])=>hit(u,v,x,y)<Infinity)))return false
  const outline=wallOutline(p),sides=loop(outline)
- if(outline.some(([x,y])=>!Number.isFinite(x+y)||x<0||x>200||Math.abs(y)>bound(x)+1e-6))return false
+ if(outline.some(([x,y])=>!Number.isFinite(x+y)||outside(x,y)))return false
  for(let i=0;i<e.length;i++){
   const [u,v]=e[i],d=sub(v,u)
   for(const j of [i,outline.length-2-i]){
@@ -99,9 +103,36 @@ function moveFlight(r,key,delta){
  return {...r,[key]:add(pivot,mul(target,run/len(target)))}
 }
 // First tread whose walking surface leaves less than the study headroom.
+const openingStart=Math.max(0,Math.min(treads-1,Math.floor((wallHeight-clearance)*stairSteps/32)))/treads
 function slabOpening(r){
- const clearSteps=Math.max(0,Math.min(stairSteps-1,Math.floor((wallHeight-clearance)*stairSteps/32)))
- return stairBox({...r,from:mix(r.from,r.to,clearSteps/treads)})
+ return stairBox({...r,from:mix(r.from,r.to,openingStart)})
+}
+// Leave the arrival edge open and omit sides already enclosed by a wall.
+function guardProfile(r,i){
+ const [a,b,c,d]=slabOpening(r),wall=edges(W[i+1])
+ const exposed=(u,v)=>[u,mix(u,v,.5),v].some(p=>
+  wall.every(([x,y])=>dist(p,x,y)>halfWall+.22/metre))
+ const left=exposed(a,b),right=exposed(d,c),back=exposed(a,d)
+ const offset=(u,v)=>mul(sub(v,u),.06/metre/len(sub(v,u)))
+ const n=offset(a,d),t=offset(a,b)
+ const l=sub(a,n),h=add(d,n)
+ if(!back)return [...(left?[[a,b,sub(b,n),l]]:[]),...(right?[[d,c,add(c,n),h]]:[])]
+ // One continuous L or U with square returns on the solid side of the opening.
+ return [[...(left?[sub(b,n),b]:[]),a,d,...(right?[c,add(c,n)]:[]),
+  sub(right?h:d,t),sub(left?l:a,t)]]
+}
+function openingHandles(r,j){
+ const [a,b,c,d]=slabOpening(r)
+ // Put the translation grip on the outer long edge, away from the other flight.
+ const left=mix(a,b,.5),right=mix(d,c,.5)
+ const outer=(j?1:-1)*(left[1]-right[1])>=0?left:right
+ return {from:mix(a,d,.5),move:outer,to:mix(b,c,.5)}
+}
+function clearanceDrawing(r,h){
+ const [p0,,,p3]=stairBox(r),{profile,axis}=stairSpace(r)
+ const ends=[p0,p3].map(p=>profile.map(([x,y])=>ax(...add(p,mul(axis,x)),h+y)))
+ for(const q of ends)poly(q,'#75b4c6','#3e849a',.4,.24)
+ for(let j=0;j<8;j++)line(...ends[0][j],...ends[1][j],'#3e849a',.28)
 }
 function stairBox({from:p,to:q,width}){
  const d=sub(q,p),n=mul([-d[1],d[0]],width/(2*len(d)))
@@ -179,11 +210,85 @@ const shaftBox=([x,y])=>[[x-2.5,y-2.5],[x+2.5,y-2.5],[x+2.5,y+2.5],[x-2.5,y+2.5]
 let P,W,F,L,level,H,halves,small=false
 function sync(){
  level=state.level;L=state.floors[level];W=state.floors.map(f=>f.wall);F=L.wall;H=state.width
- P=[[0,-endRatio*H],[80,-H],[120,-H],[200,-endRatio*H],[200,endRatio*H],[120,H],[80,H],[0,endRatio*H]]
+ P=state.plate
  halves=split(F);joint=clamp(joint,0,F.length-1)
 }
 function split(q){return [q.concat(P.slice(0,4).reverse()),q.concat(P.slice(4))]}
-function bound(x){return H*(endRatio+(1-endRatio)*clamp(Math.min(x,200-x)/80,0,1))}
+function boundary(x,positive,plate=P){
+ const a=positive?[7,6,5,4]:[0,1,2,3]
+ const j=x<plate[a[1]][0]?0:x<plate[a[2]][0]?1:2
+ const u=plate[a[j]],v=plate[a[j+1]]
+ return u[1]+(v[1]-u[1])*clamp((x-u[0])/(v[0]-u[0]),0,1)
+}
+function bound(x){return Math.min(-boundary(x,false),boundary(x,true))}
+function outside(x,y,margin=0){
+ return x<margin||x>200-margin||y<boundary(x,false)+margin-1e-6||y>boundary(x,true)-margin+1e-6
+}
+// A comparison with the starting study, not a code span limit.
+function sampledReach(plate,wall){
+ const spans=edges(wall)
+ let max=0
+ for(const [a,b] of loop(plate))for(let i=0;i<12;i++){
+  const p=mix(a,b,i/12)
+  let best=Infinity
+  for(const [u,v] of spans){
+   const x=v[0]-u[0],y=v[1]-u[1],dx=p[0]-u[0],dy=p[1]-u[1]
+   const t=clamp((dx*x+dy*y)/(x*x+y*y||1),0,1)
+   best=Math.min(best,(dx-t*x)**2+(dy-t*y)**2)
+  }
+  max=Math.max(max,best)
+ }
+ return Math.sqrt(max)
+}
+const referenceReach=baseline.map(wall=>sampledReach(referencePlate(),wall))
+function plateLimits(){
+ return W.map((wall,i)=>Math.max(referenceReach[i]*1.1,sampledReach(P,wall)))
+}
+function checkPlate(q,limits){
+ for(const [i,j] of [[1,2],[6,5]]){
+  if(q[i][0]<12||q[j][0]>188||q[j][0]-q[i][0]<12)return 'Keep corners in order'
+ }
+ const sides=loop(q)
+ for(const [i,[a,b]] of sides.entries()){
+  if(cross(sub(b,a),sub(q[(i+2)%8],b))<1)return 'Keep a convex perimeter'
+ }
+ for(const [i,fl] of state.floors.entries()){
+  const name='L'+(i+1)+' · '
+  if(wallOutline(fl.wall).some(([x,y])=>y<boundary(x,false,q)-1e-6||y>boundary(x,true,q)+1e-6))return name+'wall outside slab'
+  const footprints=fl.shafts.map(shaftBox)
+  if(i<W.length-1)for(const r of fl.stairs)footprints.push(stairSpace(r,i).footprint)
+  for(const poly of footprints)for(const pt of poly)for(const [a,b] of sides){
+   const d=sub(b,a)
+   if(cross(d,sub(pt,a))<.5*len(d))return name+'keep stairs, landings and shafts inside'
+  }
+  if(sampledReach(q,fl.wall)>limits[i]+1e-6)return name+'wall reach limit · study only'
+ }
+ return ''
+}
+function editPlate(i,delta,start){
+ if(![1,2,5,6].includes(i))return
+ const origin=P[i],goal=add(start.plate[i],delta)
+ const limits=drag?(drag.reachLimits??=plateLimits()):plateLimits()
+ function attempt(t){
+  const trial=P.slice()
+  trial[i]=mix(origin,goal,t)
+  return [trial,checkPlate(trial,limits)]
+ }
+ let [next,reason]=attempt(1)
+ if(reason){
+  let lo=0,hi=1
+  next=P
+  for(let j=0;j<12;j++){
+   const t=(lo+hi)/2,[q,blocked]=attempt(t)
+   if(blocked)hi=t
+   else{lo=t;next=q}
+  }
+ }
+ state.plate=next;sync()
+ clearTimeout(resolveEdit.timer)
+ $('#notice').textContent=reason
+ if(reason)resolveEdit.timer=setTimeout(()=>$('#notice').textContent='',1800)
+}
 function ax(x,y,z=0){
  if(small)return [x+y,-.34*x+.34*y-z]
  if(flat)return [x,y]
@@ -360,7 +465,7 @@ function lateralDrawing(){
  fitPrint([...proj(P,0),...proj(P,top),...P.map(p=>q(p,W.length-1))])
  W.forEach((wall,n)=>{
   const accent=bad?bad.startsWith('L'+(n+1)+' '):result?.worst===n
-  for(const [u,v] of edges(wall))poly([q(u,n-1),q(v,n-1),q(v,n),q(u,n)],accent?'#d87a3f':'#e2b866',k,.83,1)
+  for(const [u,v] of edges(wall))poly([q(u,n-1),q(v,n-1),q(v,n),q(u,n)],accent?(bad?restraintColour:peakColour):'#e2b866',k,.83,1)
   const pts=P.map(p=>q(p,n))
   poly(pts,'#ffe7aa',accent?o:k,1,.93)
   if(result)path(proj([...P,P[0]],(n+1)*32),'none','#707070',.8,'3 2')
@@ -426,10 +531,11 @@ function showImpact(){
   }
  })
 }
+const peakColour='#cd620d',restraintColour='#bc1842'
 function wallStatus(){
  const issue=planIssue(),response=storyResponse()
- if(issue)return issue
- if(response)return caseName()+' · peak drift at L'+(response.worst+1)+' · ×'+factor(response.scale)
+ if(issue)return 'Red · '+issue
+ if(response)return caseName()+' · orange = peak drift at L'+(response.worst+1)+' · ×'+factor(response.scale)
  if(results[loadCase]===null)return 'Solver unavailable · showing geometry'
  return 'Plan · three independent restraints'+(analysisPhase==='waiting'?' · computing…':'')
 }
@@ -441,6 +547,7 @@ function shaftDrawing(){
   const h=i*step
   poly(proj(P,h),'#ffe4a1',i===level?'#777a77':'#b7bab6',i===level?1.5:.96,.48)
   path(proj(fl.wall,h),'none','#302e2a',2)
+  if(i<W.length-1)fl.stairs.forEach(r=>clearanceDrawing(r,h))
   if(i)for(const r of state.floors[i-1].stairs)poly(proj(slabOpening(r),h),'none','#211e1c',1.4)
  })
  poly(proj(P,W.length*step),'#ffe5ad','#b99a62',.9,.25)
@@ -465,7 +572,7 @@ function serviceClash(i,p){
  const j=fl.shafts.findIndex(q=>q[0]===p[0]&&q[1]===p[1])
  if(j>=0&&!inside(p,loop(split(fl.wall)[j])))return true
  return clash(q,[...outline,outline[0]])||inside(p,loop(outline))||
-  overlaps(shaftBox(fl.shafts[0]),shaftBox(fl.shafts[1]))||q.some(([x,y])=>x<0||x>200||Math.abs(y)>bound(x))||
+  overlaps(shaftBox(fl.shafts[0]),shaftBox(fl.shafts[1]))||q.some(([x,y])=>outside(x,y))||
   (i>0&&state.floors[i-1].stairs.some(r=>overlaps(q,slabOpening(r))||overlaps(q,landing(i-1,r,true))))||
   (i<W.length-1&&state.floors[i].stairs.some(r=>overlaps(q,stairSpace(r).footprint)))
 }
@@ -479,12 +586,12 @@ function homes(wall){
  return [outline.slice(n).reverse().concat(P.slice(0,4).reverse()),outline.slice(0,n).concat(P.slice(4))]
 }
 function cutAt(wall,index){
- const x=clamp(wall[index][0],.001,199.999),h=bound(x)
+ const x=clamp(wall[index][0],.001,199.999)
  const cuts=loop(wallOutline(wall)).flatMap(([a,b])=>{
   if((a[0]>x)===(b[0]>x))return []
   return [mix(a,b,(x-a[0])/(b[0]-a[0]))[1]]
  })
- return [[-h,Math.min(...cuts)],[h,Math.max(...cuts)]].map(([a,b])=>[[x,a],[x,b]])
+ return [[boundary(x,false),Math.min(...cuts)],[boundary(x,true),Math.max(...cuts)]].map(([a,b])=>[[x,a],[x,b]])
 }
 function foldInfo(){
  const p=F[joint],turn=joint&&joint<F.length-1?cross(sub(p,F[joint-1]),sub(F[joint+1],p)):0
@@ -601,14 +708,14 @@ function isovist(eye,outline,blocks){
 }
 let sight=[],sightKey=''
 function updateSight(){
- const key=JSON.stringify([level,H,L,state.floors[level-1]?.stairs,W.length])
+ const key=JSON.stringify([level,P,L,state.floors[level-1]?.stairs,W.length])
  if(key===sightKey)return
  const space=eyeSpace(level)
  const holes=level?state.floors[level-1].stairs.map(slabOpening):[]
  sight=L.eyes.map((p,j)=>{
   if(!space.valid(p,j)){
    let closest=null,best=Infinity
-   for(let x=2;x<200;x+=3)for(let y=-H+2;y<H;y+=3){
+   for(let x=2;x<200;x+=3)for(let y=boundary(x,false)+2;y<boundary(x,true);y+=3){
     const d=len(sub([x,y],p))
     if(d<best&&space.valid([x,y],j)){closest=[x,y];best=d}
    }
@@ -617,7 +724,7 @@ function updateSight(){
   }
   return visibleFloor(isovist(p,P,space.barriers),holes)
  })
- sightKey=JSON.stringify([level,H,L,state.floors[level-1]?.stairs,W.length])
+ sightKey=JSON.stringify([level,P,L,state.floors[level-1]?.stairs,W.length])
 }
 function sightText(v,external){
  return !v?'—':external?Math.round(v.degrees)+'°':v.floorArea.toFixed(1)+' m²'
@@ -679,9 +786,9 @@ function shaftIssue(i,j){
  return serviceClash(i,state.floors[i].shafts[j])||shaftOffset(i,j)
 }
 const views=[
- ['Lateral Stability & Stiffness','Wall axes · X / Y / rotation','Red arrows show the applied load. The dark wall marks the storey with the largest modelled drift or a plan conflict. In plan, dashed lines extend wall axes. Line weight indicates alignment with X or Y, or lever arm about the plan centre for Twist. It is a geometric cue only. The plan check assumes a rigid floor and in-plane walls. Parallel axes leave transverse sliding free. Axes meeting at one point leave rotation about it free. Above, a separate linear shell model with fixed base shows fitted floor shifts and twist. X and Y apply 1 kN/m² horizontally to each slab. Twist applies 100 kN·m at the roof. Edge drift compares adjacent levels at slab corners. The animation scales a static result. Strength and safety require separate checks.'],
+ ['Lateral Stability & Stiffness','Wall axes · X / Y / rotation','Red arrows show the applied load. Orange marks the largest relative movement between floors. Red marks a potential lack of restraint in the plan check. Neither colour rates structural capacity. In plan, dashed lines extend wall axes. Line weight indicates alignment with X or Y, or lever arm about the plan centre for Twist. It is a geometric cue only. The plan check assumes a rigid floor and in-plane walls. Parallel axes leave transverse sliding free. Axes meeting at one point leave rotation about it free. Above, a separate linear shell model with fixed base shows fitted floor shifts and twist. X and Y apply 1 kN/m² horizontally to each slab. Twist applies 100 kN·m at the roof. Edge drift compares adjacent levels at slab corners. The animation scales a static result. Strength and safety require separate checks.'],
  ['Cantilever','Distance to the wall','Darker red marks greater relative movement. All suspended slabs share one scale and magnification. The base plate is a fixed reference outside this calculation. The plan measures distance to the closest wall axis. The dot marks the longest sampled reach. After calculation, the upper view shows vertical movement relative to the nearest point on the wall below, interpolated along its top edge, under self-weight plus 3.5 kN/m² on the slabs. This relative measure includes support rotation. The shell model assumes a fixed base, uncracked concrete and no prestress.'],
- ['Vertical Shafts','','Drag the blue top handle to move one shaft through all floors. Orange marks a clash on that storey. The blue foam represents a 0.46 × 0.46 m service zone. The black outlines mark stair openings.'],
+ ['Vertical Shafts','','Drag the blue top handle to move one shaft through all floors. Orange marks a clash on that storey. The blue foam represents an assumed 0.46 × 0.46 m continuous service zone. The published plans do not locate individual pipes. Fixtures may connect by branches. Black outlines mark stair openings. Translucent blue volumes show stair headroom and landings.'],
  ['Two Houses','','A and B use opposite wall faces. Each area extends to the perimeter and includes stairs, openings and fittings. At the selected joint, the dashed cut measures inwards from each façade to the first wall face. Concave means a recess in the wall as seen from that home. Changes compare the same level before and during the drag.'],
  ['Spatial Continuity','','Move either eye. The sight lines at 1.55 m are projected onto the selected floor. Colour and square metres exclude stair openings. A view can continue across an opening.'],
  ['Field of View','','Drag either dot to move the eye point shared with Spatial Continuity. The outlined sectors show unobstructed directions. Degrees sum all clear horizontal sectors through glass around each eye at 1.55 m. Wall faces, shafts and the stair section block rays. Furniture, terrain and nearby buildings are omitted. This measures openness, not the specific view of the lake.']
@@ -693,7 +800,7 @@ function slots(){
  if(!level)return
  for(const r of state.floors[level-1].stairs)poly(slabOpening(r),w,'#898b89',.68,.92)
 }
-function conflicts(q){return clash(q,F)||q.some(([x,y])=>x<0||x>200||Math.abs(y)>bound(x))}
+function conflicts(q){return clash(q,F)||q.some(([x,y])=>outside(x,y))}
 function drawShaft(p,j){
  const c=shaftIssue(level,j)?'#c75625':'#3999d9'
  if(level)poly(shaftBox(state.floors[level-1].shafts[j]),'none',m,.8)
@@ -769,8 +876,10 @@ function model(){
  }
  if(flat){plan();if(mode==='View')sightPlan(true,false);else fold()}
  else{
+ if(explode)s+='<g data-part="Base:0:0">'
  face([...P,P[0]],-slabDepth,slabDepth,['#ebbb66','#c88b38'],k,.28)
  poly(proj(P,0),'#ffdf94',k,.3)
+ if(explode)end()
  if(explode)for(let i of [0,2,4,6])path([ax(...P[i],0),ax(...P[i],top-32)],'none','#9eb4a9',.32,'2 2')
  W.forEach((p,i)=>{
  const h=i*step,active=i===level,fl=state.floors[i]
@@ -779,41 +888,47 @@ function model(){
 
  function drawRamp(r){
  const [p0,p1,p2,p3]=stairBox(r)
- for(const fraction of [.12,.88]){
+ if(explode){
+  poly([ax(...p0,h),ax(...p1,h+32),ax(...p2,h+32),ax(...p3,h)],'#c8c8c8',k,.45)
+  return
+ }
+ const steel='#c8c8c8'
+ for(const fraction of [.5]){
   const start=mix(p0,p3,fraction),end=mix(p1,p2,fraction)
-  path([ax(...start,h),ax(...end,h+pitchRise)],'none','#ba893c',.8)
+  path([ax(...start,h),ax(...end,h+pitchRise)],'none',steel,1.5)
  }
  for(let j=0;j<treads;j++){
   const a=mix(p0,p1,j/treads),b=mix(p3,p2,j/treads),y=h+riseHeight*(j+1)
-  face([a,b],y-treadDepth,treadDepth,concrete?['#d3a151','#c19040']:['#87add0','#9db6bf'])
+  face([a,b],y-treadDepth,treadDepth,['#a6a6a6','#b7b7b7'])
   const tread=[a,b,mix(p3,p2,(j+1)/treads),mix(p0,p1,(j+1)/treads)]
-  poly(proj(tread,y),concrete?'#ffe2a0':'#e5f2ff',k,.18)
+  poly(proj(tread,y),steel,k,.18)
  }
- if(concrete&&!explode)return
- const {profile,axis}=stairSpace(r)
- const ends=[p0,p3].map(p=>profile.map(([x,y])=>ax(...add(p,mul(axis,x)),h+y)))
- for(const q of ends)poly(q,'#75b4c6','#3e849a',.4,.28)
- for(let j=0;j<8;j++)line(...ends[0][j],...ends[1][j],'#3e849a',.28)
  }
  function part(kind,index,draw){
   if(explode)s+='<g data-part="'+kind+':'+i+':'+index+'">'
   draw()
   if(explode)end()
  }
- if(i<W.length-1)part('Stair',1-frontSide,()=>drawRamp(fl.stairs[1-frontSide]))
+ if(i<W.length-1)drawRamp(fl.stairs[1-frontSide])
  const outline=wallOutline(p)
  loop(outline).forEach((segment,j)=>part('Wall',clamp(Math.min(j,outline.length-2-j),0,p.length-2),()=>{
   face(segment,h,wallHeight,concrete?['#ebc479','#d8a657']:['#c4c2bd','#95928d'],'#55534e',.3,explode?(active?.62:.38):1)
  }))
  poly(proj(outline,h+wallHeight),'#ffe4a7',k,.25,.6)
- if(explode&&active)path(proj(p,h+wallHeight),'none','#216bc2',.85)
- if(i<W.length-1)part('Stair',frontSide,()=>drawRamp(fl.stairs[frontSide]))
+ if(explode&&active&&mode==='Wall')path(proj(p,h+wallHeight),'none','#216bc2',.85)
+ if(i<W.length-1)drawRamp(fl.stairs[frontSide])
+ const holes=i<W.length-1?fl.stairs.map(r=>proj(slabOpening(r),h+32)):[]
  part('Floor',0,()=>{
  face([...P,P[0]],h+wallHeight,slabDepth,concrete?['#ebbb66','#c88b38']:['#ddd','#ccc'],k,.28,explode?.3:1)
  const plate=proj(P,h+32)
- const holes=i<W.length-1?fl.stairs.map(r=>proj(slabOpening(r),h+32)):[]
  s+='<path d="'+[plate,...holes].map(q=>'M'+q.join(' L')+' Z').join(' ')+'" fill-rule="evenodd" fill="'+(concrete?'#ffe29c':'#fafafa')+'" fill-opacity="'+(explode?.18:concrete?1:.45)+'" stroke="#55534e" stroke-width=".3"/>'
  })
+ if(!explode&&i<W.length-1)for(const r of fl.stairs)for(const q of guardProfile(r,i)){
+  const z=h+32
+  face([...q,q[0]],z,1/metre,['#ebc479','#d8a657'],'none',0)
+  poly(proj(q,z+1/metre),'#ffe4a7','none',0)
+ }
+ if(explode)holes.forEach((q,j)=>part('Stair',j,()=>poly(q,'transparent','#493a28',.8)))
  if(!active&&!concrete)end()
  })
  }
@@ -822,15 +937,14 @@ function model(){
  path(proj(F,z+wallHeight),'none',g,flat?2:1.2)
  F.forEach((p,i)=>handle(p,z+wallHeight,i,'Wall joint '+(i+1),i===joint))
  }else if(mode==='Slab'){
- path(proj([...P,P[0]],z+32),'none','#216bc2',1)
- ;[1,2,5,6].forEach(i=>handle(P[i],z+32,i,'Slab width'))
- }else if(mode==='Stair'){
+ const slabZ=baseSelected?0:z+32
+ path(proj([...P,P[0]],slabZ),'none','#216bc2',1)
+ ;[1,2,5,6].forEach(i=>handle(P[i],slabZ,i,'Slab corner X/Y'))
+ }else if(mode==='Stair'&&level<W.length-1){
  L.stairs.forEach((r,i)=>{
  if(flat)drawStairPlan(r,i===side)
- path([ax(...r.from,z),ax(...r.to,z+32)],'none',k,.6,'2 1')
- handle(mix(r.from,r.to,.5),z+16,'move'+i,'Move stair '+(i+1),i===side)
- handle(r.from,z,'from'+i,'Foot of stair '+(i+1))
- handle(r.to,z+32,'to'+i,'Top of stair '+(i+1))
+ poly(proj(slabOpening(r),z+32),'none','#216bc2',1)
+ for(const [key,p] of Object.entries(openingHandles(r,i)))handle(p,z+32,key+i,key==='move'?'Move stair opening':'Turn stair opening',i===side)
  })
  }else if(mode==='Services'){
  L.shafts.forEach((p,i)=>{
@@ -838,7 +952,7 @@ function model(){
  else{const q=shaftBox(p);face([...q,q[0]],z,32,[a,g]);poly(proj(q,z+32),w,conflicts(q)?o:g,.7)}
  handle(p,z+32,i,'Shaft '+(i+1))
  })
- }else L.eyes.forEach((p,i)=>handle(p,z+14,i,'Eye point '+(i+1)))
+ }else if(mode==='View')L.eyes.forEach((p,i)=>handle(p,z+14,i,'Eye point '+(i+1)))
  const focus=root.activeElement?.dataset?.h
  stage.innerHTML=s
  if(focus!=null&&!drag)stage.querySelector('[data-h="'+focus+'"]')?.focus({preventScroll:true})
@@ -853,13 +967,13 @@ function render(){
  if(active>=0){
   const detail=active<2?alerts[active]:''
   $('#navigation').textContent=active===2?(alerts[2]||'All floors'):'L'+(level+1)+(detail?' · '+detail:'')
-  $('#key').textContent=mode==='Stair'?'Drag centre to move · ends to turn':mode==='Services'?'Drag a blue top handle · all floors':mode==='Slab'?'Drag a floor edge':mode==='View'?'Drag an eye point':active===1?'Drag a wall or edge':'Drag a wall joint'
+  $('#key').textContent=mode==='Stair'?'Opening · middle to move · ends to turn':mode==='Services'?'Drag a blue top handle · all floors':mode==='Slab'?'Drag any corner in X and Y':mode==='View'?'Drag an eye point':active===1?'Drag a wall or edge':'Drag a wall joint'
  }
 }
 function schedule(){if(!queued){queued=true;requestAnimationFrame(render)}}
 function btn(action,title,on=false,disabled=false){return '<button data-act="'+action+'" '+(on?'class="on" aria-pressed="true"':'')+(disabled?' disabled':'')+'>'+title+'</button>'}
 const storeySpacing=90
-let menu=null
+let menu=null,baseSelected=false
 function dismiss(){
  menu=null
  $('#context').hidden=true
@@ -879,9 +993,7 @@ function showMenu(){
  }else if(kind==='Wall'){
   actions=btn('add','+ Fold',false,F.length>=12)+btn('remove','− Fold',false,F.length<=2)+
    btn('stairs','Stairs',false,level===W.length-1)+btn('auto','Auto-Fold Floor')
- }else{
-  actions=btn('more','+ Floor',false,W.length>=4)+btn('less','− Top floor',false,W.length<=1)
- }
+ }else return dismiss()
  if(!actions)return dismiss()
  const title=kind==='Canvas'?'':'<small>'+(kind==='Services'?'Shaft '+(side?'B':'A'):kind)+' · Floor '+(level+1)+'</small>'
  box.innerHTML=title+'<div>'+actions+'</div>'
@@ -892,10 +1004,13 @@ function showMenu(){
  box.style.top=clamp(top+box.offsetHeight+14<frame.height?top+9:top-box.offsetHeight-9,6,frame.height-box.offsetHeight-6)+'px'
 }
 function choosePart(part,e){
- if(active===2&&part&&part.kind!=='Floor')return dismiss();if(!part&&history.length){
+ if(active===2&&part&&part.kind!=='Floor')return dismiss()
+ if(!part&&active<0&&explode){mode='Idle';dismiss();controls();render()}
+ if(!part&&history.length){
   menu={kind:'Canvas',x:e.clientX,y:e.clientY};return showMenu()
  }
  if(!part||!explode&&active<0)return dismiss()
+ baseSelected=!!part.base
  state.level=part.level
  sync()
  mode=part.kind==='Floor'?(active>=0&&active!==1?preferredTool():'Slab'):part.kind
@@ -908,9 +1023,10 @@ function choosePart(part,e){
 function controls(){
  stairProblem=false;sync()
  toolbar()
- $('#viewerButtons').innerHTML=(history.length?btn('undo','↶ Undo'):'')+'<span class="push"></span>'+btn('explode',explode?'Assemble':'Explode',explode)
+ const back=active>=0?btn('close','← Model'):''
+ $('#viewerButtons').innerHTML=back+(history.length?btn('undo','↶ Undo'):'')+'<span class="push"></span>'+btn('explode',explode?'Assemble':'Explode',explode)
  if(active>=0){showMenu();return}
- $('#key').textContent=explode?'L'+(level+1):''
+ $('#key').textContent=explode&&mode!=='Idle'?(mode==='Slab'&&baseSelected?'Base':'L'+(level+1)):''
  navigationHint()
  showMenu()
 }
@@ -947,7 +1063,7 @@ function stairTest(i,j,r){
   return {wall:W[idx],space:loop(split(W[idx])[j]),box}
  })
  return (dx,dy)=>{
-  for(const [x,y] of footprint)if(x+dx<0||x+dx>200||Math.abs(y+dy)>bound(x+dx))return false
+  for(const [x,y] of footprint)if(outside(x+dx,y+dy))return false
   const candidate=dx||dy?{...r,from:add(r.from,[dx,dy]),to:add(r.to,[dx,dy])}:r
   return layers.every(layer=>{
    const box=layer.box.map(([x,y])=>[x+dx,y+dy])
@@ -958,15 +1074,19 @@ function stairTest(i,j,r){
 const shifts=[]
 for(let dx=-80;dx<=80;dx+=4)for(let dy=-64;dy<=64;dy+=2)shifts.push([dx,dy])
 shifts.sort(([x,y],[u,v])=>2*(x*x-u*u)+y*y-v*v)
-function avoidWalls(manual=false){
+function avoidWalls(manual=false,changedLevel=-1){
  sync()
  for(let i=0;i<W.length-1;i++)for(let j=0;j<2;j++){
+  // A fold intersects flights immediately above and below it. Once a
+  // stair moves, check all subsequent shared landings in the usual order.
+  if(changedLevel>=0&&i!==changedLevel&&i+1!==changedLevel)continue
   if(manual&&(i!==level||j!==side))continue
   const r=state.floors[i].stairs[j],clear=stairTest(i,j,r)
   if(!manual&&clear(0,0))continue
   const target=manual?[0,(j?1:-1)*(r.width/2+3)-(r.from[1]+r.to[1])/2]:[0,0]
   const delta=shifts.find(([x,y])=>clear(x,y+target[1]))
   if(!delta)return false
+  changedLevel=-1
   const d=add(delta,target)
   r.from=add(r.from,d);r.to=add(r.to,d)
  }
@@ -975,7 +1095,7 @@ function avoidWalls(manual=false){
 function resolveEdit(previous,manual=false){
  if(state.floors.every(fl=>valid(fl.wall))){
   const before=state.floors.map(fl=>fl.stairs.map(r=>r.from))
-  if(avoidWalls(manual)){
+  if(avoidWalls(manual,drag&&mode==="Wall"&&previous.width===state.width&&!String(drag.id).startsWith("edge")?level:-1)){
    if(!manual)for(let i=0;i<W.length-1;i++)for(let j=0;j<2;j++){
     if(len(sub(before[i][j],state.floors[i].stairs[j].from))>.01){
      $('#notice').textContent='Stair '+(j?'B':'A')+' · L'+(i+1)+' shifted to keep the route clear'
@@ -1031,7 +1151,7 @@ function finishDrag(){
 // A tile selects a display layer on the editable mass.
 let active=-1,playing=false,motion=.75,chain=0
 function preferredTool(){
- return active===2?'Services':active>=4?'View':'Wall'
+ return active<0&&explode?'Idle':active===2?'Services':active>=4?'View':'Wall'
 }
 function toolbar(){
  const i=active
@@ -1100,8 +1220,8 @@ function linkedPlan(){
   fold()
  }
  if(mode==='Stair'&&level<W.length-1)L.stairs.forEach((r,j)=>{
-  handlePlan(mix(r.from,r.to,.5),'move'+j,j===side)
-  handlePlan(r.from,'from'+j);handlePlan(r.to,'to'+j)
+  poly(slabOpening(r),'none','#216bc2',1)
+  for(const [key,p] of Object.entries(openingHandles(r,j)))handlePlan(p,key+j,j===side)
  })
  else if(mode==='Services')L.shafts.forEach((p,j)=>handlePlan(p,j))
  else if(mode==='View')sight.forEach((v,j)=>{if(v)handlePlan(v.eye,j,j===side)})
@@ -1139,7 +1259,7 @@ function actionHandler(action){
  if(act==='fit')viewer.fit(true)
  if(act==='concrete'||act==='forces')concrete=act==='concrete'
  if(act==='plan'){flat=!flat;if(!flat)mode='Wall'}
- if(act==='explode'){explode=!explode;if(active<0)mode='Wall'}
+ if(act==='explode'){explode=!explode;if(active<0)mode=explode?'Idle':'Wall'}
  if(act==='place')remember()
  if(act==='stairs'&&level<W.length-1){mode='Stair';if(menu)menu.kind='Stair'}
  if(act==='auto'){remember();autoFold(level);mode='Wall';joint=1}
@@ -1149,16 +1269,14 @@ function actionHandler(action){
   const keep=state.level;state=history.pop()
   if(active>=0){state.level=Math.min(keep,state.floors.length-1);sync();mode=preferredTool()}
  }
- if(['reset','more','less','reverse','thin','wide','add','remove'].includes(act)){
+ if(['reset','reverse','thin','wide','add','remove'].includes(act)){
  remember()
  const r=L.stairs[side]
  if(act==='reset'){state=fresh();mode='Wall';joint=side=1;flat=false;explode=false;concrete=true;angle=-Math.PI/4;pitch=.55;if(viewer)viewer.fit(true)}
- if(act==='more'){state.floors.push(structuredClone(state.floors.at(-1)));state.level=W.length}
- if(act==='less'){state.floors.pop();state.level=Math.min(level,W.length-2)}
  if(act==='reverse')[r.from,r.to]=[r.to,r.from]
  if(act==='thin'||act==='wide')r.width=clamp(r.width+(act==='wide'?2:-2),6,22)
 
- if(["add","remove","more","less"].includes(act))mode="Wall"
+ if(["add","remove"].includes(act))mode="Wall"
  if(act==='add'){
  const sizes=edges(F).map(([p,q])=>len(sub(p,q)))
  joint=1+(menu?.kind==="Wall"&&sizes[menu.segment]>=8?menu.segment:sizes.indexOf(Math.max(...sizes)))
@@ -1168,14 +1286,14 @@ function actionHandler(action){
  }
  if(act==='remove'&&F.length>2){joint=clamp(joint,1,F.length-2);let q=structuredClone(F);q.splice(joint,1);if(valid(q))L.wall=q}
  }
- if(['auto','add','remove','more','less','thin','wide','reverse','place'].includes(act))resolveEdit(history.at(-1),act==='place')
+ if(['auto','add','remove','thin','wide','reverse','place'].includes(act))resolveEdit(history.at(-1),act==='place')
  if(!['place','side','thin','wide','reverse','stairs'].includes(act))dismiss()
  controls();render()
 }
 let stairProblem=false
-function move(id,delta,start){
+function move(id,delta,start,queue=true){
  const edge=id.startsWith('edge'),f=start.floors[level],i=edge?+id.slice(4):+id
- const bounded=([x,y],pad=2)=>{x=clamp(x,pad,200-pad);const h=bound(x)-pad;return [x,clamp(y,-h,h)]}
+ const bounded=([x,y],pad=2)=>{x=clamp(x,pad,200-pad);return [x,clamp(y,boundary(x,false)+pad,boundary(x,true)-pad)]}
  if(mode==='Wall'&&!edge){
  const q=f.wall.map(p=>p.slice())
  let p=add(q[i],delta)
@@ -1184,14 +1302,13 @@ function move(id,delta,start){
  q[i]=p
  if(valid(q))L.wall=q
  }else if(mode==='Slab'||edge){
- state.width=clamp(start.width+(i<4?-1:1)*delta[1],32,63)
- const ratio=state.width/start.width
- state.floors.forEach((fl,j)=>fl.wall=start.floors[j].wall.map(([x,y])=>[x,y*ratio]))
+ editPlate(i,delta,start)
  }else if(mode==='Stair'){
  const original=f.stairs[side],key=id.slice(0,-1)
  // For a manual edit the opposite end stays fixed. Stop at the last
  // clear position instead of letting the automatic solver shift the pivot.
- const next=moveFlight(original,key,delta)
+ // The lower lip is closer to the upper pivot than the stair foot.
+ const next=moveFlight(original,key,key==='from'?mul(delta,1/(1-openingStart)):delta)
  // Sample the drag from the last valid position, including coarse pointer events.
  const previous=L.stairs[side]
  const distance=Math.max(len(sub(next.to,previous.to)),len(sub(next.from,previous.from)))
@@ -1219,8 +1336,8 @@ function move(id,delta,start){
   const p=bounded(add(f.eyes[i],delta))
   if(eyeSpace(level).valid(p,i))L.eyes[i]=p
  }
- if(edge||mode==='Wall'||mode==='Slab')resolveEdit(start)
- schedule()
+ if(!edge&&mode==='Wall')resolveEdit(start)
+ if(queue)schedule()
 }
 stage.onpointerdown=e=>{
  sync()
@@ -1264,14 +1381,14 @@ stage.onpointerup=stage.onlostpointercapture=stage.onpointercancel=e=>{
   if(!moved&&e.type==='pointerup'){
    if(!part)return choosePart(null,e)
    const [kind,f,j]=part.split(':')
-   choosePart({kind,level:+f,index:+j},e)
+   choosePart({kind:kind==='Base'?'Floor':kind,base:kind==='Base',level:+f,index:+j},e)
   }
   return
  }
  if(!drag||e.pointerId!==drag.pointer)return
  const dragId=drag.id,click=!drag.changed&&e.type==='pointerup'
  finishDrag();stage.classList.remove('dragging')
- if(click)choosePart({kind:mode==='Slab'||dragId.startsWith('edge')?'Floor':mode,level,index:mode==='Wall'?Math.max(0,joint-1):side},e)
+ if(click)choosePart({kind:mode==='Slab'||dragId.startsWith('edge')?'Floor':mode,base:baseSelected,level,index:mode==='Wall'?Math.max(0,joint-1):side},e)
  else{controls();render()}
 }
 stage.onkeydown=e=>{
