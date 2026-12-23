@@ -278,9 +278,11 @@ def outlines(parts):
 
 def build():
     raw = TARGET.read_bytes()
-    # Static hosting need not serve GLB with Content-Encoding. The page gets this
-    # packed copy; browsers without streaming gzip load the full model instead.
-    TARGET.with_suffix('.glb.gz').write_bytes(gzip.compress(pack(raw), compresslevel=9, mtime=0))
+    # Static hosting need not serve GLB with Content-Encoding. The page gets the
+    # packed copy under its own name. The old name keeps the byte-identical copy:
+    # phones that still hold an earlier page cannot read the packed format.
+    TARGET.with_name('museum-smooth-web.glb.gz').write_bytes(gzip.compress(pack(raw), compresslevel=9, mtime=0))
+    TARGET.with_suffix('.glb.gz').write_bytes(gzip.compress(raw, compresslevel=9, mtime=0))
     parts = list(pieces(raw))
     binary = bytearray()
     doc = dict(asset=dict(version='2.0', extras=dict(source=TARGET.name, sha256=sha256(raw).hexdigest())),

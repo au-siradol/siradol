@@ -346,8 +346,11 @@ test('Smooth opens from local assets and defers Ink, and its packed model stays 
   assert.ok(!page.includes('id="tLine"') && !page.includes('cdn.jsdelivr.net'));
   assert.ok(page.includes('id="tSmooth"') && page.includes('id="tInk"'));
   assert.ok(!/<link[^>]+smooth-detail/.test(page));
-  const model = read(url+'/museum-smooth.glb'), packed = read(url+'/museum-smooth.glb.gz');
-  const full = registered('museum-smooth.glb'), small = registered('museum-smooth.glb.gz');
+  const model = read(url+'/museum-smooth.glb'), packed = read(url+'/museum-smooth-web.glb.gz');
+  assert.ok(page.includes("fetch('mercedes-benz-museum/museum-smooth-web.glb.gz"));
+  // Pages cached before the packed format still ask for the old name.
+  assert.ok(gunzipSync(read(url+'/museum-smooth.glb.gz')).equals(model));
+  const full = registered('museum-smooth.glb'), small = registered('museum-smooth-web.glb.gz');
   assert.equal(small.gl.asset.extras.sha256, createHash('sha256').update(model).digest('hex'));
   assert.equal(small.meshes.length, full.meshes.length);
   small.meshes.forEach((m,i) => {
@@ -395,7 +398,7 @@ test('Smooth detail and exposed cuts belong to the current registered museum', (
 });
 
 test('Both solid walks have support on displayed Smooth, including the opened lobby', t => {
-  const body = registered('museum-smooth.glb.gz').meshes.filter(({userData:m}) =>
+  const body = registered('museum-smooth-web.glb.gz').meshes.filter(({userData:m}) =>
     !['wall','roof','shaft','glass','core'].includes(m.role) && ![1,89,90,91,92].includes(m.piece));
   body.push(registered('smooth-entrance.glb').meshes.find(o=>o.userData.piece === 1));
   const pick = floorIndex(body);
