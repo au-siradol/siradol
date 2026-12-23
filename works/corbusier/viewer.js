@@ -13,6 +13,7 @@
      gap        how far each level lifts over the one below (m)
      top        everything above this height is cut away
      overview   { pos, tgt, fov } for the whole model; overviewEx the same for the exploded one
+     tightFit   frame the overview on the building's own outline instead of its levels' boxes (a tower beside a low hall)
      look       how far ahead a station looks along the line (m), 6 if not given
      wallBreaks heights the walls and glass are cut at, each band going with the level of the same number (a band
                 from a slab's underside up to the next one's stands on that slab); breaks if not given
@@ -593,7 +594,7 @@ export function promenade(C) {
   }
   let boxes = null;                                                  // [box, level]: each level's pieces
   function axoFit(e) {
-    if (C.prepared) return packedFit(e);
+    if (C.prepared || C.tightFit) return packedFit(e);
     if (!boxes) {
       boxes = [];                                                    // the building only: the base may run off the edges
       levels.forEach((g, L) => { const y = g.position.y; g.position.y = 0; g.updateMatrixWorld(true);
