@@ -22,6 +22,9 @@ canvas#view:active { cursor: grabbing; }
 canvas#view.can-cut { cursor: crosshair; }
 canvas#view:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
 .key { position: absolute; left: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: #393f48; pointer-events: none; background: rgba(255,255,255,.85); padding: 2px 5px; margin: -2px -5px; }
+.key svg { display: none; width: 34px; height: 8px; margin-right: 5px; vertical-align: middle; fill: var(--ink); stroke: var(--ink); }
+.key.arrows svg { display: inline-block; }
+.key.arrows span.arrow::before { display: none; }
 .key span::before { content: ""; display: inline-block; width: 16px; border-top: 2px solid var(--ink); margin-right: 5px; vertical-align: middle; }
 
 .stations { max-width: 960px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex-shrink: 0; }
@@ -54,6 +57,8 @@ details a { color: inherit; }
 @media (max-width: 760px) {
   body { padding: 0 14px 8px; }
   .canvas-container { margin-top: 10px; }
+  .key { max-width: calc(100% - 24px); box-sizing: border-box; gap: 4px 10px; }
+  .key svg { width: 24px; }
   .cols { grid-template-columns: 1fr; gap: 8px; }
   .btn-row { justify-content: flex-start; }
   .note { min-height: 5.8em; }
@@ -79,7 +84,7 @@ details a { color: inherit; }
 
 <div class="canvas-container">
   <canvas id="view" tabindex="0" aria-label="3D model of the dome. Drag to turn, click a cable to cut it."></canvas>
-  <div class="key" id="key" hidden><span style="--ink:#c1331e">Tube, pushing</span><span style="--ink:#045abb">Cable, pulling</span><span style="--ink:#a9a9a9">Cable, slack</span></div>
+  <div class="key" id="key" hidden><span class="arrow" style="--ink:#c1331e"><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M0 4h34" stroke-width="1.5"/><path d="M5 .5 13 4 5 7.5zM29 .5 21 4 29 7.5z" stroke="none"/></svg>Tube, squeezed</span><span class="arrow" style="--ink:#045abb"><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M4 4h26" stroke-width="1.5"/><path d="M8 .5 0 4 8 7.5zM26 .5 34 4 26 7.5z" stroke="none"/></svg>Cable, pulled</span><span style="--ink:#a9a9a9">Cable, slack</span></div>
 </div>
 
 <div class="stations" id="stations">
@@ -156,7 +161,8 @@ const cyl = new THREE.CylinderGeometry(1, 1, 1, 12);
 const thin = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
 const tubes = new THREE.InstancedMesh(cyl, new THREE.MeshLambertMaterial(), 130);
 const cables = new THREE.InstancedMesh(thin, new THREE.MeshBasicMaterial(), 560 * SEG);
-for (const o of [tubes, cables]) { o.frustumCulled = false; o.setColorAt(0, INK); scene.add(o); }
+const heads = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 18), new THREE.MeshLambertMaterial(), 320);   // arrowheads
+for (const o of [tubes, cables, heads]) { o.frustumCulled = false; o.setColorAt(0, INK); scene.add(o); }
 const ground = new THREE.Group(); scene.add(ground);
 const people = new THREE.Group(); scene.add(people);
 
@@ -168,6 +174,32 @@ function rod(mesh, n, a, b, radius, colour) {
   MID.addVectors(a, b).multiplyScalar(0.5);
   mesh.setMatrixAt(n, MX.compose(MID, Q, SC.set(radius, l, radius)));
   mesh.setColorAt(n, colour);
+}
+// force arrows on one member: apart from each other when it is pulled, towards each other when it is squeezed
+const TIP = new THREE.Vector3(), TAIL = new THREE.Vector3(), AX = new THREE.Vector3(), MIDDLE = new THREE.Vector3(), BESIDE = new THREE.Vector3();
+function arrows(nh, nc, a, b, force, eye, colour, thick) {
+  const l = a.distanceTo(b), f = Math.min(1.2, Math.sqrt(Math.abs(force) / tMax)), pull = force > 0;
+  const mid = MIDDLE.addVectors(a, b).multiplyScalar(0.5);
+  AX.subVectors(b, a).multiplyScalar(1 / l);
+  const side = Math.sqrt(1 - Math.min(1, BESIDE.subVectors(camera.position, mid).normalize().dot(AX) ** 2));   // 0 when it points at the viewer
+  if (side < 0.3) return [nh, nc];             // an arrow seen from its tip says nothing
+  const len = Math.min(0.2 * l, eye * 2 * (6 + 20 * f) * (stage === 'ring' ? 0.62 : 1)) * Math.min(1, side / 0.6), wide = len * 0.36;
+  if (!pull) {                                 // beside the tube, not hidden inside it
+    BESIDE.subVectors(camera.position, mid).cross(AX).normalize().multiplyScalar(thick + wide + eye * 6); mid.add(BESIDE);
+    for (const s of [1, -1]) {
+      TIP.copy(mid).addScaledVector(AX, s * 0.07 * l); TAIL.copy(mid).addScaledVector(AX, s * (0.07 * l + len));
+      rod(heads, nh++, TAIL, TIP, wide, colour);
+      rod(cables, nc++, TAIL, TIP.copy(mid).addScaledVector(AX, s * 0.42 * l), wide * 0.28, colour);
+    }
+    return [nh, nc];
+  }
+  for (const s of [1, -1]) {
+    const near = 0.2 * l - len / 2, far = near + len;
+    TIP.copy(mid).addScaledVector(AX, s * far); TAIL.copy(mid).addScaledVector(AX, s * near);
+    rod(heads, nh++, TAIL, TIP, wide, colour);
+    rod(cables, nc++, mid, TAIL, wide * 0.28, colour);
+  }
+  return [nh, nc];
 }
 const at = (v, i) => v.set(model.X[3 * i], model.X[3 * i + 1], model.X[3 * i + 2]);
 
@@ -189,7 +221,10 @@ function drawGround() {
 
 const seg = [];                                // cable pieces on screen, for picking
 function drawMembers() {
-  let nt = 0, nc = 0; seg.length = 0;
+  let nt = 0, nc = 0, nh = 0; seg.length = 0;
+  const arrow = !real && stage !== 'dome', look = Math.hypot(camera.position.x, camera.position.z) || 1;
+  // in the ring, only the loop is marked all round; the rest just where it faces the viewer
+  const marked = e => arrow && (stage !== 'ring' || e.kind === 'hoop' || (MID.x * camera.position.x + MID.z * camera.position.z) / look > 0.72 * model.size.b);
   const pixel = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, canvas.clientHeight);
   model.members.forEach((e, k) => {
     if (model.cut[k] || veiled[k]) return;
@@ -197,9 +232,11 @@ function drawMembers() {
     const on = shown[k], T = model.T[k];
     MID.addVectors(A, B).multiplyScalar(0.5);
     const eye = pixel * camera.position.distanceTo(MID) / 2;   // half a screen pixel, in metres
+    const mark = on && Math.abs(T) > 0.01 && marked(e);
     if (real && on) {                          // material colours, near true thickness
       if (!e.cable) { rod(tubes, nt++, A, B, Math.max(e.kind === 'raker' ? 0.04 : 0.03, eye * 1.2), SILVER); return; }
     }
+    if (!e.cable && mark && T < 0) [nh, nc] = arrows(nh, nc, A, B, T, eye, RED, Math.max(0.035, eye * 3.4));
     if (!e.cable) { rod(tubes, nt++, A, B, Math.max(e.kind === 'raker' ? 0.045 : 0.035, on ? eye * (stage === 'dome' ? 2.6 : 3.4) : 0), on ? RED : real ? MIST : GHOST); return; }
     const l = A.distanceTo(B), extra = model.L0[k] - l;
     if (extra > 0.004) {                       // slack: draw it as a shallow curve
@@ -213,10 +250,11 @@ function drawMembers() {
     const f = Math.min(1, Math.sqrt(Math.max(0, T) / tMax));
     COL.lerpColors(PALE, BLUE, Math.min(1, 0.25 + f * 1.1));
     rod(cables, nc++, A, B, k === hover ? eye * 2.5 : !on ? eye * 0.6 : real ? Math.max(0.003, eye * 0.5) : eye * (stage === 'dome' ? 0.4 + 0.6 * f : 0.7 + 1.3 * f), k === hover ? INK : on ? (real ? STEEL : COL) : GHOST);
+    if (mark) [nh, nc] = arrows(nh, nc, A, B, T, eye, k === hover ? INK : BLUE);
     if (on) seg.push([k, A.clone(), B.clone()]);
   });
-  tubes.count = nt; cables.count = nc;
-  for (const o of [tubes, cables]) { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; }
+  tubes.count = nt; cables.count = nc; heads.count = nh;
+  for (const o of [tubes, cables, heads]) { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; }
 }
 
 /* ---------- what each step shows ---------- */
@@ -289,7 +327,7 @@ function setStage(s) {
   stage = s; inside = false; lastCut = null; hover = -1; choose();
   for (const b of document.querySelectorAll('.station')) { b.classList.toggle('on', b.dataset.s === s); b.setAttribute('aria-pressed', b.dataset.s === s); }
   $('inside').hidden = s !== 'dome';
-  people.visible = s === 'dome';
+  people.visible = s === 'dome'; $('key').classList.toggle('arrows', s !== 'dome');
   toggles(); goTo(); words(); dirty = true;
 }
 function toggles() {
