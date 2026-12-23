@@ -120,13 +120,14 @@ def walk(j):
             row[4]=int(meta[str(int(id_))][2])
     return [result[i] for i in keep]
 
-def ease(rows, joint, before, after, head=None, tail=None):
+def ease(rows, joint, before, after, head=None, tail=None, keep=False):
     """Replace the corner at a joint by one curve, tangent to the walk on both sides.
 
     joint is a row of the leg; before and after are the plan lengths given up on
     each side. A named station inside the stretch stays on the curve. head or tail
     is the direction to match where the stretch meets a leg shared with Mythos.
-    Heights are read again from the walking surface.
+    Heights are read again from the walking surface, or with keep taken from the
+    old line, which already slopes evenly over treads.
     """
     xy = np.array([[r[0], -r[2]] for r in rows])
     s = np.r_[0, np.linalg.norm(np.diff(xy, axis=0), axis=1).cumsum()]
@@ -155,8 +156,40 @@ def ease(rows, joint, before, after, head=None, tail=None):
         assert len(d) and d.min() < .145, ('curve leaves the floor', x, y, z[k])
         w = 1/(d[d < d.min()+.12]+.02)
         h = (near[d < d.min()+.12, 2]*w).sum()/w.sum()
+        if keep:
+            h = np.interp(s[i]+(s[j]-s[i])*t[n]/u[-1], s, z)
         out.append([round(float(x), 3), round(float(h), 3), round(float(-y), 3), None, rows[k][4]])
     return rows[:i]+out+rows[j+1:]
+
+def soften(rows, sigma=.3):
+    """Round the breaks in height where a flat meets a stair or a step.
+
+    Even slopes and flats keep their heights, and so do both ends and every
+    station. Rows are added only where the rounded line needs them.
+    """
+    p = np.array([r[:3] for r in rows], dtype=float)
+    s = np.r_[0, np.linalg.norm(np.diff(p[:, [0, 2]], axis=0), axis=1).cumsum()]
+    keep = np.r_[True, np.diff(s) > 1e-6]
+    fine = np.arange(-2, s[-1]+2, .05)
+    z = np.interp(fine, s[keep], p[keep, 1])
+    smooth = gaussian_filter1d(z, sigma/.05, mode='nearest')
+    for x in [0, s[-1]]+[s[i] for i, r in enumerate(rows) if r[3]]:
+        smooth += np.exp(-.5*((fine-x)/sigma)**2)*(np.interp(x, fine, z)-np.interp(x, fine, smooth))
+    out = [rows[0]]
+    for i in range(1, len(rows)):
+        a, b = rows[i-1], rows[i]
+        n = max(1, int(np.ceil((s[i]-s[i-1])/.2)))
+        bent = abs(np.interp([s[i-1], s[i]], fine, smooth-z)).max() > .004
+        for j in range(1, n+1) if bent else [n]:
+            if j == n:
+                y = b[1] if b[3] or i == len(rows)-1 else round(float(np.interp(s[i], fine, smooth)), 3)
+                out.append([b[0], y, b[2], b[3], b[4]])
+                continue
+            t = j/n
+            out.append([round(a[0]+(b[0]-a[0])*t, 3),
+                        round(float(np.interp(s[i-1]+(s[i]-s[i-1])*t, fine, smooth)), 3),
+                        round(a[2]+(b[2]-a[2])*t, 3), None, (a if t < .5 else b)[4]])
+    return out
 
 def heading(a, b):
     return [b[0]-a[0], a[2]-b[2]]
@@ -194,7 +227,13 @@ def build():
     collection+=walk(7)
     last=walk(9)
     last[-1][3]='Mythos 6'
-    end=walk(8)[1:]
+    # The shared finish is kept as published: equal paths on the grid can be
+    # chosen differently by another NumPy or SciPy version.
+    end=json.loads((Path(__file__).with_name('museum_finish.json')).read_text())
+    near=lambda x,z: min(end,key=lambda r:np.hypot(r[0]-x,r[2]-z))
+    end=ease(end,near(16.6,29.9),6,6,keep=True)
+    end=ease(end,near(-12.6,34.75),5,6,keep=True)
+    end=soften(end)
     # Collection shares Mythos 2 and Mythos 6 with the other walk. Only its
     # own side of those stations bends.
     collection=[first[-1]]+collection
@@ -209,7 +248,15 @@ def build():
     for top,treads in joins:
         collection=ease(collection,top,4.5,length([top]+treads[:3]))
         collection=ease(collection,treads[-1],.6,4)
-    collection=collection[1:]
+    collection=soften(collection)[1:]
+    # Each Mythos ramp starts with a straight landing between two corners.
+    # One curve through the station takes both.
+    mythos=[first[-1]]+mythos
+    for name in ['Mythos 2','Mythos 3','Mythos 4','Mythos 5']:
+        station=next(r for r in mythos if r[3]==name)
+        first_one=name=='Mythos 2'
+        mythos=ease(mythos,station,0 if first_one else 3,8.8,head=heading(first[-3],first[-1]) if first_one else None)
+    mythos=soften(mythos)[1:]
     last=ease(last,last[-1],7,0,tail=heading(last[-1],end[2]))
     collection+=['gap']+last
     tree=cKDTree(points[:,:3])

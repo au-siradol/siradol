@@ -1,6 +1,6 @@
 """Build the presentation mesh from the 4.360 study and its traced perimeter.
 
-Requires NumPy, SciPy and Shapely 2. The comparison mesh stays unchanged.
+Requires NumPy, SciPy, Shapely 2 and manifold3d. The comparison mesh stays unchanged.
 Run from the mercedes-model checkout. All distance controls below are display
 tolerances in model metres, not dimensions inferred from the photographs.
 """
@@ -13,6 +13,11 @@ import shapely as sh
 from scipy.interpolate import CubicSpline
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+
+import facade_closures
+import facade_soffits
+import facade_walls
+import floor_voids
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / 'works/mercedes-model/scale-slopes/museum-4360.glb'
@@ -131,7 +136,9 @@ def shade(v, f, scale):
     np.add.at(normals, fan, (angles[:, :, None]*normal[:, None]).reshape(-1, 3))
     # glTF applies inverse-transpose during rendering.
     normals *= scale
-    normals /= np.maximum(length(normals)[:, None], 1e-18)
+    size = length(normals)
+    normals[size < 1e-12] = [0, 1, 0]      # a needle without area shows nothing
+    normals /= length(normals)[:, None]
     vertex = np.empty(n, int)
     vertex[fan] = f.ravel()
     assert np.array_equal(vertex[fan], f.ravel())
@@ -195,23 +202,40 @@ def build():
     spline = CubicSpline(knots, trace, bc_type='periodic')
     faces = originals = count = 0
     max_shift = 0
-    bounds = []
+    bounds, pieces = [], {}
     for node in doc['nodes']:
         primitive = doc['meshes'][node['mesh']]['primitives'][0]
         points = read(primitive['attributes']['POSITION']) * node['scale']
-        triangles = points[read(primitive['indices'])]
-        bounds.append((np.full(len(triangles), node['extras']['piece']),
+        corners = read(primitive['indices']).astype(int)
+        pieces[node['extras']['piece']] = points, corners
+    pieces.update(floor_voids.cut(pieces))
+    pieces.update(floor_voids.cut_ramps(pieces))
+    walls, flat, spot = facade_walls.build(pieces, ring, spline)
+    pieces.update(facade_soffits.build(pieces, spot))
+    pieces.update(facade_soffits.build_e2(pieces, spot))
+    pieces.update(facade_walls.trim(pieces, flat, spot))
+    pieces.update(facade_closures.build(pieces, walls, spot))
+    for part, (points, corners) in pieces.items():
+        triangles = points[corners]
+        bounds.append((np.full(len(triangles), part),
                        triangles.min(axis=1), triangles.max(axis=1)))
     owners, lo, hi = map(np.concatenate, zip(*bounds))
     neighbours = owners, lo, hi, sh.STRtree(sh.box(lo[:,0],lo[:,2],hi[:,0],hi[:,2]))
+    # E1's closed wall has no piece in the study: it goes last, so the others keep their order.
+    for extra in (facade_walls.E1,):
+        doc['scenes'][0]['nodes'].append(len(doc['nodes']))
+        doc['nodes'].append({**extra, 'scale': doc['nodes'][0]['scale'], 'mesh': len(doc['meshes'])})
+        doc['meshes'].append({'primitives': [{'material': 0}]})
     for node in doc['nodes']:
         s = np.array(node['scale'])
         part = node['extras']['piece']
         primitive = doc['meshes'][node['mesh']]['primitives'][0]
-        v = read(primitive['attributes']['POSITION']) * s
-        f = read(primitive['indices']).astype(int)
-        originals += len(f)
-        if part not in (89, 90, 91, 92) and node['extras']['role'] in ('wall','flat','roof'):
+        v, f = pieces.get(part, walls.get(part))
+        originals += len(f) if part in pieces else 0
+        if part in walls:
+            # Already on the smooth facade: see facade_walls.py.
+            v, f = walls[part]
+        elif part not in (89, 90, 91, 92) and node['extras']['role'] in ('wall','flat','roof'):
             v0, f0 = refine(v, f, ring)
             delta = curve_field(v0, ring, spline)
             protect_joints(part, v0, f0, delta, neighbours)
@@ -221,7 +245,8 @@ def build():
                 return (q/s).astype('<f4')*s
             base = section(v0, f0)
             def invalid(q):
-                return (section(rounded(q), f0)*base).sum(axis=1) <= .35*(base*base).sum(axis=1)
+                # a needle under 1 mm2 left by the floor cut cannot be seen, whichever way it rounds
+                return ((section(rounded(q), f0)*base).sum(axis=1) <= .35*(base*base).sum(axis=1)) & (length(base) > 2e-6)
             for _ in range(60):
                 bad = invalid(v0+delta)
                 if not bad.any():

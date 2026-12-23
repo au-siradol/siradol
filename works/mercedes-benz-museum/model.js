@@ -106,6 +106,18 @@ const meshes = readModel(ab,false).map(({node,geometry})=>{
   scene.add(mesh);
   return mesh;
 });
+// Parts redrawn from the book exist only in the smooth model, after the study's own.
+let smoothParts=[];
+if(smoothFile)try{
+ smoothParts=readModel(smoothFile,true);
+ for(const {node,geometry} of smoothParts.slice(meshes.length)){
+  const mesh=new THREE.Mesh(new THREE.BufferGeometry(),white),positions=geometry.attributes.position;
+  mesh.original=mesh.geometry;mesh.userData=node.extras;mesh.smoothOnly=true;
+  mesh.scale.fromArray(node.scale);
+  mesh.samples=Array.from({length:positions.count},(_,i)=>new THREE.Vector3().fromBufferAttribute(positions,i).multiply(mesh.scale));
+  scene.add(mesh);meshes.push(mesh);
+ }
+}catch(error){console.warn(error);smoothParts=[]}
 const V=THREE.Vector3, marks=[], ctr=new V(),delta=new V(),enabled=[true,false];
 let yaw=-.61,pitch=.31,zoom=1,half=70,view='iso',active=-1,saved=null,solo=null,lift=0,mode='all',raf;
 renderer.shadowMap.enabled=true;
@@ -169,10 +181,10 @@ for(const m of meshes){
  m.castShadow=m.receiveShadow=true;
  const l=layer(group(m.userData));l.objects.push(m);m.userData.layerKey=l.key;byId.set(m.userData.piece,m);
 }
-if(byId.size!==87||layers.some(l=>!l.objects.length))throw Error('missing parts');
+if(byId.size!==meshes.length||byId.size<87||layers.some(l=>!l.objects.length))throw Error('missing parts');
 let smooth=false,contact;
-if(smoothFile)try{
- const parts=readModel(smoothFile,true);
+if(smoothParts.length)try{
+ const parts=smoothParts;
  if(parts.length!==meshes.length||parts.some(({node},i)=>{
   const m=meshes[i];
   return (node.extras?.piece!=null&&node.extras.piece!==m.userData.piece)||
@@ -328,11 +340,11 @@ function inspect(i){
  $('panel').scrollTop=0;sync();ctr.copy(hit);half=(p.part===8||p.part===11?11.3:8.8)*Math.max(1,1.22/aspect());zoom=1;refresh();drawer(false);
 }
 function sync(auto=true){
- let count=0,n=0;
+ let count=0,n=0;const total=meshes.filter(m=>smooth||!m.smoothOnly).length;
  const extensions=!smooth||$('includeExtensions').checked;
  for(let l of layers){
   l.input.checked=l.on;n+=+l.on;l.button.classList.toggle('on',solo?.key===l.key);l.button.textContent=solo?.key===l.key?'กลับ':'เดี่ยว';
-  const eligible=m=>(extensions||!m.extension)&&(mode!=='floors'||m.userData.role!=='wall');
+  const eligible=m=>(smooth||!m.smoothOnly)&&(extensions||!m.extension)&&(mode!=='floors'||m.userData.role!=='wall');
   l.count.textContent=l.objects.filter(eligible).length+' ชิ้น';
   for(let m of l.objects){
    m.visible=l.on&&eligible(m);
@@ -350,12 +362,12 @@ function sync(auto=true){
    light.shadow.camera.updateProjectionMatrix();
   }
  }
- $('num').textContent=count+' / '+meshes.length+' ชิ้น';
+ $('num').textContent=count+' / '+total+' ชิ้น';
  $('layerCount').textContent=$('num').textContent;
  $('lift').value=lift;$('space').textContent=lift+'%';
  $('msg').hidden=!!count;$('msg').textContent='เลือกชั้นที่ต้องการดู หรือกดเปิดทั้งหมด';
  $('note').textContent=smooth?'กด “เดี่ยว” เพื่อดูชั้นเดียว กด “กลับ” เพื่อดูชั้นที่เลือกไว้':lift?'การแยกชั้นใช้เพื่อดูตำแหน่งเท่านั้น ค่าความลาดวัดก่อนแยกชั้น':'ติ๊กเพื่อเปิด–ปิดอิสระ กด “เดี่ยว” เพื่อดูชั้นเดียว วงแสดงทะลุชั้นที่บังตำแหน่ง';
- $('show').classList.toggle('on',count===meshes.length);
+ $('show').classList.toggle('on',count===total);
  $('hide').classList.toggle('on',!n);
  $('floors').classList.toggle('on',mode==='floors');
  renderer.shadowMap.needsUpdate=true;if(auto)fit();else refresh()

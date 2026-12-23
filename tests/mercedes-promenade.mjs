@@ -220,13 +220,71 @@ test('Smooth keeps all registered parts, level ranges, hard-edge normals and slo
     for (let j=1; j<p.length; j+=3) { lo=Math.min(lo,p[j]); hi=Math.max(hi,p[j]); }
     return [lo,hi];
   };
-  assert.equal(model.length,87);
+  assert.equal(base.length,87);
+  assert.equal(model.length,88);
+  assert.deepEqual(model[87].extras,{piece:95,level:1,role:'wall'});
+  // Highest upward surface over a plan point, in display metres.
+  const topAt = (m,x,z) => {
+    let best=-Infinity; const p=(j,k)=>m.pos[3*m.idx[j]+k]*m.scale[k];
+    for (let j=0;j<m.idx.length;j+=3) {
+      const ax=p(j,0),az=p(j,2),bx=p(j+1,0),bz=p(j+1,2),cx=p(j+2,0),cz=p(j+2,2);
+      const d=(bx-ax)*(cz-az)-(bz-az)*(cx-ax);
+      if (Math.abs(d)<1e-9) continue;
+      const u=((x-ax)*(cz-az)-(z-az)*(cx-ax))/d, w=((bx-ax)*(z-az)-(bz-az)*(x-ax))/d;
+      if (u>=-1e-6 && w>=-1e-6 && u+w<=1+1e-6) best=Math.max(best,p(j,1)+u*(p(j+1,1)-p(j,1))+w*(p(j+2,1)-p(j,1)));
+    }
+    return best;
+  };
+  // Openings beside the facade stair, PDF pp. 38-42 (floor_voids.py): floor level and turn.
+  const voids = {19:[17.28,0], 33:[21.96,2*Math.PI/3], 44:[26.64,4*Math.PI/3], 55:[31.32,0], 66:[36,2*Math.PI/3]};
+  const hasFloor = (m,[x,y],top) => {
+    const p=(j,k)=>m.pos[3*m.idx[j]+k]*m.scale[k];
+    for (let j=0;j<m.idx.length;j+=3) {
+      if ([0,1,2].some(k=>Math.abs(p(j+k,1)-top)>.03)) continue;
+      const side=[0,1,2].map(k=>{
+        const a=j+k,b=j+(k+1)%3;
+        return (p(b,0)-p(a,0))*(-y-p(a,2))-(p(b,2)-p(a,2))*(x-p(a,0));
+      });
+      if (Math.abs(side[0]+side[1]+side[2])<1e-9) continue;        // a face without area is no floor
+      if (side.every(q=>q>=0) || side.every(q=>q<=0)) return true;
+    }
+    return false;
+  };
+  const undersides = {6:[10.04,15.26], 22:[17.06,23.04], 30:[21.74,27.72], 41:[26.42,32.40], 52:[31.10,37.08], 64:[35.78,41.492]};
   let delta=0;
   for (const [i,m] of model.entries()) {
-    const source=base[i];
+    const source=base[i]??m;        // E1's closed wall is not in the study
     assert.deepEqual(m.extras,source.extras);
     assert.deepEqual(m.scale,source.scale);
-    assert.deepEqual(range(m.pos),range(source.pos));
+    // The closed walls of E1-E8 are redrawn from PDF pp. 126-127 (facade_walls.py):
+    // bottom of the left tip, and the top the wall meets.
+    const wall = {95:[4,11.65], 13:[10,21.96], 73:[41.58,46.51], 23:[16.58,26.43], 31:[20.30,31.11], 42:[24.98,35.79], 53:[29.66,40.47], 65:[34.34,41.58]}[m.extras.piece];
+    if (wall) range(m.pos).forEach((z,k)=>assert.ok(Math.abs(z-wall[k])<.01, 'wall '+m.extras.piece));
+    else if (voids[m.extras.piece]) {
+      range(m.pos).forEach((z,k)=>assert.ok(Math.abs(z-range(source.pos)[k])<.001));
+      // Three points from plan p. 41, turned with the storey: beside the stair and along the facade.
+      const [top,turn] = voids[m.extras.piece], c=Math.cos(turn), n=Math.sin(turn);
+      for (const [x,y] of [[-2,28.5],[-2,33],[-10,32]]) {
+        const at=[x*c-y*n,x*n+y*c];
+        assert.ok(hasFloor(source,at,top), 'the study has no floor there');
+        assert.ok(!hasFloor(m,at,top), 'floor left in the opening, piece '+m.extras.piece);
+      }
+      // The slanted openings between the lobes (section p. 57): under the twist on E4-E6,
+      // outside the Legend ramp on E3, and E7's 'Luftraum'. Turned to 330 degrees.
+      const [open,back] = {19:[[[27,-14],[26,-18]],0], 33:[[[24,-12],[27,-15],[16,-14]],0], 44:[[[24,-12],[27,-15],[16,-14]],120],
+        55:[[[24,-12],[27,-15],[16,-14]],240], 66:[[[22,-14],[24,-17],[26,-12]],0]}[m.extras.piece];
+      const q=back*Math.PI/180;
+      for (const [x,y] of open) {
+        const at=[x*Math.cos(q)-y*Math.sin(q),x*Math.sin(q)+y*Math.cos(q)];
+        assert.ok(hasFloor(source,at,top), 'the study has no floor there '+m.extras.piece);
+        assert.ok(!hasFloor(m,at,top), 'floor left in the slanted opening, piece '+m.extras.piece);
+      }
+    }
+    else if (undersides[m.extras.piece]) {
+      // Soffits under the closed walls, sections PDF p. 56 and p. 45 (facade_soffits.py).
+      range(m.pos).forEach((z,k)=>assert.ok(Math.abs(z-undersides[m.extras.piece][k])<.01, 'soffit '+m.extras.piece));
+    }
+    else assert.deepEqual(range(m.pos),range(source.pos));
     assert.equal(m.pos.length,m.normal.length);
     assert.ok(m.pos.every(Number.isFinite));
     assert.ok(m.idx.every(k=>k<m.pos.length/3));
@@ -234,7 +292,20 @@ test('Smooth keeps all registered parts, level ranges, hard-edge normals and slo
       assert.ok(Math.abs(Math.hypot(m.normal[j],m.normal[j+1],m.normal[j+2])-1)<1e-5);
     }
     delta+=m.idx.length-source.idx.length;
-    if (checked.has(m.extras.piece)) {
+    if (m.extras.piece===8 || m.extras.piece===11) {
+      // The race hall's banks lost their underside below the E2 soffit. Their top stays as checked.
+      let n=0;
+      for (let j=0;j<source.idx.length;j+=3) {
+        const q=[0,1,2].map(k=>[0,1,2].map(a=>source.pos[3*source.idx[j+k]+a]*source.scale[a]));
+        const up=(q[1][2]-q[0][2])*(q[2][0]-q[0][0])-(q[1][0]-q[0][0])*(q[2][2]-q[0][2]);
+        if (up<.02) continue;
+        const [x,y,z]=[0,1,2].map(a=>(q[0][a]+q[1][a]+q[2][a])/3);
+        if (topAt(source,x,z)-y>1e-3) continue;
+        assert.ok(Math.abs(topAt(m,x,z)-y)<.002, 'top of bank '+m.extras.piece+' moved at '+[x,y,z]); n++;
+      }
+      assert.ok(n>100);
+    }
+    else if (checked.has(m.extras.piece)) {
       assert.equal(m.idx.length,source.idx.length);
       for (let j=0;j<m.idx.length;j++) for (let k=0;k<3;k++)
         assert.equal(m.pos[3*m.idx[j]+k],source.pos[3*source.idx[j]+k]);
@@ -275,7 +346,7 @@ test('Smooth opens from local assets and defers Ink without changing model bytes
   const lobby = registered('smooth-entrance.glb');
   assert.equal(lobby.gl.asset.extras.sha256, createHash('sha256').update(model).digest('hex'));
   assert.deepEqual(lobby.meshes.map(m=>m.userData.piece), [1]);
-  assert.ok(packed.length + read(url+'/smooth-entrance.glb').length < 5_000_000);
+  assert.ok(packed.length + read(url+'/smooth-entrance.glb').length < 5_400_000);
   assert.ok(registered('smooth-detail.glb').meshes.every(m=>!m.geometry.index));
 });
 

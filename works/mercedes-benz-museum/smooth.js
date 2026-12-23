@@ -105,7 +105,7 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     const light = new THREE.DirectionalLight(color, power);
     light.position.set(x, y, z);
     light.castShadow = true;
-    light.shadow.mapSize.set(1024, 1024);
+    light.shadow.mapSize.set(2048, 2048);
     Object.assign(light.shadow.camera, { left: -74, right: 74, top: 82, bottom: -68, near: .1, far: 400 });
     Object.assign(light.shadow, { radius: 4, normalBias: .08, bias: -.00018 });
     light.userData.power = power;
@@ -138,13 +138,13 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
       outlined = true;
     }
   }
-  // One shadow texel is about 14 cm: fine from outside, blocks on the floor
-  // at eye level. On the walk the shadowed lamps give way to plain ones.
+  // One shadow texel is about 7 cm: fine from outside, blocks at eye level and
+  // zoomed in. There the shadowed lamps give way to plain ones: on the walk, and
+  // as the view narrows from 60 m to 32 m high.
   let walk = 0;
-  function light(inside) {
-    const to = inside ? 1 : 0;
+  function light(to) {
     if (walk === to) return false;
-    walk = studio.visible ? (to ? Math.min(1, walk + .04) : Math.max(0, walk - .04)) : to;
+    walk = studio.visible ? walk + Math.sign(to - walk) * Math.min(.04, Math.abs(to - walk)) : to;
     for (const l of lights) l.intensity = l.userData.power * (1 - walk);
     for (const l of fills) l.intensity = l.userData.power * walk;
     sky.intensity = .82 + (1.5 - .82) * walk;
@@ -152,9 +152,11 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     return walk !== to;
   }
   // Returns true while the lamps are still changing and need another frame.
-  function beforeRender(exploded, inside) {
+  function beforeRender(exploded, inside, camera, target) {
+    const high = camera.isOrthographicCamera ? (camera.top - camera.bottom) / camera.zoom
+      : 2 * camera.position.distanceTo(target) * Math.tan(camera.fov * Math.PI / 360) / camera.zoom;
     for (const line of assembled) line.visible = !exploded;
-    const fading = light(inside);
+    const fading = light(inside ? 1 : Math.min(1, Math.max(0, (60 - high) / 28)));
     if (studio.visible) aimShadows();
     return fading;
   }

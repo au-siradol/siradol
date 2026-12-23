@@ -452,15 +452,13 @@ export function promenade(C) {
     const plan = new Polyline(rounded), total = plan.len[plan.len.length - 1];
     // samples every STEP along it, laid on the floor found near the given height; a missing leg is straight
     // On the registered museum walks preserve every bend, stop and gap endpoint.
-    // A continuous guide across the treads avoids jolting the walking camera.
+    // The route's own heights are kept: meeting the floor point by point ripples on treads.
     const sam = [], gapRanges = [];
     let inGap, stationIndex;
     if (support) {
       const flags = [];
       stationIndex = [];
       const add = (q, band, gap) => {
-        const hit = !gap && support(q, band);
-        if (hit && Math.abs(hit.y - q.y) < .04) q.y = hit.y;
         flags.push(gap);
         sam.push(q);
       };
@@ -1126,7 +1124,7 @@ export function promenade(C) {
     if (!dirty) return;
     dirty = false;
     lastPos.copy(camera.position); lastQuat.copy(camera.quaternion); lastFov = camera.zoom * 1000 + camera.fov;
-    if (studio?.beforeRender(ex > 0.01, current >= 0)) dirty = true;                       // its lamps are still changing
+    if (studio?.beforeRender(ex > 0.01, current >= 0, camera, controls.target)) dirty = true;                       // its lamps are still changing
     updateSils();
     if (line?.guide) line.guide.visible = camera === ortho && ghostMat.visible;
     renderer.render(scene, camera);
