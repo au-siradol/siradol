@@ -53,6 +53,67 @@ def pieces(raw):
         yield i, role, 9 if i == 94 else props['level'], layer, v, f
 
 
+def pack(raw, step=.0016):
+    """The same model for the web page: positions on a 1.6 mm grid, normals in bytes.
+
+    An ordinary GLB with KHR_mesh_quantization. The registration scale is baked
+    in, so every piece shares one grid and joints between pieces stay closed.
+    """
+    end = 20 + struct.unpack_from('<I', raw, 12)[0]
+    doc = json.loads(raw[20:end])
+    binary = bytearray()
+    out = dict(asset=dict(version='2.0', extras=dict(source=TARGET.name, sha256=sha256(raw).hexdigest())),
+               extensionsUsed=['KHR_mesh_quantization'], extensionsRequired=['KHR_mesh_quantization'],
+               scene=0, scenes=[dict(nodes=list(range(len(doc['nodes']))))], nodes=[], meshes=[],
+               accessors=[], bufferViews=[])
+
+    def read(k, dtype):
+        a = doc['accessors'][k]
+        view = doc['bufferViews'][a['bufferView']]
+        return np.frombuffer(raw, dtype, view['byteLength']//4, end+8+view['byteOffset'])
+
+    def write(data, kind, component, target, **more):
+        while len(binary) % 4:
+            binary.append(0)
+        out['accessors'].append(dict(bufferView=len(out['bufferViews']), componentType=component,
+                                     count=len(data), type=kind, **more))
+        view = dict(buffer=0, byteOffset=len(binary), byteLength=data.nbytes, target=target)
+        if data.ndim > 1:
+            view['byteStride'] = data.strides[0]
+        out['bufferViews'].append(view)
+        binary.extend(data.tobytes())
+        return len(out['accessors'])-1
+
+    for node in doc['nodes']:
+        prim = doc['meshes'][node['mesh']]['primitives'][0]
+        s = np.array(node['scale'])
+        v = read(prim['attributes']['POSITION'], '<f4').reshape(-1, 3)*s
+        n = read(prim['attributes']['NORMAL'], '<f4').reshape(-1, 3)/s
+        n /= np.maximum(length(n)[:, None], 1e-12)
+        q = np.rint(v/step)
+        assert np.abs(q).max() <= 32767
+        # Four-byte alignment: a spare zero follows each vertex and normal.
+        grid = np.zeros((len(v), 4), '<i2')
+        grid[:, :3] = q
+        turn = np.zeros((len(v), 4), 'i1')
+        turn[:, :3] = np.rint(n*127)
+        f = read(prim['indices'], '<u4')
+        small = len(v) < 65536
+        attributes = dict(
+            POSITION=write(grid, 'VEC3', 5122, 34962, normalized=True,
+                           min=grid[:, :3].min(0).tolist(), max=grid[:, :3].max(0).tolist()),
+            NORMAL=write(turn, 'VEC3', 5120, 34962, normalized=True))
+        index = write(f.astype('<u2' if small else '<u4'), 'SCALAR', 5123 if small else 5125, 34963)
+        out['nodes'].append(dict(node, mesh=len(out['meshes']), scale=[32767*step]*3))
+        out['meshes'].append(dict(primitives=[dict(mode=4, attributes=attributes, indices=index)]))
+    out['buffers'] = [dict(byteLength=len(binary))]
+    header = json.dumps(out, separators=(',', ':')).encode()
+    header += b' '*(-len(header) % 4)
+    binary += bytes(-len(binary) % 4)
+    return (struct.pack('<4sIIII', b'glTF', 2, len(header)+len(binary)+28, len(header), 0x4e4f534a)
+            + header + struct.pack('<II', len(binary), 0x004e4942) + binary)
+
+
 def creases(v, f):
     e = edges(f)
     ix = np.lexsort(e.T)
@@ -217,9 +278,9 @@ def outlines(parts):
 
 def build():
     raw = TARGET.read_bytes()
-    # Static hosting need not serve GLB with Content-Encoding. Keep a
-    # byte-identical fallback for browsers without streaming gzip support.
-    TARGET.with_suffix('.glb.gz').write_bytes(gzip.compress(raw, compresslevel=6, mtime=0))
+    # Static hosting need not serve GLB with Content-Encoding. The page gets this
+    # packed copy; browsers without streaming gzip load the full model instead.
+    TARGET.with_suffix('.glb.gz').write_bytes(gzip.compress(pack(raw), compresslevel=9, mtime=0))
     parts = list(pieces(raw))
     binary = bytearray()
     doc = dict(asset=dict(version='2.0', extras=dict(source=TARGET.name, sha256=sha256(raw).hexdigest())),

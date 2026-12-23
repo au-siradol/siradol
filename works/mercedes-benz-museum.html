@@ -12,7 +12,7 @@
 </script>
 <link rel="modulepreload" href="vendor/three-0.160.0/build/three.module.min.js">
 <link rel="modulepreload" href="corbusier/viewer.js?v=20261222-line3">
-<link rel="modulepreload" href="mercedes-benz-museum/smooth.js?v=4">
+<link rel="modulepreload" href="mercedes-benz-museum/smooth.js?v=5">
 <link rel="preload" href="mercedes-benz-museum/smooth-entrance.glb?v=10" as="fetch" crossorigin>
 <style>
 canvas#view.smooth {
@@ -95,7 +95,7 @@ const glb = 'mercedes-benz-museum/museum-smooth.glb';
 async function loadModel() {
   if ('DecompressionStream' in window) {
     try {
-      const response = await fetch(glb + '.gz?v=10');
+      const response = await fetch(glb + '.gz?v=11');
       if (!response.ok) throw Error(response.status);
       const body = response.headers.get('Content-Encoding') === 'gzip' ? response.body
         : response.body.pipeThrough(new DecompressionStream('gzip'));
@@ -109,7 +109,7 @@ try {
   const [{ promenade }, { routes }, { smooth }, { floorIndex }] = await Promise.all([
     import('./corbusier/viewer.js?v=20261222-line3'),
     import('./mercedes-benz-museum/promenade.js?v=4360-4'),
-    import('./mercedes-benz-museum/smooth.js?v=4'),
+    import('./mercedes-benz-museum/smooth.js?v=5'),
     import('./mercedes-benz-museum/smooth-walk.js')
   ]);
   document.querySelector('.panels').addEventListener('click', () => {

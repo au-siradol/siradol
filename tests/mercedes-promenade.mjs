@@ -319,13 +319,18 @@ import { createHash } from 'node:crypto';
 import { floorIndex } from '../works/mercedes-benz-museum/smooth-walk.js';
 
 function registered(file) {
-  const buf = read(url+'/'+file), end = 20+buf.readUInt32LE(12);
+  const raw = read(url+'/'+file), buf = file.endsWith('.gz') ? gunzipSync(raw) : raw, end = 20+buf.readUInt32LE(12);
   const gl = JSON.parse(buf.toString('utf8',20,end));
   function array(id) {
     const a = gl.accessors[id], v = gl.bufferViews[a.bufferView];
     const start = buf.byteOffset+end+8+v.byteOffset;
-    return a.componentType === 5125 ? new Uint32Array(buf.buffer,start,a.count)
-      : new Float32Array(buf.buffer,start,a.count*3);
+    if (a.componentType === 5125) return new Uint32Array(buf.buffer,start,a.count);
+    if (a.componentType === 5123) return new Uint16Array(buf.buffer,start,a.count);
+    if (a.componentType === 5126) return new Float32Array(buf.buffer,start,a.count*3);
+    // The packed copy: whole numbers, each vertex padded to four bytes or shorts.
+    const [View,unit] = a.componentType === 5122 ? [Int16Array,32767] : [Int8Array,127];
+    const whole = new View(buf.buffer,start,a.count*4);
+    return Float32Array.from({length:a.count*3},(_,i)=>whole[4*Math.floor(i/3)+i%3]/unit);
   }
   const meshes = gl.nodes.map(n => {
     const p = gl.meshes[n.mesh].primitives[0];
@@ -336,17 +341,29 @@ function registered(file) {
   return { gl, meshes };
 }
 
-test('Smooth opens from local assets and defers Ink without changing model bytes', () => {
+test('Smooth opens from local assets and defers Ink, and its packed model stays within a millimetre', () => {
   const page = read(url+'.html').toString();
   assert.ok(!page.includes('id="tLine"') && !page.includes('cdn.jsdelivr.net'));
   assert.ok(page.includes('id="tSmooth"') && page.includes('id="tInk"'));
   assert.ok(!/<link[^>]+smooth-detail/.test(page));
   const model = read(url+'/museum-smooth.glb'), packed = read(url+'/museum-smooth.glb.gz');
-  assert.ok(gunzipSync(packed).equals(model));
+  const full = registered('museum-smooth.glb'), small = registered('museum-smooth.glb.gz');
+  assert.equal(small.gl.asset.extras.sha256, createHash('sha256').update(model).digest('hex'));
+  assert.equal(small.meshes.length, full.meshes.length);
+  small.meshes.forEach((m,i) => {
+    const a = m.geometry, b = full.meshes[i].geometry;
+    assert.deepEqual(m.userData, full.meshes[i].userData);
+    assert.deepEqual([...a.index.array], [...b.index.array]);
+    const p = a.attributes.position.array, q = b.attributes.position.array;
+    assert.equal(p.length, q.length);
+    let off = 0;
+    for (let k=0;k<p.length;k++) off = Math.max(off,Math.abs(p[k]-q[k]));
+    assert.ok(off < .00085, `piece ${m.userData.piece} moved ${off} m`);
+  });
   const lobby = registered('smooth-entrance.glb');
   assert.equal(lobby.gl.asset.extras.sha256, createHash('sha256').update(model).digest('hex'));
   assert.deepEqual(lobby.meshes.map(m=>m.userData.piece), [1]);
-  assert.ok(packed.length + read(url+'/smooth-entrance.glb').length < 5_400_000);
+  assert.ok(packed.length + read(url+'/smooth-entrance.glb').length < 3_500_000);
   assert.ok(registered('smooth-detail.glb').meshes.every(m=>!m.geometry.index));
 });
 
@@ -378,7 +395,7 @@ test('Smooth detail and exposed cuts belong to the current registered museum', (
 });
 
 test('Both solid walks have support on displayed Smooth, including the opened lobby', t => {
-  const body = registered('museum-smooth.glb').meshes.filter(({userData:m}) =>
+  const body = registered('museum-smooth.glb.gz').meshes.filter(({userData:m}) =>
     !['wall','roof','shaft','glass','core'].includes(m.role) && ![1,89,90,91,92].includes(m.piece));
   body.push(registered('smooth-entrance.glb').meshes.find(o=>o.userData.piece === 1));
   const pick = floorIndex(body);

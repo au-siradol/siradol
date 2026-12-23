@@ -2,7 +2,7 @@
 
 The Index links to `works/mercedes-benz-museum.html`. The promenade and standalone model viewer both open `museum-smooth.glb`. The separate slope review uses the original `../mercedes-model/scale-slopes/museum-4360.glb` study and its nine checks. The three red marks compare measured slopes with sections on PDF pp. 56–57. Six gold marks show unresolved readings.
 
-Serve the repository over HTTP in a WebGL browser. The promenade loads Three.js and its six add-ons locally from `works/vendor/three-0.160.0/` (npm package `three@0.160.0`, MIT license included). The first view streams the lossless `museum-smooth.glb.gz` and the E1 opening. If streaming decompression is unavailable, the original GLB is used. The shared viewer in `works/corbusier/` opts into museum-specific loading, shading and floor registration only when the page supplies them.
+Serve the repository over HTTP in a WebGL browser. The promenade loads Three.js and its six add-ons locally from `works/vendor/three-0.160.0/` (npm package `three@0.160.0`, MIT license included). The first view streams `museum-smooth.glb.gz` (2.8 MB) and the E1 opening. This packed copy keeps every triangle; positions sit on a 1.6 mm grid (at most 0.8 mm off per axis) and `smooth.js` turns them back into metres. `museum-smooth.glb` stays the full-precision model. If streaming decompression is unavailable, the original GLB is used. The shared viewer in `works/corbusier/` opts into museum-specific loading, shading and floor registration only when the page supplies them.
 
 ## Display model
 
@@ -36,7 +36,7 @@ Later the same day the shared finish and Mythos were eased too. One curve throug
 
 ## Local rebuild
 
-After rebuilding Smooth, regenerate the compressed copy and both supplements with Python, NumPy, SciPy, Shapely 2.1+ and manifold3d 4. The Node checks compare the compressed and original bytes, verify both supplements and sample both solid routes at intervals of at most 40 mm. These tests measure digital surfaces only.
+After rebuilding Smooth, regenerate the compressed copy and both supplements with Python, NumPy, SciPy, Shapely 2.1+ and manifold3d 4. The Node checks check that the packed copy matches the original piece by piece to under 0.85 mm, verify both supplements and sample both solid routes at intervals of at most 40 mm. These tests measure digital surfaces only.
 
 ```sh
 python3 works/mercedes-model/tools/build_smooth_detail.py

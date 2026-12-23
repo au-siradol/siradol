@@ -35,6 +35,22 @@ function footprint(geometry) {
   return plane;
 }
 
+// The packed model stores whole numbers; the walk and the lines read plain metres.
+function unpack(geometry) {
+  for (const name of ['position', 'normal']) {
+    const a = geometry.attributes[name];
+    if (!a.normalized) continue;
+    const out = new Float32Array(3 * a.count);
+    for (let i = 0; i < a.count; i++) {
+      out[3*i] = a.getX(i);
+      out[3*i+1] = a.getY(i);
+      out[3*i+2] = a.getZ(i);
+    }
+    geometry.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  return geometry;
+}
+
 export function smooth({ model, entrance, renderer, scene, levels, wallGroups, pickable, MAT, lines, exposedEdges, addSil }) {
   const plaster = new THREE.MeshStandardMaterial({
     color: 0xf6f6f4, roughness: 1, side: THREE.DoubleSide, shadowSide: THREE.BackSide
@@ -57,7 +73,7 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     if (!node.isMesh) return;
     const { piece, level, role } = node.userData;
     if (piece === 1 || (piece >= 89 && piece <= 92)) return;
-    const geometry = node.geometry.applyMatrix4(node.matrixWorld);
+    const geometry = unpack(node.geometry).applyMatrix4(node.matrixWorld);
     geometry.computeBoundingBox();
     if (role === 'core' || role === 'shaft') {
       // Each prism has only two Y values. Preserve its cap topology and normal fans.
