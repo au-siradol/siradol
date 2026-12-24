@@ -31,7 +31,13 @@ def para(text):
 def entry(it):
     date = datetime.date.fromisoformat(it['date']).strftime('%-d %B %Y')
     imgs = ''.join(f'<img src="{html.escape(s)}" alt="" loading="lazy">' for s in it['images'])
-    body = ''.join(para(p) for p in it['paragraphs'])
+    if 'inline_image_at' in it:
+        parts = ['<hr>' if p == '---' else re.sub(r'\*([^*]+)\*', r'<em>\1</em>', para(p))
+                 for p in it['paragraphs']]
+        parts.insert(it['inline_image_at'], imgs.replace('alt=""', f'alt="{html.escape(it["image_alt"])}" data-inline'))
+        imgs, body = '', ''.join(parts)
+    else:
+        body = ''.join(para(p) for p in it['paragraphs'])
     return (f'<li><details class="writing" id="{it["slug"]}" lang="th">'
             f'<summary>{html.escape(it["title"])} <small>{date}</small></summary>'
             f'<div class="writing-body">{imgs}{body}</div></details></li>')
