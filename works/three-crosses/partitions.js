@@ -1,10 +1,10 @@
-/* The two movable partitions, 40 cm of concrete each, in the two parts the working plan shows: a straight one that
+/* The two movable partitions, 40 cm overall each, in the two parts the working plan shows: a straight one that
    slides west into a slot between the outer rooms, and a curved one that turns about the centre of its track into the
    space behind the windows of the hall before it. Open is the resting place. */
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
-import { TRACKS, PX, P, PANEL_TOP } from './data.js?v=20261223c';
+import { TRACKS, PX, P, PANEL_TOP } from './data.js?v=20261224v7';
 
 const HALF = 0.2, SECONDS = 4;
 

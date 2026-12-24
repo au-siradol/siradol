@@ -9,8 +9,8 @@ body { margin: 0; font: 12px/1.4 'Helvetica Neue', Helvetica, Arial, sans-serif;
 </style>
 </head>
 <body>
-<!-- Builds the church from data.js. Export writes three-crosses.glb; it needs a local server that takes POST /save/. -->
-<div id="bar"><b>Church of the Three Crosses</b> <button id="export">Export GLB</button> <span id="say"></span></div>
+<!-- Builds the church from data.js. Run python3 compile.py for the joined release model. Raw export writes three-crosses-raw.glb; it needs a local server that takes POST /save/. -->
+<div id="bar"><b>Church of the Three Crosses</b> <button id="export">Export raw GLB</button> <span id="say"></span></div>
 <canvas id="c"></canvas>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -73,32 +73,87 @@ function clip(p, g, tag) { const o = [], v = p.map(q => g(...q));
   p.forEach((a, i) => { const j = (i + 1) % p.length, b = p[j]; if (v[i] <= 0) o.push(a);
     if ((v[i] < 0 && v[j] > 0) || (v[i] > 0 && v[j] < 0)) { const k = v[i] / (v[i] - v[j]), c = [a[0] + (b[0]-a[0])*k, a[1] + (b[1]-a[1])*k]; c.tag = tag; o.push(c); } });
   return o.length > 2 ? o : []; }
-function minus(p, hole) { const out = []; let c = hole.reduce((s, a, i) => { const b = hole[(i+1) % hole.length]; return s + a[0]*b[1] - b[0]*a[1]; }, 0) > 0 ? hole : [...hole].reverse();
-  c.forEach((a, i) => { if (!p.length) return; const b = c[(i+1) % c.length], g = (x, y) => (b[0]-a[0])*(y-a[1]) - (b[1]-a[1])*(x-a[0]); const q = clip(p, g); if (q.length) out.push(q); p = clip(p, (x, y) => -g(x, y)); });
-  return out; }
-/* a skin over the plan between a west and an east side (y by x), its underside the lowest of the heights `fs`, `th` thick,
-   less a hole; with the creases where two heights meet and its edges as lines */
-function skin(W, E, fs, th, { nt = 28, dx = 9, hole, skip } = {}) {
-  const x0 = W[0][0], x1 = W.at(-1)[0], tri = [], ln = [], low = (x, y) => Math.min(...fs.map(f => f(x, y)));
-  const X = [...W.map(p => p[0]), ...E.map(p => p[0]), ...Array.from({ length: Math.ceil((x1 - x0) / dx) }, (_, i) => x0 + dx * i)]
-    .filter(v => v >= x0 - 1e-6 && v <= x1 + 1e-6).sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i-1] > 0.4);
-  const at = (x, t) => [x, yAt(W, x) + (yAt(E, x) - yAt(W, x)) * t];
-  for (let i = 1; i < X.length; i++) for (let j = 1; j <= nt; j++) {
-    const quad = [at(X[i-1], (j-1)/nt), at(X[i-1], j/nt), at(X[i], j/nt), at(X[i], (j-1)/nt)];
-    fs.forEach((f, a) => { let p = quad; fs.forEach((g, b) => { if (a !== b && p.length) p = clip(p, (x, y) => f(x, y) - g(x, y), b); });
-      if (!p.length) return;
-      p.forEach((q, k) => { const n = p[(k+1) % p.length]; if (q.tag > a && q.tag === n.tag) ln.push(V(...q, f(...q)), V(...n, f(...n)), V(...q, f(...q) + th), V(...n, f(...n) + th)); });
-      for (const q of hole ? minus(p, hole) : [p]) for (let k = 2; k < q.length; k++) { const c = [q[0], q[k-1], q[k]].map(v => V(...v, f(...v))), u = c.map(v => v.clone().setY(v.y + th)); tri.push(...c, u[0], u[2], u[1]); } }); }
-  const side = l => { l = dense(l, 8); for (let i = 1; i < l.length; i++) { const a = V(...l[i-1], low(...l[i-1])), b = V(...l[i], low(...l[i])), c = b.clone().setY(b.y + th), d = a.clone().setY(a.y + th); tri.push(a, b, c, a, c, d); ln.push(a, b, d, c); } };
-  side(X.map(x => at(x, 0))); { const e = X.map(x => at(x, 1)); if (skip) { side(e.filter(p => p[0] <= skip[0])); side(e.filter(p => p[0] >= skip[1])); } else side(e); } for (const x of [x0, x1]) if (Math.abs(at(x, 0)[1] - at(x, 1)[1]) > 1) side(Array.from({ length: nt + 1 }, (_, j) => at(x, j / nt)));
-  if (hole) side([...hole, hole[0]]);
-  return { geo: tris(tri), lines: segs(ln) };
+// Build one closed shell per hall. Longitudinal stations pass through every
+// plan corner, including both ends of the skylight. Loft the two banks of
+// the opening separately and close only edges used by a single triangle.
+function skin(W,E,f,th,hole) {
+  const X=[...new Set([...W,...E,...(hole||[])].map(p=>p[0]))].sort((a,b)=>a-b);
+  const stations=X.flatMap((x,i)=>{
+    if(!i)return [x];
+    const span=x-X[i-1], run=Math.max(...[E,W].map(path=>Math.abs(yAt(path,x)-yAt(path,X[i-1]))));
+    const nearSeat=span<45 || [X1,X2].some(t=>Math.abs(x-t)<65);
+    const spacing=(x>980 && x<1040 || x>1360 && x<1420)?1.35:[X1,X2].some(t=>Math.abs(t-X[i-1])<30 || Math.abs(t-x)<30) ? .85 : nearSeat?3:6;
+    const n=Math.ceil(Math.max(span/spacing,run/8));
+    return Array.from({length:n},(_,k)=>k===n-1?x:X[i-1]+span*(k+1)/n);
+  });
+  const faces=[], edges=new Map(), lines=[];
+  let id=0;
+  const point=(x,y)=>{
+    const h=f(x,y);
+    return {id:id++,lo:V(x,y,h),hi:V(x,y,h+th)};
+  };
+  function face(a,b,c){
+    faces.push(a.lo,b.lo,c.lo,c.hi,b.hi,a.hi);
+    for(const [u,v] of [[a,b],[b,c],[c,a]]){
+      const rev=v.id+','+u.id;
+      if(!edges.delete(rev)) edges.set(u.id+','+v.id,[u,v]);
+    }
+  }
+  function bridge(l,r){
+    let i=0,j=0;
+    while(i<l.length-1 || j<r.length-1){
+      if(j===r.length-1 || (i<l.length-1 && (i+1)*(r.length-1)<(j+1)*(l.length-1))){
+        face(l[i],r[j],l[i+1]); i++;
+      }else{ face(l[i],r[j],r[j+1]); j++; }
+    }
+  }
+  let prev;
+  for(const x of stations){
+    const slit=hole && x>=hole[0][0] && x<=hole[2][0];
+    const y=[yAt(E,x)];
+    if(slit)y.push(yAt([hole[0],hole[1],hole[2]],x),yAt([hole[0],hole[3],hole[2]],x));
+    y.push(yAt(W,x));
+    let p=point(x,y[0]);
+    const parts=[];
+    for(let j=1;j<y.length;j++){
+      const curved=(x>980 && x<=X1-18)||(x>1310 && x<=X2-18);
+      const seg=[p], n=Math.ceil((y[j]-y[j-1])/(curved?5:10));
+      for(let k=1;k<=n;k++)seg.push(p=point(x,y[j-1]+(y[j]-y[j-1])*k/n));
+      parts.push(seg);
+    }
+    const all=parts.flatMap((seg,i)=>i?seg.slice(1):seg);
+    if(prev){
+      if(slit && prev.slit){bridge(prev.parts[0],parts[0]);bridge(prev.parts[2],parts[2]);}
+      else bridge(prev.all,all);
+    }
+    prev={slit,parts,all};
+  }
+  for(const [a,b] of edges.values()){
+    faces.push(b.lo,a.lo,a.hi,b.lo,a.hi,b.hi);
+    lines.push(a.lo,b.lo,a.hi,b.hi);
+  }
+  return {geo:tris(faces),lines:segs(lines)};
 }
-const RZ = (x, y) => D.roofZ(x, y) - 0.02;                        // walls stop just under the roof's skin
+const lean = (x, y) => 2.8 + Math.max(0, 1290 - y) / PX * 0.09;
+const RZ = (x, y) => D.roofZ(x, y);
 /* a straight wall with openings: from plan point a to b, `th` metres to the right of travel (outwards when it runs
    north to south); top f(x, y); doors [x0, x1, height] cut from the floor, windows [x0, x1, y0, y1], by plan x (or y) */
 function wall(a, b, th, top, doors = [], wins = [], lo = 0, by = 0) {
   const A = V(...a, 0), B = V(...b, 0), L = A.distanceTo(B), dir = B.clone().sub(A).normalize(), sOf = v => (v - a[by]) / (b[by] - a[by]) * L;
+  // Earcut can skip collinear points along window sills and wall heads.
+  // For the release mesh cut the reveals through a continuous wall.
+  if(typeof wallCuts!=='undefined'){
+    const key=a[0]===666?'W-WEST':a[0]===560?'W-W1':a[0]===1474||a[0]===1588?'W-W3':null;
+    if(key){
+      const axis=v=>[a[0]+dir.x*sOf(v)*PX,a[1]+dir.z*sOf(v)*PX];
+      for(const [u,v,h,H] of [...wins,...doors.map(([u,v,h])=>[u,v,lo-.05,h])]){
+        const ends=[axis(u),axis(v)].sort((p,q)=>(p[by]-q[by])*Math.sign(b[by]-a[by]));
+        const cutter=strip(offset(ends,-1),th*PX+2,h,H);
+        (wallCuts[key]??=[]).push(Array.from(cutter.attributes.position.array));
+      }
+      return strip([a,b],th*PX,lo,top,3);
+    }
+  }
   const s = new THREE.Shape(); s.moveTo(0, lo);
   doors.map(d => [sOf(d[0]), sOf(d[1]), d[2]].map((v, i, q) => i === 0 ? Math.min(q[0], q[1]) : i === 1 ? Math.max(q[0], q[1]) : v)).sort((p, q) => p[0] - q[0])
     .forEach(([s0, s1, h]) => { s.lineTo(s0, lo); s.lineTo(s0, h); s.lineTo(s1, h); s.lineTo(s1, lo); });
@@ -107,7 +162,18 @@ function wall(a, b, th, top, doors = [], wins = [], lo = 0, by = 0) {
   for (let i = n; i >= 0; i--) { const k = i / n; s.lineTo(L * k, val(top, a[0] + (b[0]-a[0])*k, a[1] + (b[1]-a[1])*k)); }
   wins.forEach(([v0, v1, y0, y1]) => { const p = Math.min(sOf(v0), sOf(v1)), q = Math.max(sOf(v0), sOf(v1)); s.holes.push(new THREE.Path([[p,y0],[q,y0],[q,y1],[p,y1]].map(e => new THREE.Vector2(...e)))); });
   const m = new THREE.Matrix4().makeBasis(dir, new THREE.Vector3(0,1,0), new THREE.Vector3(-dir.z, 0, dir.x)).setPosition(A);
-  return flat(new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false })).applyMatrix4(m);
+  const g = flat(new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false })).applyMatrix4(m);
+  if (top === RZ || top === lean) {
+    // The outside head follows the pitch across the full wall thickness.
+    const pos = g.attributes.position;
+    for (let i=0; i<pos.count; i++) {
+      const x=pos.getX(i)*PX+1150, y=pos.getZ(i)*PX+800;
+      const d=((x-a[0])*dir.x+(y-a[1])*dir.z);
+      if (Math.abs(pos.getY(i)-top(a[0]+d*dir.x,a[1]+d*dir.z))<1e-4)
+        pos.setY(i,top(x,y));
+    }
+  }
+  return g;
 }
 const hallAt = x => x < 1147.5 ? 'A' : x < 1447.5 ? 'B' : 'C';
 
@@ -123,11 +189,12 @@ add('floors', 'F-PS', box(1863, 420, 1955, 668, GROUND, -0.15));
 
 /* ---- west wall of the halls ---- */
 const X1 = D.TRACKS[0].cx + D.TRACKS[0].r, X2 = D.TRACKS[1].cx + D.TRACKS[1].r;
-addW('WEST', wall([666, westY(666)], [1800, westY(1800)], 0.5, (x, y) => Math.min(RZ(x, y), RZ(x, y + 17)),
+const westOpenings = [[781,806,4.0,5.75],[821,870,4.0,6.35],[884,937,4.0,7.55],[954,973,4.0,6.9],[988,1055,4.0,5.4],
+   [1187,1224,4.0,5.2],[1250,1288,4.0,5.5],[1312,1350,4.0,5.3],[1502,1660,3.55,4.45]];
+addW('WEST', wall([666, westY(666)], [1800, westY(1800)], 0.5, RZ,
   [[806,857,2.2],[1085,1127,2.2],[X1-11.5,X1+8,D.PANEL_TOP+0.05],[1180,1240,2.2],[1297,1357,2.2],[X2-11.5,X2+8,D.PANEL_TOP+0.05],[1498,1557,2.2]],
   // hall A's five: widths from the plan's dimension line (p. 221), heights off p. 227
-  [[781,806,4.0,5.75],[821,870,4.0,6.35],[884,937,4.0,7.55],[954,973,4.0,6.9],[988,1055,4.0,5.4],
-   [1187,1224,4.0,5.2],[1250,1288,4.0,5.5],[1312,1350,4.0,5.3],[1502,1660,3.55,4.45]]));
+  westOpenings));
 
 /* ---- altar end, east walls ---- */
 const WHITE = 3.3;                                                 // top of hall A's outer white wall; copper from there up
@@ -139,32 +206,40 @@ addW('EA2', strip([[745,735],[905,607],[930,590],[965,576],[998,579]], -9, 0, D.
 addW('ORG', strip([[674,785],[680,675],[790,627]], -7, D.GALLERY.y0, RZ));
 addW('ORG2', strip([[790,606],[836,575],[880,556],[918,545],[955,543]], -9, 0, 5.2));
 addW('OUTA', join([strip([[657,783],[657,652],[674,634],[797,566]], 13, 2.74, WHITE), strip([[797,566],[880,530],[955,516]], 13, 0, WHITE)]));
-addW('117', strip([[572,727],[790,606]], -10, 0, 3.0));
+addW('117', strip([[572,727],[790,606]], -10, 0, 2.62));
 addW('YARDW', strip([[437,712],[797,502]], 17, 0, (x) => 2.6 - 1.2 * Math.max(0, x - 560) / 240));
-addW('117N', wall([437,712], [518,900], 0.25, 2.6, [[775,862,2.1]], [], 0, 1));
+addW('117N', wall([437,712], [518,900], 0.25, 2.35, [[775,862,2.1]], [], 0, 1));
 addW('OUTB', strip(D.OUT_B, 17, 0, 3.1));
 addW('OUTC', strip(D.OUT_C, 17, 0, 3.1));
 addW('OUTC2', strip(D.OUT_C2, 17, 0, RZ));
 addW('INB', strip(D.IN_B, -9, 0, SILL));
 addW('INC', strip(D.IN_C, -9, 0, SILL));
 addW('INC2', strip(D.IN_C2, -9, 0, (x, y) => HC(x, y) + 0.1));
-addW('SOU', wall([1775,921], [1775,440], 0.75, D.roofZ(1800, 700) - 0.02, [[490,610,1.98]], [], 0, 1));
+addW('SOU', wall([1775,921], [1775,440], 0.75, RZ, [[490,610,1.98]], [], 0, 1));
 addW('114', join([strip([[1800,455],[1863,430]], 16, 0, 2.5), strip([[1800,668],[1863,648]], -16, 0, 2.5)]));
 
 /* ---- western rooms ---- */
 const wb = (...a) => box(...a);
 addW('W1', join([
-  strip([[479,1050],[560,1290]], -20, 0, 2.8), wall([560,1270],[1130,1270], 0.59, 2.8, [[832,877,2.2],[1064,1112,2.2]], [[734,746,1.2,2],[754,766,1.2,2],[774,786,1.2,2],[912,932,1,2]]),
-  strip([[640,1150],[683,1268]], -7, 0, 2.7) ]));
+  strip([[479,1050],[560,1290]], -20, 0, lean), wall([560,1270],[1130,1270], 0.59, lean, [[832,877,2.2],[1064,1112,2.2]], [[734,746,1.2,2],[754,766,1.2,2],[774,786,1.2,2],[912,932,1,2]]),
+  strip([[640,1150],[683,1268]], -7, 0, lean),
+  // Return under the diagonal eave from the altar to the west wall.
+  strip([[582,1085],[669,1156]], -12, lean, RZ, 4) ]));
 addW('W2', join([ wb(1130,1270,1139.5,1368,0,5.4), wb(1155,1072,1161,1348,0,5.4), wb(1130,1082,1139.5,1270,0,5.4), wb(1437,1015,1440,1348,0,5.4), wb(1455,1015,1459,1265,0,5.4), wb(1455,1265,1474,1368,0,5.4),
   wall([1143,1348],[1455,1348], 0.59, 5.4, [[1303,1365,2.2]], [[1188,1246,1,2.2],[1230,1350,3.4,4.6],[1376,1390,1,2]]), wb(1294,1040,1299,1348,0,2.9), wb(1362,1307,1368,1348,0,2.9) ]));
-addW('W3', join([ wall([1474,1265],[1605,1265], 0.59, 2.9, [[1476,1536,2.2]]), wall([1605,1265],[1605,985], 0.5, 2.9, [], [[1158,1222,0.9,2.3],[1072,1142,0.9,2.3]], 0, 1), wb(1540,1216,1547,1265,0,2.9) ]));
+addW('W3', join([ wall([1474,1265],[1605,1265], 0.59, 2.9, [[1476,1536,2.2]]), wall([1588,1265],[1588,974], 0.5, 2.9, [], [[1158,1222,0.9,2.3],[1072,1142,0.9,2.3]], 0, 1), wb(1540,1216,1547,1265,0,2.9) ]));
 
 /* ---- columns and piers ---- */
-D.COLUMNS.forEach(({ p, to }, i) => { if (!to) return add('floors', `F-COL${i}`, poly(p, 0, BEAM));
-  const y0 = 2.1, a = p.map(q => V(...q, y0)), b = p.map(([x, y]) => V(x + to[0], y + to[1], BEAM + 0.1)), t = [];
+D.COLUMNS.forEach(({ p, to, head }, i) => { if (!to) return add('floors', `F-COL${i}`, poly(p, 0, BEAM));
+  const y0 = head ? 3 : 2.1, a = p.map(q => V(...q, y0)), b = (head||p).map(([x, y]) => V(x + to[0], y + to[1], BEAM + (head?0:.1))), t = [];
   p.forEach((_, k) => { const e = (k + 1) % p.length; t.push(a[k], a[e], b[e], a[k], b[e], b[k]); }); for (let k = 2; k < p.length; k++) t.push(b[0], b[k-1], b[k]);
-  add('floors', `F-COL${i}`, join([poly(p, 0, y0), tris(t)])); });
+  const feet = p.map(q=>V(...q,0));
+  p.forEach((_,k)=>{
+    const j=(k+1)%p.length;
+    t.push(feet[k],feet[j],a[j],feet[k],a[j],a[k]);
+    if(k>=2) t.push(feet[0],feet[k],feet[k-1]);
+  });
+  add('floors', `F-COL${i}`, tris(t)); });
 // the hall-side beam of each curve ends on a pier of its own: on the gallery in A, beside the windows in B
 add('floors', 'F-PIERS', join([strip(D.arc(D.TRACKS[0], -19, 60, 80), 11.5, D.GALLERY.floor, BEAM), strip(D.arc(D.TRACKS[1], -19, 60, 69), 11.5, 0, BEAM)]));
 
@@ -188,20 +263,35 @@ add('floors', 'F-SHELF', poly([[568,937],[590,930],[625,1031],[603,1038]], T0, T
   add('floors', 'F-CROSS', join(c)); }
 add('floors', 'F-PULP', join([new THREE.CylinderGeometry(0.72, 0.72, 1.0, 28).translate(...V(735,1080, T0 + 0.5).toArray()), new THREE.CylinderGeometry(0.72, 0.72, 0.95, 28, 1, true).translate(...V(735,1080, T0 + 1.47).toArray())]));
 const bench = ([a, b]) => { const d = [b[0]-a[0], b[1]-a[1]], L = Math.hypot(...d), n = [d[1]/L, -d[0]/L], q = (k0, k1, lo, hi) => poly([[a[0]+n[0]*k0, a[1]+n[1]*k0],[b[0]+n[0]*k0, b[1]+n[1]*k0],[b[0]+n[0]*k1, b[1]+n[1]*k1],[a[0]+n[0]*k1, a[1]+n[1]*k1]], lo, hi);
-  return join([q(0, 13, 0, 0.44), q(13, 15.5, 0, 0.84)]); };
+  const point=(s,k)=>[a[0]+s*d[0]+k*n[0],a[1]+s*d[1]+k*n[1]];
+  const legs=Array.from({length:Math.ceil(L/85)+1},(_,i)=>{
+    const u=.06+.88*i/Math.ceil(L/85), v=u+2.5/L;
+    return poly([point(u,1),point(v,1),point(v,14),point(u,14)],0,.385);
+  });
+  return join([q(0,13,.385,.44),q(13,15,.385,.84),...legs]); };
 add('floors', 'F-PEWS', join([...D.PEWS, ...D.SKEW].map(bench)));
 
 /* ---- leaning windows, outer glass ---- */
 const mull = [], loft = (code, foot, head, yf, yh, n, solid) => {
   const F = [], K = [], t = [], l = [];
-  const N = n * 3; for (let i = 0; i <= N; i++) { const a = along(foot, i / N), b = along(head, i / N); F.push(V(...a, val(yf, ...a))); K.push(V(...b, val(yh, ...b))); }
+  // Include every kink in both polylines, even between mullions.
+  const turns=p=>p.map((_,j)=>len(p.slice(0,j+1))/len(p));
+  const divisions=Array.from({length:n+1},(_,i)=>i/n);
+  const ts=[...new Set([...divisions,...turns(foot),...turns(head)].map(t=>+t.toFixed(8)))].sort((a,b)=>a-b);
+  const N=ts.length-1;
+  for(const u of ts){ const a=along(foot,u), b=along(head,u); F.push(V(...a, val(yf, ...a))); K.push(V(...b, val(yh, ...b))); }
   for (let i = 1; i <= N; i++) { t.push(F[i-1], F[i], K[i], F[i-1], K[i], K[i-1]); l.push(F[i-1], F[i], K[i-1], K[i]); }
-  for (let i = 0; i <= n; i++) { const a = F[i*3], b = K[i*3];
+  for (let i = 0; i <= n; i++) { const j=ts.indexOf(+divisions[i].toFixed(8)), a=F[j], b=K[j];
     if (!solid) { l.push(a, b); continue; }
-    const q = F[Math.min(N, i*3+1)].clone().sub(F[Math.max(0, i*3-1)]).setY(0).normalize(), m = new THREE.Vector3(-q.z, 0, q.x), w = q.multiplyScalar(0.035), dn = m.multiplyScalar(0.2);
+    const q = F[Math.min(N, j+1)].clone().sub(F[Math.max(0, j-1)]).setY(0).normalize(), m = new THREE.Vector3(-q.z, 0, q.x), w = q.multiplyScalar(0.035), dn = m.multiplyScalar(0.2);
     const c = p => [p.clone().sub(w), p.clone().add(w), p.clone().add(w).add(dn), p.clone().sub(w).add(dn)], A = c(a), B = c(b);
+    mull.push(A[0],A[2],A[1],A[0],A[3],A[2],B[0],B[1],B[2],B[0],B[2],B[3]);
     for (let k = 0; k < 4; k++) { const e = (k+1) % 4; mull.push(A[k], A[e], B[e], A[k], B[e], B[k]); } }
   add('glass', code, tris(t), segs(l)); };
+westOpenings.forEach(([x0,x1,lo,hi],i)=>{
+  const jamb=[x0,x1].map(x=>[x,westY(x)+9]);
+  loft('W-WIN'+i,jamb,jamb,lo,hi,Math.max(1,Math.round((x1-x0)/16)),false);
+});
 D.WINDOWS.forEach((w, i) => loft('W-I' + i, w.foot, w.head, w.y, w.hall === 'W' ? BEAM : (x, y) => height(w.hall, x, y), w.n, true));
 addW('MULL', tris(mull));
 addW('PIER', strip([[1288,420],[1296,473]], -9, SILL, (x, y) => height('B', x, y) + 0.1));
@@ -219,71 +309,373 @@ dense([[655,768],[655,650]], 8).forEach((b, i, l) => { if (!i) return skirtL.pus
 
 /* ---- trident beams (level 1) ---- */
 // a rib's line, run on until it meets the beam (or the south wall)
-const ribEnd = (h, [a, b]) => { const T = { A: D.TRACKS[0], B: D.TRACKS[1] }[h], d = [b[0]-a[0], b[1]-a[1]], L = Math.hypot(...d), p = [...a];
-  const out = ([x, y]) => T ? (y > T.cy ? x > T.cx + T.r - 18.5 : Math.hypot(x - T.cx, y - T.cy) > T.r - 18.5 && x > T.cx) : x > (y < 360 ? 1718 : 1773);    // the easternmost ends in the curved wall
-  for (let i = 0; i < 1500 && !out(p); i++) { p[0] += d[0] / L * 0.5; p[1] += d[1] / L * 0.5; } return [a, p]; };
+// Intersect the centre line with the support faces, including the curved
+// branch of each trident. The wall behind the organ takes the first rib.
+// Hall C, the inner leaf above the ceiling, traced independently of the
+// ground floor wall. The first two transverse webs turn with the rounded end.
+const returnC = [[1655,300],[1669,305],[1682,311],[1695,320],[1707,332],[1718,346],[1727,362],[1733,380],[1738,398],[1740,418],[1740,924]];
+function ribEnd(h, [a,b]) {
+  const slope = (b[1]-a[1])/(b[0]-a[0]);
+  const at = x => [x, a[1] + (x-a[0])*slope];
+  function meet(path, fromLeft) {
+    for (let i=1; i<path.length; ++i) {
+      const p=path[i-1], q=path[i], gap=v=>v[1]-at(v[0])[1];
+      const t=gap(p)/(gap(p)-gap(q));
+      if (t>=0 && t<=1) return at(p[0]+t*(q[0]-p[0])+(fromLeft ? -1 : 1));
+    }
+    throw Error('Missing rib support in hall '+h+a);
+  }
+  const start = h==='A'
+    ? meet(a[1]<800 ? [[674,785],[680,675]] : [[623,1087],[562,905],[674,785]],true)
+    : at((h==='B' ? X1 : X2)+18);
+  if (h==='C') return [start,meet(returnC,false)];
+  const track = D.TRACKS[h==='A'?0:1];
+  const edge = [[track.cx+track.r-19,1100],...D.arc(track,-19,0,h==='A'?78:68)];
+  return [start,meet(edge,false)];
+}
 { const lo = BEAM, hi = BEAM + 0.65, b = [];
   D.TRACKS.forEach((T, i) => { const X = T.cx + T.r, yE = i ? 285 : 430;
-    b.push(strip([[X - 19, westY(X - 19) + 8], ...D.arc(T, -19, 0, i ? 68 : 78)], 11.5, lo, hi));
-    b.push(strip([[X + 7.5, T.cy], ...D.arc(T, 7.5, 2, i ? 68 : 74)], 11.5, lo, hi));
-    b.push(box(X + 7.5, yE, X + 19, westY(X + 13) + 8, lo, hi));
-    b.push(strip(D.PRONGS[i], 8, lo + 0.1, hi)); });
-  // the ribs carry on from hall to hall over the partitions
-  for (const [h, k, T] of [['A', 'B', 0], ['B', 'C', 1]]) D.RIBS[h].forEach((l, i) => { const t = D.TRACKS[T], X = t.cx + t.r, m = D.RIBS[k][i][0], a = ribEnd(h, l)[1];
-    if (a[1] > t.cy - 60) b.push(strip([[a[0] + 2, a[1]], [X + 9, m[1] + 2]], 9, D.PANEL_TOP + 0.05, hi)); });
+    // Keep the slot faces and free tips. On the ceiling side use the
+    // actual chord endpoints of the adjoining shell. Independent samples
+    // of the same circle leave small sawtooth cuts after subtraction.
+    const inside=[[X - 19, westY(X)+8], ...D.arc(T,-19,0,i?68:78,64)];
+    const outside=[[X + 7.5, T.cy], ...D.arc(T,7.5,2,i?68:74,64)];
+    const angle=p=>Math.atan2(T.cy-p[1],p[0]-T.cx);
+    const shared=(path,rim)=>[
+      ...path.filter(p=>angle(p)<angle(rim[0])-1e-7),
+      ...rim,
+      ...path.filter(p=>angle(p)>angle(rim.at(-1))+1e-7)
+    ];
+    const faceA=shared(inside,D.arc(T,-D.G,i?63:70,0).reverse());
+    const faceB=shared(offset(outside,11.5),D.WEDGE[i].filter(([x,y])=>
+      Math.abs(Math.hypot(x-T.cx,y-T.cy)-(T.r+D.G))<1e-7));
+    b.push(poly([...faceA,...offset(inside,11.5).reverse()],lo,hi));
+    b.push(poly([...outside,...faceB.reverse()],lo,hi));
+    b.push(box(X + 7.5, yE, X + 19, westY(X)+8, lo, hi));
+    // p.221: the two slots between the three fingers stop at different
+    // stations. Trace their round noses instead of intersecting tangents.
+    // The second tip terminates on the face of the existing inclined post.
+    const tip=i?[1411.5,381.5]:[1086,509];
+    const mid=i?[1432.5,433]:[1129.5,578];
+    const toe=i?[1448,522]:[1150,665];
+    const curve=Array.from({length:49},(_,k)=>{
+      const t=k/48, u=1-t;
+      return tip.map((v,j)=>u*u*v+2*t*u*mid[j]+t*t*toe[j]);
+    });
+    const outer=y=>T.cx+Math.sqrt((T.r+19)**2-(y-T.cy)**2);
+    const [left,right]=[offset(curve,4),offset(curve,-4)];
+    const yc=i?508:645, xl=i?511:650, xw=X+7.5;
+    // Build a single outline, including the crotch on either side.
+    const nose=(x1,x2,y)=>{
+      const r=(x2-x1)/2;
+      return Array.from({length:15},(_,k)=>[x1+r-r*Math.cos(k*Math.PI/14),y+r*Math.sin(k*Math.PI/14)*.58]);
+    };
+    const cut=(path,y)=>path.filter(p=>p[1]<y-3);
+    const L=cut(left,xl),R=cut(right,yc);
+    const bend=(a,y)=>{
+      const k=a.findIndex(p=>p[1]>=y),p=a[k-1],q=a[k];
+      return p[0]+(y-p[1])*(q[0]-p[0])/(q[1]-p[1]);
+    };
+    // Run the web into the solid overlap beyond the line/circle
+    // crossing. Stopping before it punches a triangular hole through it.
+    const lower=T.cy-Math.sqrt((T.r+19)**2-(xw-T.cx)**2)+1;
+    const l=bend(left,xl),r=bend(right,yc);
+    const outline=[...L.reverse(),...R,...nose(r,xw-.15,yc),[xw+.8,yc-2],[xw+.8,lower],[outer(lower)-1,lower],[outer(xl-4)-.7,xl-4],...nose(outer(xl)-.4,l,xl)];
+    b.push(poly(outline,lo+.1,hi)); });
+  // AAA 20-1080, D-D (1956): scale via the two partition axes.
+  // Only the unbranched straight run is covered by this section.
+  const scale=(1121-807)*PX/300;
+  D.TRACKS.forEach(T=>{
+    const X=T.cx+T.r;
+    const end=westY(X);
+    const pts=[[ -24,374],[-16,339],[16,339],[24,374]].map(([u,y])=>
+      [X+u*PX/scale,y===374 ? hi : (562-y)/scale]);
+    const part=poly(pts.map(([x,h])=>[x,800+h*PX]),0,(end-T.cy)/PX);
+    const a=part.attributes.position;
+    for(let j=0;j<a.count;j++)a.setXYZ(j,a.getX(j),a.getZ(j),a.getY(j)+(T.cy-800)/PX);
+    b.push(part);
+  });
+  // Retain the moving panel clearance from the gallery model.
+  D.TRACKS.forEach((T,i)=>{
+    const X=T.cx+T.r;
+    b.push(strip([[X-8,westY(X)+8],...D.arc(T,-8,0,i?67.8:73.8,72)],16,D.PANEL_TOP+.05,hi));
+  });
   add('floors', 'F-BEAM', join(b)); }
 
 /* ---- ceiling (level 2) with the ribs on it, roof (level 3) ---- */
+// Upper inner returns and narrow cross webs (gallery plan p.221).
+const returns=[], ties=[];
+for(const [h,edge,th] of [['A',[[562,905],[623,1087]],-8],['C',returnC,-8]]){
+  const foot=(x,y)=>height(h,x,y)+.1;
+  returns.push(strip(edge,th,foot,RZ,4));
+  for(const [i,l] of D.RIBS[h].entries()){
+    if(h==='A' && i===0)continue;
+    const end=ribEnd(h,l)[h==='A'?0:1], dx=h==='A'?-16:i===0?34:i===1?46:36;
+    const slope=(l[1][1]-l[0][1])/(l[1][0]-l[0][0]);
+    const e=[end[0]+dx,end[1]+dx*slope];
+    // Run the web into the rib seat. A perpendicular start at the end
+    // of the rib left a gap along the sloping edge of the concrete.
+    const x0=end[0]+(h==='A'?1.6:-1.6),y0=end[1]+(x0-end[0])*slope;
+    const dy=3*Math.sqrt(1+slope*slope);
+    ties.push(strip([[x0,y0-dy],[e[0],e[1]-dy]],6,foot,(x,y)=>foot(x,y)+.31,3));
+  }
+}
+addW('RETURNS',join(returns));
+addW('TIES',join(ties));
+const axes = [];
 const sc = D.SCOOP, cGeo = [], cLin = [], rib = [];
 for (const h of ['A', 'B', 'C']) {
   const f = (x, y) => height(h, x, y), c = D.CEIL[h];
-  for (const [a, b, hole] of [[c.W, c.E, h === 'A' && sc.hole], ...(c.more || [])]) { const m = skin(a, b, [f], 0.1, { nt: a === c.W ? 36 : 6, hole }); cGeo.push(m.geo); cLin.push(m.lines); }
+  const shell=skin(c.W,c.E,f,.1,h==='A'?sc.hole:null);
+  cGeo.push(shell.geo); cLin.push(shell.lines);
   for (const l of D.RIBS[h]) { const [a, b] = ribEnd(h, l), d = Math.hypot(b[0]-a[0], b[1]-a[1]), n = [(a[1]-b[1]) / d * 5, (b[0]-a[0]) / d * 5], o = k => [a, b].map(p => [p[0] + n[0]*k, p[1] + n[1]*k]);
-    rib.push(strip(o(1), -10, (x, y) => f(x, y) + 0.1, (x, y) => f(x, y) + 0.45, 8));
-    const u = dense([a, b], 8), inH = ([x, y]) => h === 'A' && !minus([[x,y],[x+.1,y],[x,y+.1]], sc.hole).length;     // its line on the ceiling's underside
-    for (let i = 1; i < u.length; i++) if (!inH(u[i]) && !inH(u[i-1])) cLin.push(segs([V(...u[i-1], f(...u[i-1]) - 0.004), V(...u[i], f(...u[i]) - 0.004)])); }
+    // Reconstruct one smooth arch from its own ceiling section. The
+    // shallowest clearance along the width governs the crown, not a
+    // preselected contact station. The lateral edges share one top profile.
+    const dx=(b[0]-a[0])/d,dy=(b[1]-a[1])/d;
+    const N=Math.ceil(d/1.5), step=d/N;
+    const at=(t,q=0)=>[a[0]+t*dx+q*n[0],a[1]+t*dy+q*n[1]];
+    const ends=[h==='A'?.44:.65,h==='C'?.44:.65];
+    const line=Array.from({length:N+1},(_,j)=>{
+      const t=j*step,u=j/N;
+      const mid=f(...at(t));
+      const feet=(1-u)*ends[0]+u*ends[1];
+      const wt=Math.sin(Math.PI*u)**2;
+      const cover=Math.min(...[-1,0,1].map(q=>RZ(...at(t,q))));
+      return {base:mid+feet,wt,cover};
+    });
+    let amp=Math.min(...line.slice(1,-1).map(({base,wt,cover})=>(cover+.018-base)/wt));
+    const smooth=(z,j)=>{
+      const radius=Math.ceil(9/step);
+      let sum=0;
+      for(let k=-radius;k<=radius;k++){
+        let r=j+k;
+        if(r<0)r=h==='A'?0:-r;
+        if(r>N)r=h==='C'?N:2*N-r;
+        sum+=(radius+1-Math.abs(k))*z[r];
+      }
+      return sum/((radius+1)**2);
+    };
+    const profile=line.map(v=>v.base+amp*v.wt);
+    const levels=profile.map((_,j)=>smooth(profile,j));
+    const correction=Math.min(...line.slice(1,-1).map((v,j)=>(v.cover+.023-levels[j+1])/v.wt));
+
+    // Section stations are perpendicular to the axis in the span, then
+    // fan to meet both edges of the curved support at the same elevation.
+    const T=D.TRACKS[h==='A'?0:1];
+    const edges=[1,-1].map(q=>{
+      const left=h==='A'?0:(a[0]-at(0,q)[0]+1)/dx;
+      let right=d;
+      if(h!=='C'){
+        for(let j=0;j<8;j++){
+          const [x,y]=at(right,q),vx=x-T.cx,vy=Math.min(0,y-T.cy);
+          right-=((vx*vx+vy*vy)-(T.r-19)**2)/(2*(vx*dx+vy*dy));
+        }
+      }
+      return {q,left,right};
+    });
+    const cells=[];
+    const rawLevel=k=>levels[k]+correction*line[k].wt;
+    const seatRun=Math.round(26/step);
+    const fillet=(r,idx,sign)=>{
+      const t=r/seatRun, edge=idx+sign*seatRun;
+      const slope=(rawLevel(edge+sign)-rawLevel(edge-sign))*.5*seatRun;
+      return BEAM+.65+t*t*((3-2*t)*(rawLevel(edge)-BEAM-.65)+(t-1)*slope);
+    };
+    for(let j=h==='A'?0:-1;j<=N+(h==='C'?0:1);j++){
+      const k=Math.min(N,Math.max(0,j));
+      const u=k*step,v=d-u;
+      const mix=r=>Math.exp(-((r/34)**2));
+      const level=h!=='A' && k<seatRun?fillet(k,0,1):
+        h!=='C' && N-k<seatRun?fillet(N-k,N,-1):rawLevel(k);
+      const pt=edges.map(({q,left,right})=>{
+        const t=j*step+mix(u)*left+mix(v)*(right-d);
+        const p=at(t,q);
+        const low=f(...p)+.055;
+        if(low>=level)throw Error('Inverted rib '+h+axes.length+' at '+j);
+        return [V(...p,low),V(...p,level)];
+      });
+      cells.push([...pt[0],...pt[1].reverse()]);
+    }
+    const mesh=[];
+    const quad=(a,b,c,d)=>mesh.push(a,b,c,a,c,d);
+    for(let j=1;j<cells.length;j++){
+      const p=cells[j-1],q=cells[j];
+      for(let k=0;k<4;k++)quad(p[k],q[k],q[(k+1)%4],p[(k+1)%4]);
+    }
+    quad(...cells[0]);quad(...cells.at(-1).reverse());
+    rib.push(tris(mesh));
+    axes.push([P(...a),P(...b)]); }
 }
 D.WEDGE.forEach(w => { const p = poly(w, BEAM, BEAM + 0.1); cGeo.push(p); cLin.push(flat(new THREE.EdgesGeometry(p, 20))); });
 add('floors', 'F-CEIL', join(cGeo), join(cLin));
 add('floors', 'F-RIBS', join(rib));
-{ // the ceiling light: a hood from the ceiling up through the roof, open to the south
-  const S = sc.sec, pt = (i, w) => { const p = sc.at(S[i][0], w); return V(...p, i === 0 || i === 5 ? height('A', ...p) + 0.05 : S[i][1]); };
-  const cross = (i, j, w) => { let a = 0, b = 1; const at = k => { const sx = S[i][0] + (S[j][0] - S[i][0]) * k, p = sc.at(sx, w); return [p, S[i][1] + (S[j][1] - S[i][1]) * k - D.roofZ(...p)]; };
-    for (let n = 0; n < 40; n++) { const m = (a + b) / 2; if (at(m)[1] > 0 === at(1)[1] > 0) b = m; else a = m; } return at(a)[0]; };
-  const hole = [cross(1, 2, 0), cross(4, 3, 0), cross(4, 3, 1), cross(1, 2, 1)];
-  const a = S.map((_, i) => pt(i, 0)), b = S.map((_, i) => pt(i, 1)), t = [], q = (i, j) => t.push(a[i], a[j], b[j], a[i], b[j], b[i]);
-  q(0, 1); q(1, 2); q(3, 4); q(4, 5);
-  for (const s of [a, b]) t.push(s[0], s[1], s[4], s[0], s[4], s[5], s[1], s[2], s[3], s[1], s[3], s[4]);
-  const m = skin(D.ROOF_LINE.W, D.ROOF_LINE.E, D.ROOF_PLANES, 0.12, { nt: 40, dx: 13, hole, skip: [655.1, 1739.2] });
-  const T = 0.12, ft = [], fl = [], seen = {}, id = p => p[0] + ',' + p[1], nor = ([p, q, r]) => { const n = V(...q).sub(V(...p)).cross(V(...r).sub(V(...p))).normalize(); return n.y < 0 ? n.negate() : n; };
-  for (const f of D.FACETS) {
-    for (const p of minus(f.map(v => [v[0], v[1]]), hole)) for (let k = 2; k < p.length; k++) { const c = [p[0], p[k-1], p[k]].map(q => V(...q, D.roofZ(...q))), u = c.map(v => v.clone().setY(v.y + T)); ft.push(...c, u[0], u[2], u[1]); }
-    f.forEach((a, i) => { const b = f[(i+1) % 3]; (seen[[id(a), id(b)].sort().join('/')] ||= { a, b, n: [] }).n.push(nor(f)); }); }
-  const folds = [D.EDGE_A[1], D.EDGE_B[0], D.EDGE_C[0], D.EDGE_C[12]];      // the folds drawn: the rest only follow the halls' curves
-  const rim = (a, b, k) => fl.push(V(a[0], a[1], a[2] + k), V(b[0], b[1], b[2] + k));
-  for (const { a, b, n } of Object.values(seen)) {
-    const ridge = D.RIDGE.includes(a) && D.RIDGE.includes(b), edge = n.length === 1 && !ridge && a[0] + b[0] < 3470 && !(a === D.EDGE_A[0] && b === D.RIDGE[0]) && !(b === D.EDGE_A[0] && a === D.RIDGE[0]);
-    if (edge) { const p = V(...a), q = V(...b), q1 = V(b[0], b[1], b[2] + T), p1 = V(a[0], a[1], a[2] + T); ft.push(p, q, q1, p, q1, p1); rim(a, b, 0); rim(a, b, T); }
-    else if (ridge || folds.includes(a) || folds.includes(b)) { const l = dense([a, b], 4).map(p => [p[0], p[1], D.roofZ(p[0], p[1])]); for (let i = 1; i < l.length; i++) if (minus([l[i], [l[i][0]+.1, l[i][1]], [l[i][0], l[i][1]+.1]], hole).length) { rim(l[i-1], l[i], 0); rim(l[i-1], l[i], T); } } }
-  addW('SKIRT', tris(skirt), segs(skirtL));
-  add('roof', 'R-1', join([m.geo, tris(ft), tris(t)]), join([m.lines, segs(fl), segs([0,1,2,3,4].flatMap(i => [a[i], a[i+1], b[i], b[i+1]]).concat([1,2,3,4].flatMap(i => [a[i], b[i]]))) ])); }
-const lean = (x, y) => 2.8 + Math.max(0, 1290 - y) / PX * 0.09;
+// Weld for the topology check before export. Propagate consistent winding
+// from one triangle and reject an open seam or detached shell.
+function closedRoof(points) {
+  const key = p => p.toArray().map(v=>v.toFixed(5)).join(',');
+  const edges = new Map(), links = Array.from({length:points.length/3},()=>[]);
+  points.forEach((p,i)=>{
+    const face = Math.floor(i/3), a=key(p), b=key(points[3*face+(i+1)%3]);
+    const id = a<b ? a+'/'+b : b+'/'+a;
+    if (!edges.has(id)) edges.set(id,[]);
+    edges.get(id).push({face,dir:a<b?1:-1});
+  });
+  for(const e of edges.values()){
+    if(e.length!==2) throw Error('Open or overlapping roof edge');
+    const [a,b]=e, sign=-a.dir*b.dir;
+    links[a.face].push([b.face,sign]); links[b.face].push([a.face,sign]);
+  }
+  const order=[0], signs=[1];
+  for (const i of order) for(const [j,k] of links[i]) {
+    if(!signs[j]) { signs[j]=signs[i]*k; order.push(j); }
+    else if(signs[j]!==signs[i]*k) throw Error('Inconsistent roof winding');
+  }
+  if(order.length!==links.length) throw Error('Detached roof shell');
+  const volume=signs.reduce((v,s,i)=>{
+    const [a,b,c]=points.slice(i*3,i*3+3);
+    return v+s*a.dot(b.clone().cross(c))/6;
+  },0);
+  signs.forEach((s,i)=>{
+    const j=3*i;
+    if(s*volume<0) [points[j],points[j+1]]=[points[j+1],points[j]];
+  });
+  return tris(points);
+}
+/* Cut each west plane once. The eastern strips use the same ridge vertices.
+   Only perimeter edges get a fascia. The light well shares its cut edges
+   with both roof surfaces and remains open between section points 2 and 3. */
+{
+  const T = .12, faces = [], lines = [], S = sc.sec;
+  const point = (p, dz = 0) => V(p[0], p[1], D.roofZ(p[0], p[1]) + dz);
+  const quad = (a,b,c,d) => faces.push(a,b,c, a,c,d);
+  const line = (a,b) => lines.push(a,b);
+  const section = (side, outer) => S.map(([s,z],i) => {
+    const p = sc.at(s + (outer ? (i < 3 ? -3 : 3) : 0), outer ? side * 1.04 - .02 : side);
+    return [...p, i === 0 || i === 5 ? height('A', ...p) : z];
+  });
+  const cut = (a,b,dz) => {
+    const gap = p => p[2] - D.roofZ(p[0],p[1]) - dz;
+    const k = gap(a) / (gap(a) - gap(b));
+    if (!(k > 0 && k < 1)) throw Error('Light well misses roof');
+    return a.slice(0,2).map((x,i) => x + k * (b[i]-x));
+  };
+  const W = D.ROOF_LINE.W, E = D.ROOF_LINE.E;
+  const south = D.EDGE_C.at(-1), joinWest = [south[0], yAt(W,south[0])];
+  const regions = [
+    [...W.slice(0,-1), joinWest, ...E.slice(1,2+D.RIDGE.length).reverse()],
+    [joinWest,W.at(-1), ...E.slice(2+D.RIDGE.length).reverse(), D.RIDGE.at(-1)]
+  ];
+  const polygons = [];
+  for (const region of regions) D.ROOF_PLANES.forEach((f,i) => {
+    let p = region;
+    for (const g of D.ROOF_PLANES) if (g !== f && p.length) p = clip(p,(x,y) => f(x,y)-g(x,y));
+    p = p.filter((v,j) => Math.hypot(v[0]-p[(j+1)%p.length][0],v[1]-p[(j+1)%p.length][1]) > 1e-6);
+    if (p.length >= 3) polygons.push({p,light:i===0 && region===regions[0]});
+  });
+  const edges = new Map(), key = p => p.slice(0,2).map(x=>x.toFixed(5)).join(',');
+  // Split the last east triangle at the existing west-plane crossing.
+  // Keep the V6 interpolation and the triangulation of the west polygon
+  // intact. Re-evaluating a new station on the west plane changes levels.
+  const last=D.RIDGE.at(-1), prev=D.RIDGE.at(-2), tip=D.EDGE_C.at(-1);
+  const ridgeKeys=new Set(D.RIDGE.map(key));
+  const crossing=polygons.flatMap(f=>f.p).find(([x,y])=>
+    prev[0]<x && x<last[0] &&
+    Math.abs((y-prev[1])*(last[0]-prev[0])-(x-prev[0])*(last[1]-prev[1]))<1e-6);
+  if(!crossing) throw Error('Missing terminal ridge crossing');
+  ridgeKeys.add(key(crossing));
+  const facets=D.FACETS.flatMap(f=>[prev,last,tip].every(v=>f.includes(v))
+    ? [[prev,tip,crossing],[crossing,tip,last]] : [f]);
+  if(facets.length!==D.FACETS.length+1) throw Error('Unsplit ridge');
+  for (const {p} of [...polygons,...facets.map(p=>({p}))]) p.forEach((a,i)=>{
+    const b=p[(i+1)%p.length], id=[key(a),key(b)].sort().join('/');
+    const e=edges.get(id) || {a,b,count:0};
+    e.count++; edges.set(id,e);
+  });
+  for(const {a,b,count} of edges.values()){
+    const A=point(a), B=point(b), C=point(b,T), F=point(a,T);
+    if(count===1) quad(A,B,C,F);
+    if(count===1 || D.VALLEYS.some(pair=>pair.includes(a)&&pair.includes(b)) ||
+       (ridgeKeys.has(key(a)) && ridgeKeys.has(key(b)))) { line(A,B); line(F,C); }
+  }
+  const vec = p => new THREE.Vector2(p[0],p[1]);
+  const rims = [];
+  for (const outer of [false,true]) {
+    const s = [0,1].map(w=>section(w,outer)), rings=[];
+    if (outer) for (const dz of [0,T]) {
+      const hole = s.flatMap((r,i)=>{
+        const ends=[cut(r[1],r[2],dz),cut(r[4],r[3],dz)];
+        return i ? ends.reverse() : ends;
+      });
+      for(let i=0;i<4;i++) line(point(hole[i],dz),point(hole[(i+1)%4],dz));
+      for (const {p,light} of polygons) {
+        const vertices = (light ? p.concat(hole) : p).map(q=>point(q,dz));
+        for (const tri of THREE.ShapeUtils.triangulateShape(p.map(vec),light?[hole.map(vec)]:[]))
+          faces.push(...tri.map(i=>vertices[i]));
+      }
+      for(const f of facets) faces.push(...f.map(q=>point(q,dz)));
+      rings.push(hole.map(q=>point(q,dz)));
+    }
+
+    // The inner lining runs through the opening. The outside is interrupted by the slab.
+    const rows=s.map((r,i)=>{
+      const [a,b,c,d,e,f]=r.map(q=>V(...q));
+      const [L,U]=rings.map(t=>t[i?3:0]), [R,Vr]=rings.map(t=>t[i?2:1]);
+      return {a,b,c,d,e,f,L,R,U,Vr};
+    });
+    rims.push(rows);
+    const panel = (u,v) => {
+      const [l,r]=rows;
+      quad(l[u],l[v],r[v],r[u]); line(l[u],l[v]); line(r[u],r[v]);
+    };
+    panel('a','b'); panel('e','f');
+    if (outer) { panel('b','L'); panel('U','c'); panel('d','Vr'); panel('R','e'); }
+    else { panel('b','c'); panel('d','e'); }
+    for(const {a,b,c,d,e,f,L,R,U,Vr} of rows) {
+      quad(a,b,e,f); if(outer) { quad(b,L,R,e); quad(U,c,d,Vr); } else quad(b,c,d,e); line(c,d);
+    }
+    for(const u of ['b','c','d','e']) line(rows[0][u],rows[1][u]);
+  }
+  for(const [u,v] of [['a','f'],['c','d']]){
+    const loop = r=>[r[0][u],r[0][v],r[1][v],r[1][u]];
+    const a=loop(rims[0]), b=loop(rims[1]);
+    for(let i=0;i<4;i++){const j=(i+1)%4; quad(a[i],a[j],b[j],b[i]);}
+  }
+  const [left,right]=rims[0];
+  add('glass','W-LIGHT',tris([left.c,left.d,right.d,left.c,right.d,right.c]),
+    segs([left.c,right.c,left.d,right.d]));
+  addW('SKIRT' , tris(skirt), segs(skirtL));
+  const shell=closedRoof(faces);
+  add('roof','R-1',shell,join([segs(lines),new THREE.EdgesGeometry(shell,20)]));
+}
 add('roof', 'R-W', join([
-  poly([[474,1045],[590,1098],[664,1166],[1130, westY(1130)+26],[1130,1312],[1055,1312],[1040,1296],[960,1296],[950,1325],[815,1325],[800,1296],[552,1296]], lean, (x, y) => lean(x, y) + 0.14),
-  poly([[1130, westY(1130)+26],[1476, westY(1476)+26],[1476,1372],[1130,1372]], 5.4, 5.55),
-  poly([[1476, westY(1476)+26],[1611, westY(1611)+26],[1611,1291],[1476,1291]], 2.9, 3.04),
-  poly([[1802,452],[1868,424],[1868,654],[1802,674]], 2.5, 2.62),
-  poly([[437,700],[572,722],[674,785],[518,900]], 2.62, 2.74), poly([[437,700],[566,628],[800,600],[572,722]], 2.62, 2.74),
+  poly([[474,1045],[590,1098],[664,1166],[1130, westY(1130)+17],[1130,1312],[1055,1312],[1040,1296],[960,1296],[950,1325],[815,1325],[800,1296],[552,1296]], lean, (x, y) => lean(x, y) + 0.14),
+  poly([[1130, westY(1130)+17],[1476, westY(1476)+17],[1476,1372],[1130,1372]], 5.4, 5.55),
+  poly([[1476, westY(1476)+17],[1611, westY(1611)+17],[1611,1291],[1476,1291]], 2.9, 3.04),
+  poly([[1800,452],[1868,424],[1868,654],[1800,674]], 2.5, 2.62),
+  poly([[437,700],[566,628],[800,600],[572,722],[674,785],[518,900]], 2.62, 2.74),
   poly([[437,700],[68,906],[128,1012],[395,866],[436,990],[502,955],[522,902]], 2.35, 2.5) ]));
 
 /* ---- canopy wall and posts, tower ---- */
 addW('CAN', strip([[75,908],[437,705]], 9, -0.15, 2.35));
 add('floors', 'F-CAN', join([...[[152,940],[253,882],[355,822],[430,950]].map(([x, y]) => box(x-3, y-3, x+3, y+3, -0.15, 2.35))]));
-{ const [cx, cy] = D.TOWER.c, hex = (r, a = 0) => Array.from({ length: 6 }, (_, i) => [cx + r * Math.cos((i * 60 + a) * Math.PI / 180), cy + r * Math.sin((i * 60 + a) * Math.PI / 180)]), t = [poly(hex(D.TOWER.r), GROUND, 31.5)];
-  for (let i = 0; i < 6; i++) { const a = i * 60 * Math.PI / 180, d = [Math.cos(a), Math.sin(a)], n = [-d[1], d[0]], fin = (r0, r1, w, lo, hi) => poly([[r0,-w],[r1,-w],[r1,w],[r0,w]].map(([r, s]) => [cx + d[0]*r + n[0]*s, cy + d[1]*r + n[1]*s]), lo, hi);
-    t.push(fin(18, D.TOWER.fin, 5, GROUND, i % 2 ? 22 : 34)); if (i % 2) t.push(fin(18, 47, 6, 22, 33)); }
-  t.push(box(cx-1.6, cy-1.6, cx+1.6, cy+1.6, 31.5, 37.5), box(cx-20, cy-1.6, cx+20, cy+1.6, 36, 36.1));
-  add('floors', 'F-TOWER', join(t)); }
+// Three projecting pairs of fins with open belfry slots (photograph p. 227).
+// Upper aperture spacing and projection are estimated from the elevation.
+{
+  const {c:[cx,cy],r,fin,h}=D.TOWER, t=[];
+  const radial=(a,u,v)=>[cx+Math.cos(a)*u-Math.sin(a)*v,cy+Math.sin(a)*u+Math.cos(a)*v];
+  t.push(poly(Array.from({length:6},(_,i)=>radial(i*Math.PI/3,r,0)),GROUND,h-1));
+  for(let i=0;i<3;i++){
+    const a=2*i*Math.PI/3;
+    const blade=(x,X,y,Y,lo,hi)=>poly([[x,y],[X,y],[X,Y],[x,Y]].map(([u,v])=>radial(a,u,v)),lo,hi);
+    t.push(blade(14,fin,-6,6,GROUND,22));
+    for(const side of [-1,1]) t.push(blade(13,fin+14,side*9,side*16,22,h));
+    for(const z of [22,24,26,28,30]) t.push(blade(15,fin+14,-10,10,z,z+.18));
+    t.push(blade(14,fin+14,-10,10,30.18,h));
+  }
+  t.push(box(cx-1.6,cy-1.6,cx+1.6,cy+1.6,h-1,h+3.5),box(cx-20,cy-1.6,cx+20,cy+1.6,h+2,h+2.1));
+  add('floors','F-TOWER',join(t));
+}
 
 /* ---- ground and parsonage: the base, not framed in the overview ---- */
 add('ground', 'B-1', join([box(0, 60, 2560, 2760, GROUND - 0.4, GROUND), poly(D.PARSONAGE, GROUND, 3.2), ...D.YARD.map(l => strip(l, 8, GROUND, 1.6))]));
@@ -314,9 +706,9 @@ function audit() {
 }
 const exportGLB = () => new Promise((res, rej) => {
   const out = new THREE.Scene(), m0 = new THREE.MeshBasicMaterial();
-  pieces.forEach(p => { const m = new THREE.Mesh(mergeVertices(p.geo.clone(), 1e-4), m0); m.name = `${p.kind}|${p.code}`; out.add(m);
-    if (p.kind !== 'ground') { const l = new THREE.LineSegments(mergeVertices(p.lines.clone(), 1e-4), new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l); } });
-  new GLTFExporter().parse(out, b => fetch('/save/three-crosses.glb', { method: 'POST', body: b }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
+  pieces.forEach(p => { const m = new THREE.Mesh(mergeVertices(p.geo.clone(), 1e-5), m0); m.name = `${p.kind}|${p.code}`; out.add(m);
+    if (p.kind !== 'ground') { const l = new THREE.LineSegments(mergeVertices(p.lines.clone(), 1e-5), new THREE.LineBasicMaterial()); l.name = `edges|${p.code}`; out.add(l); } });
+  new GLTFExporter().parse(out, b => fetch('/save/three-crosses-raw.glb', { method: 'POST', body: b }).then(r => r.text()).then(t => { say(t); res(t); }, rej), rej, { binary: true });
 });
 document.getElementById('export').onclick = exportGLB;
 const show = f => pieces.forEach(p => { p.mesh.visible = p.edge.visible = f(p); });

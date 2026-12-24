@@ -231,9 +231,24 @@ export function promenade(C) {
     const WB = C.wallBreaks || BREAKS;
     const putWall = (k, geo) => sliceBands(geo.index ? geo.toNonIndexed() : geo, WB).forEach((g, L) => {
       if (g.attributes.position.count) (wallBins[`${Math.min(L, NL - 1)}|${k}`] = wallBins[`${Math.min(L, NL - 1)}|${k}`] || []).push(g); });
+    // Optional fittings share the floor transform, but can be hidden as a unit.
+    const fittings = C.furnishings && new Set(C.furnishings);
+    if (fittings) {
+      api.furnishings = new THREE.Group();
+      levels[0].add(api.furnishings);
+    }
     gltf.scene.traverse(o => {
       const [k, code] = o.name.split('|');
       if (C.omitPieces?.includes(code)) return;
+      if (fittings?.has(code) && (o.isMesh || o.isLineSegments)) {
+        const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        geo.applyMatrix4(o.matrixWorld);
+        const part = o.isMesh ? new THREE.Mesh(geo, MAT.solid) : lines(geo, MAT.edge);
+        part.name = o.name;
+        api.furnishings.add(part);
+        if (o.isMesh) addSil(part, api.furnishings);
+        return;
+      }
       if (o.isLineSegments) {
         if (k === 'bare') { bares.push({ o, code }); return; }
         if (k !== 'edges') return;
