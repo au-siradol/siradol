@@ -9,5 +9,5 @@ for (const name of Object.keys(P.FIGURES)) for (const to of [0, 1.5, 3, 4.5]) {
   assert(Math.max(...across) - Math.min(...across) > 0.25, `${name}: never seen edge-on`);
 }
 const page = fs.readFileSync(path.join(__dirname, '../works/ground_excavation_cast_simulation.html'), 'utf8');
-assert(page.includes('paper-people.js') && page.includes("PaperPeople.panels('pocket'"));
+assert(page.includes('paper-people.js') && fs.readFileSync(path.join(__dirname, '../works/earth-formwork/page.js'), 'utf8').includes("PaperPeople.mesh(THREE, 'pocket'"));
 console.log('paper people ok');
