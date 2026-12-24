@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
-import { TRACKS, PX, P, PANEL_TOP } from './data.js?v=20261224v7';
+import { TRACKS, PX, P, PANEL_TOP } from './data.js?v=20261224v13';
 
 const HALF = 0.2, SECONDS = 4;
 

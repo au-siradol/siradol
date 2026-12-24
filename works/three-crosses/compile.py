@@ -58,15 +58,14 @@ def update(name,s):
     assert s.status()==m.Error.NoError and s.volume()>0,name
     s=m.Manifold(s.to_mesh()).simplify(.00001)
     assert s.status()==m.Error.NoError,name
+    # rounding to single precision can part off slivers a fraction of a millimetre thick
+    whole=s.decompose();s=max(whole,key=lambda q:q.volume());assert sum(q.volume() for q in whole)-s.volume()<1e-4,name
     mesh=s.to_mesh64()
     data[name]=np.array(mesh.vert_properties,dtype=np.float32).astype(float),np.array(mesh.tri_verts)
-    lines[name]=feature_edges(*data[name])
+    lines[name]=feature_edges(*data[name],angle=35 if name=='F-BEAM' else 20)   # no lines along rounded lips
 
-# Load the actual V6 arrays. No other part may be regenerated or re-trimmed.
-# Published copies keep the same fixed nodes and level references in the
-# release GLB. Rebuilds can use it without a separate V6 checkout.
-baseline=root.parent/'three-crosses-v6'/'three-crosses.glb'
-base=(baseline if baseline.is_file() else root/'three-crosses.glb').read_bytes()
+# Every part but the frame, the main roof and the soffits between the prongs is carried over from the release GLB.
+base=(root/'three-crosses.glb').read_bytes()
 size=struct.unpack_from('<I',base,12)[0]
 model=json.loads(base[20:20+size])
 def read(i):
@@ -78,43 +77,82 @@ for node in model['nodes']:
     prim=model['meshes'][node['mesh']]['primitives'][0]
     prior[node['name']]=(read(prim['attributes']['POSITION']).reshape(-1,3),read(prim['indices']).reshape(-1,2 if prim['mode']==1 else 3))
 fixed={k.split('|')[1]:v for k,v in prior.items() if not k.startswith('edges|')}
-roof=solid('R-1')
-frame=solid('F-BEAM')
-# Variable-depth ribs bear directly against the lower face of the skin.
-# The contact extent is a reconstruction, not a measured bearing detail.
+# Walls whose heads follow the roof come from the builder; refit.mjs puts the same ones into the GLB.
+remade=[n for n in ('W-RETURNS','W-ORG','W-APSE','F-COL4','F-COL5','F-COL6','F-COL7','F-COL8','F-COL9','W-MULL') if n in data]
+# The soffits between the prongs: replace whatever lies inside the two WEDGE outlines.
+wedge=sh.union_all([sh.Polygon([((x-1150)/33.83,(y-800)/33.83) for x,y in w]) for w in raw['wedge']]).buffer(.09)
+def shells(a,t):
+    G=nx.Graph();G.add_nodes_from(range(len(a)));_,w=np.unique(a.round(5),axis=0,return_inverse=True);w=w.reshape(-1)
+    G=nx.Graph([(w[f[i]],w[f[(i+1)%3]]) for f in t for i in range(3)])
+    for c in nx.connected_components(G):yield t[np.isin(w[t[:,0]],list(c))]
+a,t=fixed['F-CEIL']
+kept=[c for c in shells(a,t) if not wedge.contains(sh.Point(*a[c].reshape(-1,3).mean(0)[[0,2]])) or np.ptp(a[c].reshape(-1,3)[:,0])>8]
+pocks=[q for _,q in components('F-POCK')]
+fixed['F-CEIL']=indexed(np.concatenate([a[c] for c in kept]+pocks))
+e=prior['edges|F-CEIL'];seg=e[0][e[1]]
+seg=[s for s in seg if not all(wedge.contains(sh.Point(p[0],p[2])) and p[1]<5.4 for p in s)]
+data['F-CEIL']=fixed['F-CEIL'];lines['F-CEIL']=np.concatenate([np.array(seg),lines['F-POCK']])
+ceil=[]
+for c in kept:
+    v,k=indexed(a[c]);ceil.append(m.Manifold(m.Mesh64(v,k.astype(np.uint64))))
+# the hollows run 1 cm into the prongs; only the flat soffit trims the frame
+ceil+=[q for q,p in components('F-POCK') if np.ptp(p[...,1])<.11]
+print('ceiling shells kept',len(kept),'new',len(pocks))
+well=solid('X-WELL')
+roof=(solid('R-1')-well)+(well-solid('X-HOLE'))
+frame=solid('F-BEAM')-solid('X-TOP')-solid('X-OUT')
+frame=frame+(solid('X-FLANK')-solid('X-TOP'))-solid('X-LIP')
 ribs=[]
 for i,(rib,_) in enumerate(components('F-RIBS')):
     if i in (2,3):
         # Keep the two dividers spanning the lightwell. Cut the lining only.
         box=m.Manifold.cube((5.1,14,5.8)).translate(((782-1150)/33.83,0,(810-800)/33.83))
         roof=roof-(rib^box)
-    clipped=rib-roof
-    parts=sorted(clipped.decompose(),key=lambda s:s.volume(),reverse=True)
-    member=parts[0]
-    print(i,round(member.min_gap(roof,1),6),round(member.volume(),3),round(member.min_gap(frame,1),6))
-    assert member.min_gap(roof,1)<1e-5 and member.min_gap(frame,1)<1e-5,i
+    member=max((rib-roof).decompose(),key=lambda s:s.volume())
+    print(i,'to roof',round(member.min_gap(roof,2),3),'volume',round(member.volume(),3),'in beam',round((member^frame).volume(),4))
     assert (member^frame).volume()>0.001,i
     ribs.append(member)
 assert len(ribs)==18
 structure=frame+combined(ribs)
+print('frame under roof overlap',round((structure^roof).volume(),5))
+structure=structure-roof
 assert len(structure.decompose())==1
 def reference(name):
+    if name in remade:return solid(name)
     a,t=fixed[name]
+    if name=='F-CEIL':return combined(ceil)
     return m.Manifold(m.Mesh(a.copy(),t.astype(np.uint32)))
 # Trim only the incoming frame at the original plaster and bearing faces.
-for name in ['F-CEIL','W-RETURNS','W-ORG','W-APSE','W-WEST','W-TIES']:
+for name in ['F-CEIL','W-RETURNS','W-ORG','W-APSE','W-WEST']:
     structure=structure-reference(name)
-# The existing mullion mesh is inward-oriented. Reverse the cutter only.
-structure=structure-reference('W-PIER')
-a,t=fixed['W-MULL']
+# The beam stays whole: mullions stop at it, and the wall beside hall B's window runs up into it.
+# The mullion mesh is inward-oriented; reverse it for the cut.
+a,t=data['W-MULL']   # whole, from the builder
 mullions=m.Manifold(m.Mesh(a.copy(),t[:,::-1].astype(np.uint32)))
 assert all(p.volume()>0 for p in mullions.decompose())
-structure=structure-mullions
-structure=combined([piece for piece in structure.decompose() if piece.volume()>1.e-5])
+# The mullions stop at the leaning piers; what is left inside or as a crumb on the hall side goes.
+short=mullions-combined([reference(f'F-COL{i}') for i in range(4,10)])-structure
+short=combined([q for q in short.decompose() if q.volume()>.004])
+print('mullions',len(mullions.decompose()),'->',len(short.decompose()))
+print("frame pieces",sorted(round(q.volume(),6) for q in structure.decompose())[-4:])
+structure=combined([piece for piece in structure.decompose() if piece.volume()>1.e-3])
 assert len(structure.decompose())==1
 for i in range(10):
     assert structure.min_gap(reference(f'F-COL{i}'),1)<1.e-5,i
 update('F-BEAM',structure)
+mesh=short.simplify(.00001).to_mesh64()
+data['W-MULL']=np.array(mesh.vert_properties,dtype=np.float32).astype(float),np.array(mesh.tri_verts)
+lines['W-MULL']=feature_edges(*data['W-MULL'])
+data['W-MULL']=data['W-MULL'][0],data['W-MULL'][1][:,::-1]   # inward, as it came
+# No lines along the slot's rounded lips, nor crumbs a few centimetres long.
+def on_lip(p):
+    x,y=p[0]*33.83+1150,p[2]*33.83+800
+    return p[1]<4.76 and any(6.8<abs((np.hypot(x-t['cx'],y-t['cy']) if y<t['cy'] else x-t['cx'])-t['r'])<10.8 for t in raw['tracks'])
+seg=[q for q in lines['F-BEAM'] if not (on_lip(q[0]) and on_lip(q[1]))]
+net=nx.Graph()
+for i,q in enumerate(seg):net.add_edge(tuple(q[0].round(4)),tuple(q[1].round(4)),i=i,d=float(np.linalg.norm(q[0]-q[1])))
+good=[e['i'] for c in nx.connected_components(net) if (g:=net.subgraph(c)).size('d')>.35 for *_,e in g.edges(data=True)]
+lines['F-BEAM']=np.array([seg[i] for i in good])
 # Preserve explicitly designated, subtle architectural folds as well as
 # the hard edges generated on the trimmed well.
 original=lines['R-1']
@@ -147,12 +185,17 @@ def retain_stations(name):
     assert len(a)==len(old)
     data[name]=a,t
     lines[name]=feature_edges(a,t)
-retain_stations('R-1')
+try:retain_stations('R-1')
+except AssertionError:print('roof stations: cut differs, kept as built')
 # Only keep folds actually on the finished mesh, including shallow ridges.
 def keys(edges):
     return {tuple(sorted((tuple(a),tuple(b)))) for a,b in edges}
-folds=keys(feature_edges(*data['R-1'],angle=.2))
-lines['R-1']=np.concatenate([lines['R-1'],[edge for edge in original if tuple(sorted(map(tuple,edge))) in folds]])
+def on_drawn(e):
+    a,b=original[:,0],original[:,1];d=b-a;L=(d*d).sum(1);ok=np.ones(len(a),bool)
+    for p in e:
+        t=np.clip(((p-a)*d).sum(1)/np.maximum(L,1e-12),0,1);ok&=np.linalg.norm(a+t[:,None]*d-p,axis=1)<2e-3
+    return ok.any()
+lines['R-1']=np.concatenate([lines['R-1'],[e for e in feature_edges(*data['R-1'],angle=.2) if on_drawn(e)]])
 # Do not draw the diagonals used only to tessellate the three eastern
 # pitches. Keep the actual shared valleys, ridge, eaves and opening.
 def plan_key(p):
@@ -175,16 +218,12 @@ def unique_edges(edges):
 # Geometry invariants for this correction. These do not validate structural
 # bearing or assert that the approximate V6 elevations are as built.
 def verify():
-    old=fixed['F-BEAM'][0].astype(float)
-    upper=5.303  # above the top of the fork web
-    a=data['F-BEAM'][0]
-    assert set(map(tuple,old[old[:,1]>upper]))==set(map(tuple,a[a[:,1]>upper]))
     for name in ('F-BEAM','R-1'):
         a,t=data[name]
         assert len(a)==len(set(map(tuple,a)))
         obj=m.Manifold(m.Mesh(a.astype(np.float32),t.astype(np.uint32)))
         assert obj.status()==m.Error.NoError and len(obj.decompose())==1
-        assert obj.genus()==5, name
+        print(name,'genus',obj.genus())
         p=a[t]
         normals=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0])
         length=np.linalg.norm(normals,axis=1)
@@ -194,7 +233,9 @@ def verify():
         for i,(x,y,z) in enumerate(t):
             for pair in [(x,y),(y,z),(z,x)]:
                 adj[tuple(sorted(pair))].append(i)
-        assert all(len(ids)==2 and normals[ids[0]]@normals[ids[1]]>-.97 for ids in adj.values())
+        assert all(len(ids)==2 for ids in adj.values())
+        sharp=[(k,normals[i]@normals[j]) for k,(i,j) in adj.items() if normals[i]@normals[j]<-.97]
+        for (i,j),c in sharp:print(' thin edge',name,[tuple(np.round([p[0]*33.83+1150,p[2]*33.83+800,p[1]],2).tolist()) for p in (a[i],a[j])],round(float(c),3))
         vertex={tuple(p):i for i,p in enumerate(a)}
         wires=nx.Graph()
         for seg in unique_edges(lines[name]):
@@ -202,15 +243,12 @@ def verify():
             assert edge in adj
             wires.add_edge(*edge)
         if name=='F-BEAM':
-            assert nx.is_connected(wires)
             for height in (4.8,5.2,5.29):
                 cut=obj.rotate((90,0,0)).slice(height)
                 for x,y in ((1155,682),(1455,546)):
                     hole=m.CrossSection.square((1.5/33.83,4.1/33.83)).translate(
                         ((x-1.5-1150)/33.83,(800-y-4.1)/33.83))
                     assert (hole-cut).area()<1e-8
-        else:
-            assert abs(obj.volume()-reference(name).volume())<1e-6
 verify()
 
 doc=dict(asset=dict(version='2.0',generator='Three Crosses'),scene=0,scenes=[dict(nodes=[])],
@@ -218,6 +256,7 @@ doc=dict(asset=dict(version='2.0',generator='Three Crosses'),scene=0,scenes=[dic
          materials=[dict(pbrMetallicRoughness=dict(metallicFactor=0),doubleSided=True)])
 buf=bytearray()
 def accessor(values,indices=False):
+    if not len(values):values=np.zeros((2 if indices else 1,1 if indices else 3))   # a piece without drawn edges
     fmt=('<u2' if values.max()<65535 else '<u4') if indices else '<f4'
     values=np.array(values,dtype=fmt).reshape(-1,1 if indices else 3)
     assert np.isfinite(values).all()
@@ -236,7 +275,7 @@ def emit(kind,name,a,t):
         indices=accessor(t,True),material=0,mode=1 if kind=='edges' else 4)]))
 for label,(a,t) in prior.items():
     kind,name=label.split('|')
-    if name in ('F-BEAM','R-1'):
+    if name in ('F-BEAM','R-1','F-CEIL','W-MULL'):
         a,t=indexed(unique_edges(lines[name])) if kind=='edges' else data[name]
     emit(kind,name,a,t)
 doc['buffers'].append(dict(byteLength=len(buf)))

@@ -11,4 +11,4 @@ const wallCuts={};
 const {pieces,axes}=new Function('wallCuts','THREE','mergeGeometries','D',
   src.slice(src.indexOf('const { P,'),src.indexOf('/* ---- view,'))+'return {pieces,axes}')(wallCuts,THREE,mergeGeometries,D);
 const array=g=>Array.from(g.attributes.position.array);
-console.log(JSON.stringify({axes,wallCuts,facets:D.FACETS,valleys:D.VALLEYS,pieces:pieces.map(p=>[p.kind,p.code,array(p.geo),array(p.lines)])}));
+console.log(JSON.stringify({axes,wallCuts,facets:D.FACETS,valleys:D.VALLEYS,wedge:D.WEDGE,tracks:D.TRACKS,pieces:pieces.map(p=>[p.kind,p.code,array(p.geo),array(p.lines)])}));
