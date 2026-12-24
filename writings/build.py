@@ -34,7 +34,7 @@ def entry(it):
     if 'inline_image_at' in it:
         parts = ['<hr>' if p == '---' else re.sub(r'\*([^*]+)\*', r'<em>\1</em>', para(p))
                  for p in it['paragraphs']]
-        parts.insert(it['inline_image_at'], imgs.replace('alt=""', f'alt="{html.escape(it["image_alt"])}" data-inline'))
+        parts.insert(it['inline_image_at'], imgs.replace('alt=""', f'alt="{html.escape(it["image_alt"])}"'))
         imgs, body = '', ''.join(parts)
     else:
         body = ''.join(para(p) for p in it['paragraphs'])
