@@ -1,16 +1,16 @@
 // Geometry and force checks for works/nomadic-dome.js. Run: node tests/nomadic-dome.cjs [santiago|yamanakako]
 const assert = require('node:assert/strict');
-const D = require('../works/nomadic-dome.js'), People = require('../works/nomadic-people.js');
+const D = require('../works/nomadic-dome.js'), People = require('../works/paper-people.js');
 const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 
 // the paper people stand by themselves: centre of gravity at least 0.5 cm inside the feet
 for (const name of Object.keys(People.FIGURES)) { const d = People.standing(name); assert(d > 0.5, `${name} falls over: ${d}`); }
 // a figure is never seen from more than 35 degrees off its face (the sitter 50), whichever way the viewer walks
-for (const [name, , , turn] of People.PLACES) for (let v = 0; v < 6.3; v += 0.1) assert(Math.abs(v - People.facing(name, turn, v)) < (People.FIGURES[name].sits ? 0.88 : 0.62));
+for (const [name, , , turn] of D.PLACES) for (let v = 0; v < 6.3; v += 0.1) assert(Math.abs(v - People.facing(name, turn, v)) < (People.FIGURES[name].sits ? 0.88 : 0.62));
 // and touch no tube, cable or anchor of the dome (30 cm clear)
 for (const key of ['santiago', 'yamanakako']) {
   const { nodes, members } = D.build(key), xyz = n => nodes[n].xyz || nodes[n];
-  for (const [name, x, z, base] of People.PLACES) for (const turn of [base, 0, 1, 2, 3, 4, 5, 6]) {
+  for (const [name, x, z, base] of D.PLACES) for (const turn of [base, 0, 1, 2, 3, 4, 5, 6]) {
     const pts = People.fold(name).flatMap(f => f.pts).map(([a, y, b]) => [x + (a * Math.cos(turn) + b * Math.sin(turn)) / 100, y / 100, z + (b * Math.cos(turn) - a * Math.sin(turn)) / 100]);
     for (const e of members) {
       const A = xyz(e.a), B = xyz(e.b), d = [0, 1, 2].map(j => B[j] - A[j]), l = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;

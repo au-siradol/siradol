@@ -228,5 +228,7 @@
     });
   }
 
-  return { N, SIZES, ASSUMED, build, createModel };
+  // where the paper people stand (metres): [figure, x, z, turn, inside the dome]
+const PLACES = [['sitter', -0.2, -3.2, 1.2, true], ['family', -4.4, 0.2, -0.45, true], ['walker', -1, 3.2, -0.5, true], ['pocket', -9.6, -0.9, 0.35, true], ['umbrella', 4, 0.8, -0.5, true]];
+return { PLACES, N, SIZES, ASSUMED, build, createModel };
 });

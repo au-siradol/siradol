@@ -208,6 +208,7 @@
         </div>
     </div>
 
+<script src="paper-people.js?v=1"></script>
 <script>
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
@@ -707,28 +708,36 @@ function rebuildSurfaceList(xAsc, yAsc, zAsc) {
 function drawArchitecturalHuman(fig) {
     const { x, y, z, headCollision, ceilingDist } = fig;
     const pBase = project(x, y, z);
-    const pShoulder = project(x, y, z + 12.8);
     const pHead = project(x, y, z + 16.8);
 
-    const color = headCollision ? '#e65100' : (isIshigamiMode ? '#111111' : '#333333');
-    const shadowColor = 'rgba(0, 0, 0, 0.2)';
-
-    ctx.fillStyle = shadowColor;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
     ctx.beginPath();
     ctx.ellipse(pBase.px, pBase.py, 3.8 * (scale / 2.5), 1.9 * (scale / 2.5), 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1.8, 2.3 * (scale / 2.5));
-    ctx.beginPath();
-    ctx.moveTo(pBase.px, pBase.py);
-    ctx.lineTo(pShoulder.px, pShoulder.py);
-    ctx.stroke();
-
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(pHead.px, pHead.py, Math.max(2.1, 3.0 * (scale / 2.5)), 0, Math.PI * 2);
-    ctx.fill();
+    // the folded-paper person shared by the whole site, 168 cm tall: one voxel is 10 cm
+    const tall = 16.8 / 1.72;
+    const dim = headCollision ? [176, 58, 0] : [122, 117, 110];
+    const lit = headCollision ? [255, 138, 60] : [246, 243, 237];
+    const path = pts => {
+        ctx.beginPath();
+        pts.forEach(([a, h, b], k) => {
+            const q = project(x + a * tall, y + b * tall, z + h * tall);
+            if (k) ctx.lineTo(q.px, q.py); else ctx.moveTo(q.px, q.py);
+        });
+        ctx.closePath();
+    };
+    const sheets = PaperPeople.panels('pocket', PaperPeople.facing('pocket', 0.35, camYaw), camYaw);
+    // a dark edge first, so the paper reads against pale concrete
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = headCollision ? '#a33600' : '#333333';
+    for (const s of sheets) { path(s.pts); ctx.stroke(); }
+    for (const s of sheets) {
+        path(s.pts);
+        ctx.fillStyle = isIshigamiMode && !headCollision ? '#ffffff' : `rgb(${dim.map((d, k) => Math.round(d + (lit[k] - d) * s.light)).join(',')})`;
+        ctx.fill();
+    }
 
     ctx.fillStyle = headCollision ? '#e65100' : '#444';
     ctx.font = '10px "Helvetica Neue", Helvetica, Arial, sans-serif';

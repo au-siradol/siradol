@@ -139,8 +139,8 @@ details a { color: inherit; }
 
 <script src="three-r160.min.js"></script>
 <script src="orbit-controls-r160.js"></script>
-<script src="nomadic-dome.js?v=4"></script>
-<script src="nomadic-people.js?v=5"></script>
+<script src="nomadic-dome.js?v=5"></script>
+<script src="paper-people.js?v=1"></script>
 <script>
 (() => {
 'use strict';
@@ -218,7 +218,7 @@ function arrows(nh, nc, a, b, force, eye, colour, thick) {
 const at = (v, i) => v.set(model.X[3 * i], model.X[3 * i + 1], model.X[3 * i + 2]);
 
 // folded paper people; those under the dome step out when it sinks towards them
-for (const [name, x, z, turn, under] of NomadicPeople.PLACES) { const p = NomadicPeople.mesh(THREE, name, turn); p.position.set(x, 0, z); Object.assign(p.userData, { under, name, base: turn }); people.add(p); }
+for (const [name, x, z, turn, under] of NomadicDome.PLACES) { const p = PaperPeople.mesh(THREE, name, turn); p.position.set(x, 0, z); Object.assign(p.userData, { under, name, base: turn }); people.add(p); }
 
 function drawGround() {
   for (const o of ground.children) { o.geometry.dispose(); o.material.dispose(); }
@@ -547,7 +547,7 @@ function frame(now) {
   if (people.visible) for (const p of people.children) {
     const u = p.userData;
     p.visible = !u.under || model.crown() > 6.06 * model.size.h * 0.92;
-    const a = NomadicPeople.facing(u.name, u.base, Math.atan2(camera.position.x - p.position.x, camera.position.z - p.position.z));
+    const a = PaperPeople.facing(u.name, u.base, Math.atan2(camera.position.x - p.position.x, camera.position.z - p.position.z));
     if (p.visible && Math.abs(a - u.turn) > 0.004) u.face(a);
   }
   renderer.render(scene, camera);

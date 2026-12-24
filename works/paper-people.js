@@ -1,6 +1,6 @@
-/* Paper people for the Nomadic Dome study: each is one flat outline (centimetres), cut once and folded so it stands.
+/* The people of this website, used on every page that shows a person (Maison à Bordeaux keeps its own): each is one flat outline (centimetres), cut once and folded so it stands.
    Outlines are straight lines and arcs only: a point is [x, y, corner radius]. */
-(function (root, make) { if (typeof module === 'object') module.exports = make(); else root.NomadicPeople = make(); })(this, () => {
+(function (root, make) { if (typeof module === 'object') module.exports = make(); else root.PaperPeople = make(); })(this, () => {
 'use strict';
 const FOLD = 0.35, SIT = 0.32;                 // half-angle of the centre fold, radians
 const GLANCE = 0.6, SIT_GLANCE = 0.87;         // most a figure is seen from the side, radians
@@ -99,9 +99,6 @@ function standing(name) {
   return Math.min(...hull.map((a, i) => { const b = hull[(i + 1) % hull.length]; return turn(a, b, c) / Math.hypot(b[0] - a[0], b[1] - a[1]); }));
 }
 
-// where they stand (metres): [figure, x, z, turn, inside the dome]
-const PLACES = [['sitter', -0.2, -3.2, 1.2, true], ['family', -4.4, 0.2, -0.45, true], ['walker', -1, 3.2, -0.5, true], ['pocket', -9.6, -0.9, 0.35, true], ['umbrella', 4, 0.8, -0.5, true]];
-
 // a figure follows a viewer in direction `to`, but lags, so the fold still shows and never hides half of it
 const facing = (name, turn, to) => to - (FIGURES[name].sits ? SIT_GLANCE : GLANCE) * Math.sin(to - turn);
 
@@ -140,5 +137,17 @@ function mesh(THREE, name, turn) {
   g.userData.face(turn);
   return g;
 }
-return { FIGURES, PLACES, outline, fold, standing, facing, mesh };
+// one figure for a page drawn in 2D: its panels turned by `turn`, in metres (x right, y up, z towards the viewer at turn 0),
+// with how much light each face seen from direction `to` catches (0 to 1); far panels first
+function panels(name, turn, to) {
+  const ca = Math.cos(turn), sa = Math.sin(turn), spin = ([x, y, z]) => [x * ca + z * sa, y, z * ca - x * sa];
+  const near = q => q.reduce((s, p) => s + p[0] * Math.sin(to) + p[2] * Math.cos(to), 0) / q.length;
+  return fold(name).map(({ pts }) => {
+    let n = spin(normal(pts)); if (n[0] * Math.sin(to) + n[2] * Math.cos(to) < 0) n = n.map(v => -v);
+    // the light stays at the viewer's right, as the page may be turned
+    const r = n[0] * Math.cos(to) - n[2] * Math.sin(to), f = n[0] * Math.sin(to) + n[2] * Math.cos(to);
+    return { pts: pts.map(p => spin(p).map(v => v / 100)), light: Math.max(0, r * LIGHT[0] + n[1] * LIGHT[1] + f * LIGHT[2]) };
+  }).sort((a, b) => near(a.pts) - near(b.pts));
+}
+return { FIGURES, outline, fold, standing, facing, mesh, panels };
 });
