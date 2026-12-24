@@ -201,7 +201,12 @@ const WHITE = 5.25, WHITE_B = 4.6;                                  // tops of t
 const HA = (x, y) => height('A', x, y), HC = (x, y) => height('C', x, y);
 // the altar wall's concrete head is at 3 m, where the ribs come down on it (20-1160); a thin facing closes it outside
 addW('ALT', join([strip([[606,1078],[548,905]], -30, 0, 3), strip(offset([[606,1078],[548,905]], -28), -2, 3, RZ)]));
-addW('APSE', strip(D.APSE, 14, 0, RZ, 8));
+{ // the niche's wall runs on along the west wall, and is left open behind that wall's first window
+  const l = D.APSE, e = l.at(-1), at = x => along([l.at(-2), e], (x - l.at(-2)[0]) / (e[0] - l.at(-2)[0])), w = westOpenings[0], A = at(780), B = at(780.3), r = [];
+  const full = new THREE.EdgesGeometry(strip(l, 14, 0, RZ, 8), 20).attributes.position; for (let i = 0; i < full.count; i++) r.push(new THREE.Vector3().fromBufferAttribute(full, i));
+  const o = offset(l, 14).at(-1), n = [o[0]-e[0], o[1]-e[1]], q = (p, h, k) => V(p[0] + n[0]*k, p[1] + n[1]*k, h);
+  for (const k of [0, 1]) r.push(q(A, w[2], k), q(A, w[3], k), q(A, w[2], k), q(e, w[2], k), q(A, w[3], k), q(e, w[3], k));
+  addW('APSE', join([strip([...l.slice(0, -1), A], 14, 0, RZ, 8), strip([B, e], 14, 0, w[2]), strip([B, e], 14, w[3], RZ, 8)]), segs(r)); }
 addW('EA1', strip([[548,905],[674,785]], -10, 0, RZ));
 addW('EA2', strip([[745,735],[905,607],[930,590],[965,576],[998,579]], -9, 0, D.GALLERY.y0));
 addW('ORG', strip([[674,785],[680,675],[790,627]], -7, D.GALLERY.y0, RZ));
@@ -274,27 +279,71 @@ const bench = ([a, b]) => { const d = [b[0]-a[0], b[1]-a[1]], L = Math.hypot(...
 add('floors', 'F-PEWS', join([...D.PEWS, ...D.SKEW].map(bench)));
 
 /* ---- leaning windows, outer glass ---- */
-const mull = [], loft = (code, foot, head, yf, yh, n, solid) => {
-  const F = [], K = [], t = [], l = [];
-  // Include every kink in both polylines, even between mullions.
-  const turns=p=>p.map((_,j)=>len(p.slice(0,j+1))/len(p));
-  const divisions=Array.from({length:n+1},(_,i)=>i/n);
-  const ts=[...new Set([...divisions,...turns(foot),...turns(head)].map(t=>+t.toFixed(8)))].sort((a,b)=>a-b);
-  const N=ts.length-1;
-  for(const u of ts){ const a=along(foot,u), b=along(head,u); F.push(V(...a, val(yf, ...a))); K.push(V(...b, val(yh, ...b))); }
-  for (let i = 1; i <= N; i++) { t.push(F[i-1], F[i], K[i], F[i-1], K[i], K[i-1]); l.push(F[i-1], F[i], K[i-1], K[i]); }
-  for (let i = 0; i <= n; i++) { const j=ts.indexOf(+divisions[i].toFixed(8)), a=F[j], b=K[j];
-    if (!solid) { l.push(a, b); continue; }
-    const q = F[Math.min(N, j+1)].clone().sub(F[Math.max(0, j-1)]).setY(0).normalize(), m = new THREE.Vector3(-q.z, 0, q.x), w = q.multiplyScalar(0.035), dn = m.multiplyScalar(0.2);
-    const c = p => [p.clone().sub(w), p.clone().add(w), p.clone().add(w).add(dn), p.clone().sub(w).add(dn)], A = c(a), B = c(b);
-    mull.push(A[0],A[2],A[1],A[0],A[3],A[2],B[0],B[1],B[2],B[0],B[2],B[3]);
-    for (let k = 0; k < 4; k++) { const e = (k+1) % 4; mull.push(A[k], A[e], B[e], A[k], B[e], B[k]); } }
-  add('glass', code, tris(t), segs(l)); };
+const quad = (t, a, b, c, d) => t.push(a, b, c, a, c, d);
+const lerp3 = (a, b, k) => a.clone().lerp(b, k);
+/* a casement: a frame standing in one plane, `poly` its outline as [distance along a->b, height], counter-clockwise and convex,
+   with level bars at the heights `ys` and upright ones at `xs`. Lines are drawn round its faces only. */
+const cutTo = (pg, nx, ny, d) => { const o = []; pg.forEach((p, i) => { const q = pg[(i+1) % pg.length], f = nx*p[0] + ny*p[1] - d, g = nx*q[0] + ny*q[1] - d;
+  if (f >= 0) o.push(p); if ((f > 0 && g < 0) || (f < 0 && g > 0)) { const k = f / (f - g); o.push([p[0] + (q[0]-p[0])*k, p[1] + (q[1]-p[1])*k]); } }); return o; };
+const inset = (pg, m) => pg.reduce((o, p, i) => { const q = pg[(i+1) % pg.length], dx = q[0]-p[0], dy = q[1]-p[1], L = Math.hypot(dx, dy); return L < 1e-6 ? o : cutTo(o, -dy/L, dx/L, (-dy*p[0] + dx*p[1])/L + m); }, pg);
+const areaOf = pg => pg.reduce((s, p, i) => { const q = pg[(i+1) % pg.length]; return s + (p[0]*q[1] - q[0]*p[1]) / 2; }, 0);
+const frm = { g: [], l: [] };
+const casement = (a, b, outline, ys, xs, m, bar, depth) => {
+  const A = V(...a, 0), u = V(...b, 0).sub(A).normalize(), n = new THREE.Vector3(-u.z, 0, u.x), O = outline.filter((p, i) => { const q = outline[(i+1) % outline.length]; return Math.hypot(p[0]-q[0], p[1]-q[1]) > 1e-4; });
+  if (O.length < 3 || areaOf(O) < 0.01) return;
+  const inn = inset(O, m), holes = [], Y = [-1e3, ...ys, 1e3], X = [-1e3, ...xs, 1e3];
+  for (let i = 1; i < Y.length; i++) for (let j = 1; j < X.length; j++) {
+    let c = cutTo(cutTo(inn, 0, 1, Y[i-1] + bar/2), 0, -1, -(Y[i] - bar/2)); c = cutTo(cutTo(c, 1, 0, X[j-1] + bar/2), -1, 0, -(X[j] - bar/2));
+    if (c.length > 2 && areaOf(c) > 0.004) holes.push(c); }
+  const s = new THREE.Shape(O.map(p => new THREE.Vector2(...p))); holes.forEach(h => s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(...p)))));
+  const M = new THREE.Matrix4().makeBasis(u, new THREE.Vector3(0, 1, 0), n).setPosition(A);
+  frm.g.push(flat(new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth/2)).applyMatrix4(M));
+  for (const z of [-depth/2, depth/2]) for (const pg of [O, ...holes]) pg.forEach((p, i) => { const q = pg[(i+1) % pg.length]; frm.l.push(new THREE.Vector3(...p, z).applyMatrix4(M), new THREE.Vector3(...q, z).applyMatrix4(M)); }); };
+/* a wall's window: one pane in a grid of small panes about 0.5 by 0.6 m (p. 227) */
+const gridWindow = (a, b, lo, hi) => { const L = Math.hypot(b[0]-a[0], b[1]-a[1]) / PX, H = hi - lo, c = Math.max(1, Math.ceil(L / 0.6 - 0.02)), k = Math.max(2, Math.round(H / 0.58)), f = 0.06;
+  casement(a, b, [[0,lo],[L,lo],[L,hi],[0,hi]], Array.from({ length: k - 1 }, (_, i) => lo + f + (H - 2*f) * (i+1) / k), Array.from({ length: c - 1 }, (_, i) => f + (L - 2*f) * (i+1) / c), f, 0.03, 0.07);
+  const t = []; quad(t, V(...a, lo), V(...b, lo), V(...b, hi), V(...a, hi)); return t; };
 westOpenings.forEach(([x0,x1,lo,hi],i)=>{
-  const jamb=[x0,x1].map(x=>[x,westY(x)+9]);
-  loft('W-WIN'+i,jamb,jamb,lo,hi,Math.max(1,Math.round((x1-x0)/16)),false);
+  const [a,b]=[x0,x1].map(x=>[x,westY(x)+9]), t=gridWindow(a,b,lo,hi);
+  add('glass','W-WIN'+i,tris(t),segs([t[0],t[1]]));
 });
-D.WINDOWS.forEach((w, i) => loft('W-I' + i, w.foot, w.head, w.y, w.hall === 'W' ? BEAM : (x, y) => height(w.hall, x, y), w.n, true));
+{ const t = []; [[734,746,1.2,2],[754,766,1.2,2],[774,786,1.2,2],[912,932,1,2]].forEach(([x0,x1,lo,hi]) => t.push(...gridWindow([x0,1281],[x1,1281],lo,hi)));
+  [[1188,1246,1,2.2],[1230,1350,3.4,4.6],[1376,1390,1,2]].forEach(([x0,x1,lo,hi]) => t.push(...gridWindow([x0,1359],[x1,1359],lo,hi)));
+  [[1158,1222,0.9,2.3],[1072,1142,0.9,2.3]].forEach(([y0,y1,lo,hi]) => t.push(...gridWindow([1597,y1],[1597,y0],lo,hi)));
+  add('glass', 'W-LOW', tris(t), segs([t[0], t[1]])); }
+
+/* the leaning windows: flat panes between deep posts; each bay's head is level, and a board closes it up to the ceiling */
+const mull = [];
+const atX = (l, x) => { let i = 1; while (i < l.length - 1 && l[i][0] < x) i++; const [a, b] = [l[i-1], l[i]]; return [x, a[1] + (b[1]-a[1]) * (x-a[0]) / (b[0]-a[0])]; };
+D.WINDOWS.forEach((w, i) => {
+  const top = w.hall === 'W' ? () => BEAM : (x, y) => height(w.hall, x, y), t = [], l = [];
+  let fs = w.xs ? w.xs : Array.from({ length: w.n + 1 }, (_, k) => k / w.n);
+  if (!w.xs) w.foot.slice(1, -1).forEach((_, k) => { const u = len(w.foot.slice(0, k + 2)) / len(w.foot), m = fs.reduce((b, f, q) => Math.abs(f-u) < Math.abs(fs[b]-u) ? q : b, 0); if (m && m < w.n && Math.abs(fs[m]-u) < 0.36 / w.n) fs[m] = u; });   // posts stand at the sill's corners
+  const foot = f => f === null ? w.foot[0] : w.xs ? atX(w.foot, f) : along(w.foot, f), head = f => f === null ? w.head[0] : w.xs ? atX(w.head, f) : along(w.head, f);
+  const posts = fs.map(f => { const a = foot(f), b = head(f), A = V(...a, w.y), B = V(...b, top(...b)), R = w.rake;
+    if (R && f > R[0] - 0.01) { const h = R[1] + (R[3]-R[1]) * (f-R[0]) / (R[2]-R[0]); return { f, A: f > R[0] + 0.01 ? lerp3(A, B, (h-A.y)/(B.y-A.y)) : A, S: lerp3(A, B, (h-A.y)/(B.y-A.y)), B }; }
+    return { f, A, S: A, B }; });
+  const at = (p, h) => lerp3(p.A, p.B, (h - p.A.y) / (p.B.y - p.A.y));
+  posts.forEach((p, k) => { const q = posts[Math.min(posts.length-1, k+1)].B.clone().sub(posts[Math.max(0, k-1)].B).setY(0).normalize().add(posts[Math.min(posts.length-1, k+1)].A.clone().sub(posts[Math.max(0, k-1)].A).setY(0).normalize()).normalize(), dn = new THREE.Vector3(-q.z, 0, q.x).multiplyScalar(0.2), e = q.multiplyScalar(0.035);
+    const c = v => [v.clone().sub(e), v.clone().add(e), v.clone().add(e).add(dn), v.clone().sub(e).add(dn)], A = c(p.A), B = c(p.B);
+    mull.push(A[0],A[2],A[1],A[0],A[3],A[2],B[0],B[1],B[2],B[0],B[2],B[3]);
+    for (let j = 0; j < 4; j++) { const g = (j+1) % 4; mull.push(A[j], A[g], B[g], A[j], B[g], B[j]); } });
+  for (let k = 1; k < posts.length; k++) { const a = posts[k-1], b = posts[k], h = Math.min(a.B.y, b.B.y) - D.HEAD_DROP, P = at(a, h), Q = at(b, h);
+    const raked = w.rake && b.f > w.rake[0] + 0.01, s = raked ? a.S : a.A;
+    quad(t, s, b.A, Q, P); l.push(s, b.A, P, Q);
+    const out = Q.clone().sub(P).setY(0).normalize(); out.set(out.z, 0, -out.x).multiplyScalar(0.05);                    // away from the hall
+    const K = 6, lo = [], hi = []; for (let j = 0; j <= K; j++) { const g = 0.015 + 0.97 * j / K, f = a.f === null ? null : a.f + (b.f-a.f) * g, e = a.f === null ? atX(w.head, w.head[0][0] + (b.f - w.head[0][0]) * g) : head(f); lo.push(lerp3(P, Q, g)); hi.push(V(...e, top(...e) + 0.02)); }
+    const L = lo.map(v => v.clone().add(out)), U = hi.map(v => v.clone().add(out));
+    for (let j = 1; j <= K; j++) { quad(mull, lo[j-1], lo[j], hi[j], hi[j-1]); quad(mull, L[j], L[j-1], U[j-1], U[j]); quad(mull, lo[j], lo[j-1], L[j-1], L[j]); quad(mull, hi[j-1], hi[j], U[j], U[j-1]); }
+    quad(mull, lo[0], hi[0], U[0], L[0]); quad(mull, hi[K], lo[K], L[K], U[K]); }
+  add('glass', 'W-I' + i, tris(t), segs(l));
+  if (w.rake) w.edge = [posts[4].A, posts[4].S, posts[5].A, posts[6].A, posts[6].B]; });
+{ // hall C: the solid post between its two windows (p. 222)
+  const [p, q] = [D.WINDOWS[5], D.WINDOWS[6]], K = 4, at = (a, b, k) => along([a, b], 0.03 + 0.94 * k), lo = [], hi = [];
+  for (let j = 0; j <= K; j++) { const f = at(p.foot.at(-1), q.foot[0], j/K), h = at(p.head.at(-1), q.head[0], j/K); lo.push(V(...f, p.y)); hi.push(V(...h, HC(...h) + 0.02)); }
+  const o = new THREE.Vector3(-0.03, 0, -0.04), L = lo.map(v => v.clone().add(o)), U = hi.map(v => v.clone().add(o));
+  for (let j = 1; j <= K; j++) { quad(mull, lo[j-1], lo[j], hi[j], hi[j-1]); quad(mull, L[j], L[j-1], U[j-1], U[j]); quad(mull, lo[j], lo[j-1], L[j-1], L[j]); quad(mull, hi[j-1], hi[j], U[j], U[j-1]); }
+  quad(mull, lo[0], hi[0], U[0], L[0]); quad(mull, hi[K], lo[K], L[K], U[K]); }
 addW('MULL', tris(mull));
 /* Hall A's window stands in front of the wall below it, over the place where the curved partition is kept: a sill joins
    the two just above the partition, and a panel closes each end up to the ceiling. My reading; p. 221 shows only the plan */
@@ -311,20 +360,38 @@ addW('SILL', poly([...D.WINDOWS[0].foot, [956,542],[918,544],[880,555],[836,574]
   const south = cheek(s.map(t => V(...along(low, t), Y)), s.map(t => top(along([K, C], t))));
   const north = cheek(s.map(() => V(790, 627, Y)), s.map(t => top(along([[790,627],[823,668]], t))));
   addW('ENDS', join([south[0], north[0]]), join([south[1], north[1]])); }
-addW('PIER', strip([[1288,420],[1296,473]], -9, SILL, (x, y) => height('B', x, y) + 0.1));
+{ // hall B: white infill from the raked edge of its window down to the pier beside the partition, and a panel at the window's end
+  const e = D.WINDOWS[2].edge, back = v => v.clone().add(new THREE.Vector3(0.02, 0, -0.06)), low = [V(1288,421,SILL), V(1291,423.5,3.4), V(1304,429.5,4.05), V(1318.4,437,BEAM)], t = [], l = [];
+  for (let i = 1; i < 4; i++) { quad(t, low[i-1], low[i], e[i], e[i-1]); quad(t, back(low[i]), back(low[i-1]), back(e[i-1]), back(e[i])); quad(t, e[i-1], e[i], back(e[i]), back(e[i-1])); l.push(e[i-1], e[i], low[i-1], low[i]); }
+  const y1 = e[3].z * PX + 800, y2 = e[4].z * PX + 800, lo = (x, y) => y < y1 ? BEAM + (e[3].y - BEAM) * (y - 437) / (y1 - 437) : e[3].y + (e[4].y - e[3].y) * (y - y1) / (y2 - y1);
+  const N = 12, ys = Array.from({ length: N + 1 }, (_, i) => 437 + (y2 - 437) * i / N), B = ys.map(y => V(1318.4, y, lo(0, y))), T = ys.map(y => V(1318.4, y, Math.max(lo(0, y), height('B', 1318.4, y) + 0.03)));
+  for (let i = 1; i <= N; i++) { quad(t, B[i-1], B[i], T[i], T[i-1]); l.push(B[i-1], B[i], T[i-1], T[i]); }
+  addW('PIER', tris(t), segs(l)); }
 /* the outer glass stands on the white wall under the roof's edge; north of it the copper comes down to the wall, cut off
    on the slant (p. 226): [outline, x of the cut at the wall, x at the roof, wall top] */
 const skirt = [], skirtL = [];
 [['A', D.EDGE_A.slice(1), 790, 823, WHITE, 9], ['B', D.EDGE_B, 1004, 1036, WHITE_B, 15], ['C', D.EDGE_C, 1345, 1372, 3.1, 16]].forEach(([h, e, xl, xh, y0, n]) => {
   const l = e.filter(p => p[0] <= 1685).map(([x, y]) => [x, y]), sl = i => x => [x, yAt(l, x) + i], part = (a, b, i) => [a, ...l.map(p => p[0]).filter(x => x > a && x < b), b].map(sl(i));
   const end = l.at(-1)[0] - 1, st = l[0][0];
-  loft('W-O' + h, part(xl, end, 7), part(xh, end, 7), y0, RZ, n, false);
+  { // posts at every corner of the eave and about 0.6 m apart between; casements with two level bars; the north corner raked
+    const lo = sl(7)(xl), hi = sl(7)(xh), kinks = part(xh, end, 7), pts = [lo, along([lo, hi], 0.5), hi];
+    for (const k of kinks.slice(1)) { const a = pts.at(-1), d = Math.hypot(k[0]-a[0], k[1]-a[1]); if (d < 8 && k !== kinks.at(-1)) continue; const m = Math.max(1, Math.round(d / (h === 'C' ? 24 : 21))); for (let j = 1; j <= m; j++) pts.push(along([a, k], j / m)); }
+    const Y = pts.map((p, i) => i < 3 ? y0 + (RZ(...hi) - y0) * i / 2 : RZ(...p)), Hm = Math.max(...Y) - y0, bars = [y0 + 0.25 * Hm, y0 + 0.52 * Hm], t = [], g = 0.03;
+    pts.forEach((p, i) => { if (!i) return; const a = pts[i-1], L = Math.hypot(p[0]-a[0], p[1]-a[1]) / PX; quad(t, V(...a, y0), V(...p, y0), V(...p, Y[i]), V(...a, Y[i-1]));
+      const yy = s => Y[i-1] + (Y[i] - Y[i-1]) * s / L, s0 = i === 1 ? 0 : g, s1 = L - g;
+      casement(a, p, [[s0,y0],[s1,y0],[s1,yy(s1)],[s0,yy(s0)]], bars, [], 0.045, 0.035, 0.05); });
+    const P2 = [], PL = []; pts.forEach((p, i) => { if (!i) return; const u = V(...pts[Math.min(i+1, pts.length-1)], 0).sub(V(...pts[i-1], 0)).normalize(), e = u.clone().multiplyScalar(g), d = new THREE.Vector3(-u.z, 0, u.x).multiplyScalar(0.06), top = Y[i] - 0.01, c = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([q, w]) => V(...p, y0).addScaledVector(e, q).addScaledVector(d, w)), C = c.map(v => v.clone().setY(top));
+      quad(P2, C[0], C[3], C[2], C[1]); for (let k = 0; k < 4; k++) { const f = (k+1) % 4; quad(P2, c[k], c[f], C[f], C[k]); PL.push(c[k], C[k]); } });
+    frm.g.push(tris(P2)); frm.l.push(...PL);
+    add('glass', 'W-O' + h, tris(t), segs([t[0], t[1]])); }
   const N = 24, f = part(st, xl, 4), g = part(st, xh, 4), F = Array.from({ length: N + 1 }, (_, i) => along(f, i / N)), K = Array.from({ length: N + 1 }, (_, i) => along(g, i / N));
   for (let i = 1; i <= N; i++) { const q = [V(...F[i-1], y0), V(...F[i], y0), V(...K[i], RZ(...K[i])), V(...K[i-1], RZ(...K[i-1]))]; skirt.push(q[0], q[1], q[2], q[0], q[2], q[3]); skirtL.push(q[0], q[1], q[2], q[3]); if (i === N) skirtL.push(q[1], q[2]); if (i === 1) skirtL.push(q[0], q[3]); }
   { const a = sl(4)(xl), b = sl(4)(xh), c = sl(7)(xh), d = sl(7)(xl), q = [V(...a, y0), V(...b, RZ(...b)), V(...c, RZ(...c)), V(...d, y0)]; skirt.push(q[0], q[1], q[2], q[0], q[2], q[3]); } });   // the reveal beside the glass
 // where a hall's eave turns back over the next roof, copper closes the corner between the two windows
 for (const [a, b, y0] of [[[948,521],[958.5,512.5],WHITE_B], [[1296,379],[1306.5,373.5],3.1]]) { const q = [V(...a, y0), V(...b, y0), V(...b, RZ(...b)), V(...a, RZ(...a))]; skirt.push(q[0], q[1], q[2], q[0], q[2], q[3]); skirtL.push(q[1], q[2], q[3], q[0]); }
 dense([[655,768],[655,650]], 8).forEach((b, i, l) => { if (!i) return skirtL.push(V(...b, WHITE), V(...b, RZ(...b))); const a = l[i-1], q = [V(...a, WHITE), V(...b, WHITE), V(...b, RZ(...b)), V(...a, RZ(...a))]; skirt.push(q[0], q[1], q[2], q[0], q[2], q[3]); skirtL.push(q[0], q[1]); });
+
+addW('FRM', join(frm.g), segs(frm.l));
 
 /* ---- trident beams (level 1) ---- */
 // a rib's line, run on until it meets the beam (or the south wall)

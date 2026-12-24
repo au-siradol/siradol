@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import * as D from './data.js';
 const file = new URL('three-crosses.glb', import.meta.url), glb = fs.readFileSync(file);
-const TAKE = ['F-COL4', 'F-COL5', 'F-COL6', 'F-COL7', 'F-COL8', 'F-COL9', 'W-I1', 'W-I3', 'W-I4', 'W-INB', 'W-INC', 'W-FILL', 'W-SILL', 'W-ENDS', 'F-ORGP', 'R-FILL', 'F-GRIL', 'F-LIP', 'W-ALT', 'W-APSE', 'W-EA1', 'W-ORG', 'W-OUTA', 'W-OUTB', 'W-OUTC2', 'W-RETURNS', 'W-OA', 'W-OB', 'W-OC', 'W-SKIRT', 'W-LIGHT'];
+const TAKE = ['F-COL4', 'F-COL5', 'F-COL6', 'F-COL7', 'F-COL8', 'F-COL9', 'W-I0', 'W-I1', 'W-I2', 'W-I3', 'W-I4', 'W-I5', 'W-I6', 'W-PIER', 'W-FRM', 'W-LOW', ...Array.from({ length: 9 }, (_, i) => 'W-WIN' + i), 'W-INB', 'W-INC', 'W-FILL', 'W-SILL', 'W-ENDS', 'F-ORGP', 'R-FILL', 'F-GRIL', 'F-LIP', 'W-ALT', 'W-APSE', 'W-EA1', 'W-ORG', 'W-OUTA', 'W-OUTB', 'W-OUTC2', 'W-RETURNS', 'W-OA', 'W-OB', 'W-OC', 'W-SKIRT', 'W-LIGHT'];
 const DROP = ['W-TIES'];
 const size = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + size)), bin = glb.subarray(28 + size);
 const read = i => { const a = doc.accessors[i], v = doc.bufferViews[a.bufferView], T = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array }[a.componentType];

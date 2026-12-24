@@ -30,6 +30,10 @@
    - heights of the western rooms, outer walls, canopy, pulpit, organ pipes, crosses and halls B and C's west windows, by eye from the
      photographs; the ground flat, 30 cm under the floor; the tower's upper half; the parsonage as one plain mass.
    - V8: the low roof's dip beside the altar wall, where it passes under the copper; the sill and end panels of hall A's leaning window, and the thickness of the row of pipes under the organ's box.
+   - V15 windows: bays, level heads and hall B's raked corner of the leaning windows are from p. 222; the outer glass stands in
+     casements between posts with two crossbars, the lower corner raked, as p. 226 shows it. The members' thickness, the bars'
+     heights and the number of bays the photographs do not show are mine; so is the white infill under hall B's raked corner.
+     The west windows' grid follows p. 227 in hall A; the other west windows and the low ones repeat it.
    - the walk. Aalto drew no route: this one goes C, B, A and leaves by the north door kept for ceremonies.
 
    Axes: x to the right of the plan (about south), z down the plan (about west), y up from the church floor. */
@@ -220,13 +224,16 @@ export const IN_C = [[1326,398],[1326,392],[1375,335],[1400,328],[1445,291],[146
 export const IN_C2 = [[1650,283],[1700,306],[1745,350],[1768,395],[1775,440],[1775,490]];
 /* the leaning windows: foot (on the sill) and head (at the ceiling) */
 export const WINDOWS = [
-  { hall: 'A', y: 5.2, foot: [[790,627],[880,590],[965,566]], head: [[823,668],[895,645],[968,624]], n: 12 },
+  { hall: 'A', y: 5.2, foot: [[790,627],[880,590],[965,566]], head: [[823,668],[895,645],[968,624]], n: 10 },
   { hall: 'W', y: SILL, foot: [[1027,551],[1027,540],[1055,492],[1075,474],[1145,454],[1155,449],[1169,441.5]], head: [[1030,552],[1030,545],[1060,520],[1090,511],[1120,490],[1147,480],[1155,480],[1169,480]], n: 7 },
-  { hall: 'B', y: SILL, foot: [[1170,441],[1288,420]], head: [[1160,481],[1185,484],[1240,487],[1295,470]], n: 6 },
+  // hall B's posts off p. 222: three narrow bays, a wide one, two narrow ones over a raked sill
+  { hall: 'B', y: SILL, foot: [[1170,441],[1281.6,421.1],[1318.4,414.6]], head: [[1160,481],[1185,484],[1240,487],[1295,470],[1318.4,462]], xs: [null,1189,1208,1226.5,1281.6,1300.6,1318.4], rake: [1281.6,3.79,1318.4,5.27] },
   { hall: 'W', y: SILL, foot: [[1326,398],[1326,392],[1375,335]], head: [[1331,405],[1332,404],[1375,388]], n: 4 },
   { hall: 'W', y: SILL, foot: [[1375,335],[1400,328],[1445,291],[1455,284.5],[1469,279]], head: [[1375,388],[1403,380],[1430,360],[1447,354],[1455,354],[1469,354]], n: 5 },
   { hall: 'C', y: SILL, foot: [[1465,278],[1480,284],[1555,263]], head: [[1470,356],[1498,360],[1538,357],[1555,349]], n: 6 },
-  { hall: 'C', y: SILL, foot: [[1565,251],[1585,272],[1650,283]], head: [[1570,342],[1597,354],[1638,351]], n: 6 } ];
+  { hall: 'C', y: SILL, foot: [[1565,251],[1585,272],[1650,283]], head: [[1570,342],[1597,354],[1638,351]], n: 4 } ];
+// each bay's head is cut level this far under the ceiling, and a board closes it (p. 222, p. 223)
+export const HEAD_DROP = 0.22;
 
 /* columns and piers in plan, all up to the beams' underside. The pairs stand under the beams on either side of a track;
    `to` moves the top of a pier that leans from 2.1 m up (p. 222) to the end of the trident's middle prong (p. 221) */
@@ -302,34 +309,52 @@ export const TOWER = { c: [1492,1366], r: 22, fin: 40, h: 34 };
 export const PARSONAGE = [[1253,1143],[1362,1143],[1362,1094],[1520,1094],[1520,1117],[1778,1117],[1778,1211],[1698,1211],[1698,1302],[1551,1302],[1551,1221],[1253,1221]].map(p => S2P(...p));
 export const YARD = [[[1253,1075],[1253,1143]], [[1315,1062],[1690,1062]], [[1250,868],[1250,1030]]].map(w => w.map(p => S2P(...p)));
 
-/* the walk, in plan px, with the floor's height */
-const w = (x, y, h, name, face) => { const [a, b] = P(x, y); return [a, h, b, ...(name ? [name] : []), ...(face ? [{ face: P(...face) }] : [])]; };
+const w = (x, y, h, name, view) => { const [a, b] = P(x, y); return [a, h, b, ...(name ? [name] : []), ...(view ? [{ ...view, face: P(...view.face) }] : [])]; };
+/* The walk, nine stations: from the town to the trees, and from low and dark to high and light. The arrival by the
+   north road into the west court, the turn towards the altar inside each vestibule and the light falling on the three
+   crosses are described by Y. Xie (2022); the choice of the nine, and the partitions opening at the fifth, are mine.
+   Each station says where it faces (plan px), how far it looks up (degrees) and how wide it sees. */
 export const route = [
-  w(1660,1800,GROUND,'Courtyard, before the tower'),
-  w(1600,1500,GROUND),
-  w(1552,1345,-0.15,'Foot of the bell tower'),
+  w(560,1900,GROUND,'The road from the north', { face: [1493,1365], pitch: 20, fov: 72, wide: true }),
+  w(900,1720,GROUND),
+  w(1180,1580,GROUND,'The west court', { face: [1010,1290], pitch: 9, fov: 72, wide: true }),
+  w(1400,1475,GROUND),
+  w(1500,1452,GROUND),
+  w(1560,1405,GROUND),
+  w(1555,1345,-0.15),
   w(1505,1277,0),
-  w(1527,1130,0,'Vestibule of hall C'),
-  w(1527,985,0),
-  w(1540,944,0,'Hall C, under the low ceiling', [1300,600]),
-  w(1712,908,0),
-  w(1747,860,0),
-  w(1747,650,0,'Back of hall C: three halls in line'),
-  w(1712,580,0),
+  w(1530,1160,0,'Vestibule of hall C', { face: [1530,980], pitch: 0, fov: 66 }),
+  w(1530,985,0),
+  w(1545,944,0),
+  w(1738,903,0),
+  w(1750,850,0),
+  w(1747,770,0,'Hall C, a room of its own', { face: [1447,640], pitch: 6, fov: 70, wide: true }),
+  w(1747,650,0),
+  w(1708,583,0,'The partitions open', { face: [640,945], pitch: 5, fov: 62 }),
   w(1600,622,0),
   w(1500,655,0),
-  w(1448,680,0,'First partition line'),
-  w(1300,727,0,'Hall B, leaning windows to the east', [1215,480]),
+  w(1448,680,0),
+  w(1300,727,0,'Hall B, the leaning windows', { face: [1200,470], pitch: 17, fov: 74, wide: true }),
   w(1200,760,0),
-  w(1148,787,0,'Second partition line'),
-  w(1050,822,0,'Hall A, light from above the altar'),
+  w(1115,800,0,'Under the second beam', { face: [640,960], pitch: 17, fov: 74, wide: true }),
+  w(1050,822,0),
   w(900,885,0),
-  w(790,905,0),
-  w(728,893,0.345,'Altar, three crosses', [597,984]),
-  w(752,835,0),
-  w(715,762,0,'Ceremonial door, under the gallery'),
+  w(805,900,0,'The three crosses', { face: [597,984], pitch: 13, fov: 74, wide: true }),
+  w(762,860,0),
+  w(752,825,0),
+  w(715,762,0),
   w(640,765,0),
   w(486,822,0),
-  w(400,868,-0.15,'North porch'),
-  w(230,945,-0.15),
-  w(120,1010,GROUND,'Out to the pines') ];
+  w(400,868,-0.15),
+  w(230,945,-0.15,'Out to the pines', { face: [-150,1240], pitch: 4, fov: 70 }) ];
+/* one line under each station's name */
+export const STORY = [
+  'The bell tower shows first; the church stays low beside it.',
+  'Towards the town, plain walls under a long copper roof.',
+  'A small, low room before the great one.',
+  'The lowest of the three halls: a room for the parish, closed on itself.',
+  'Two walls slide into the sides, and three halls become one, as far as the altar.',
+  'To the east the wall folds, and its windows lean in over the pews.',
+  'Past the beam the ceiling climbs, and a well in the roof lets daylight down before the altar.',
+  'Three plain crosses, in the daylight that falls from overhead.',
+  'The north door leads out, away from the town and into the trees.' ];

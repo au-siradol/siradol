@@ -127,12 +127,11 @@ for name in ['F-CEIL','W-RETURNS','W-ORG','W-APSE','W-WEST']:
     structure=structure-reference(name)
 # The beam stays whole: mullions stop at it, and the wall beside hall B's window runs up into it.
 # The mullion mesh is inward-oriented; reverse it for the cut.
-a,t=data['W-MULL']   # whole, from the builder
-mullions=m.Manifold(m.Mesh(a.copy(),t[:,::-1].astype(np.uint32)))
+mullions=solid('W-MULL')   # posts and the boards over the bays, whole, from the builder
 assert all(p.volume()>0 for p in mullions.decompose())
 # The mullions stop at the leaning piers; what is left inside or as a crumb on the hall side goes.
 short=mullions-combined([reference(f'F-COL{i}') for i in range(4,10)])-structure
-short=combined([q for q in short.decompose() if q.volume()>.004])
+short=combined([q for q in short.decompose() if q.volume()>.0015])
 print('mullions',len(mullions.decompose()),'->',len(short.decompose()))
 print("frame pieces",sorted(round(q.volume(),6) for q in structure.decompose())[-4:])
 structure=combined([piece for piece in structure.decompose() if piece.volume()>1.e-3])
@@ -142,7 +141,7 @@ for i in range(10):
 update('F-BEAM',structure)
 mesh=short.simplify(.00001).to_mesh64()
 data['W-MULL']=np.array(mesh.vert_properties,dtype=np.float32).astype(float),np.array(mesh.tri_verts)
-lines['W-MULL']=feature_edges(*data['W-MULL'])
+lines['W-MULL']=feature_edges(*data['W-MULL'],angle=50)   # no lines across a board that bends with the ceiling
 data['W-MULL']=data['W-MULL'][0],data['W-MULL'][1][:,::-1]   # inward, as it came
 # No lines along the slot's rounded lips, nor crumbs a few centimetres long.
 def on_lip(p):

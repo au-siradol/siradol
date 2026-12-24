@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="../assets/site-typography.css?v=20261120-3">
 <!-- everything the model needs starts loading at once, rather than one after another -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" href="three-crosses/three-crosses.glb?v=20261224v13" as="fetch" crossorigin>
+<link rel="preload" href="three-crosses/three-crosses.glb?v=20261224v15" as="fetch" crossorigin>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
@@ -19,6 +19,7 @@
 .bar > .pro { row-gap: 6px; }
 @media (max-width: 700px) { .bar { row-gap: 0; } .bar > .pro { width: 100%; justify-content: space-between; gap: 0; } .bar > .pro:first-child { justify-content: flex-start; } }
 @media (max-width: 420px) { html body.study-page .bar button { padding-inline: 4px !important; } }
+#stnNote { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); background: rgba(255,255,255,.9); padding: 0 10px 5px; font-size: 11px; line-height: 1.4; text-align: center; box-sizing: border-box; pointer-events: none; }
 </style>
 </head>
 <body class="study-page page-corbusier">
@@ -27,7 +28,7 @@
   <a href="../index.html">&larr; Index</a>
   <span class="titlegroup">
     <span class="idx">23</span>
-    <span class="titleline"><b>The Three Halls</b><span class="sep">&mdash;</span><span class="sub">Alvar Aalto, Church of the Three Crosses, Imatra 1956&ndash;1958 &middot; one possible walk, from the courtyard to the pines</span></span>
+    <span class="titleline"><b>The Three Halls</b><span class="sep">&mdash;</span><span class="sub">Alvar Aalto, Church of the Three Crosses, Imatra 1956&ndash;1958 &middot; one possible walk, from the road to the pines</span></span>
   </span>
 </div>
 
@@ -35,6 +36,7 @@
   <canvas id="view" tabindex="0" aria-label="3D model of the Church of the Three Crosses, its three vaulted halls and sliding partitions, with a walk through it in red; drag to orbit, scroll to zoom"></canvas>
   <div id="stations"></div>
   <div id="stnName" hidden></div>
+  <div id="stnNote" hidden></div>
 </div>
 
 <div class="panels">
@@ -65,14 +67,14 @@
 <script type="module">
 import { promenade } from './corbusier/viewer.js?v=20261224f';
 import * as THREE from 'three';
-import { route, SCOOP, P } from './three-crosses/data.js?v=20261224v13';
-import { addPartitions } from './three-crosses/partitions.js?v=20261224v13';
+import { route, STORY, SCOOP, P } from './three-crosses/data.js?v=20261224v15';
+import { addPartitions } from './three-crosses/partitions.js?v=20261224v15';
 
 /* Church of the Three Crosses (Alvar Aalto, 1956-1958), drawn from numbers: three-crosses/data.js says which were read
    off the drawings and which are my readings; three-crosses/build.html makes the model.
    Four levels, as they hang over one another: the halls; the ceiling; the trident beams and ribs; the roof. Every piece is given its level here. */
 promenade({
-  glb: 'three-crosses/three-crosses.glb?v=20261224v13',
+  glb: 'three-crosses/three-crosses.glb?v=20261224v15',
   breaks: [60, 70, 80], gap: 11, top: 50, tightFit: true, fastDots: true,
   furnishings: ['F-PEWS','F-ORGP','F-GALU','F-ALTAR','F-SHELF','F-CROSS','F-PULP'],
   omitPieces: ['W-LIGHT'],
@@ -111,11 +113,18 @@ promenade({
     const slide = addPartitions(lc, on => press(part, on));
     part.disabled = false;
     part.onclick = () => slide(!slide.shut());
-    // walking: the line crosses both partitions, so they open
-    const walking = () => { if (lc.getStep() >= 0) slide(false); };
-    for (const id of ['prev', 'next']) $(id).addEventListener('click', walking);
-    $('stations').addEventListener('click', e => { if (e.target.closest('.stn')) walking(); });
-    $('stations').addEventListener('keydown', e => { if (e.target.closest('.stn')) walking(); });
+    /* the walk: the partitions stand shut as far as hall C and slide open for the fifth station, so the three halls are
+       first seen as one from there. Gone to from further on, a station finds them open: nobody walks through a wall. */
+    const name = $('stnName'), note = $('stnNote'), OPENS = 4; let last = -1;
+    const told = () => {
+      const k = lc.getStep(), n = k < 0 ? -1 : lc.SEQ[k][0];
+      note.hidden = n < 0 || lc.SEQ[k][1] < 0; name.style.bottom = '';   // the story is told on the way in, not on the way back
+      if (!note.hidden) { note.textContent = STORY[n]; name.style.bottom = `${12 + note.offsetHeight}px`; }
+      if (n !== last) { if (n >= OPENS) slide(false); else if (n >= 0 && last < OPENS && lc.SEQ[k][1] > 0) slide(true); }
+      last = n;
+    };
+    new MutationObserver(told).observe(name, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+    addEventListener('resize', () => { if (!note.hidden) name.style.bottom = `${12 + note.offsetHeight}px`; });
   },
 });
 </script>
