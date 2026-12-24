@@ -27,7 +27,7 @@ canvas#view:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
 .key.arrows span.arrow::before { display: none; }
 .key span::before { content: ""; display: inline-block; width: 16px; border-top: 2px solid var(--ink); margin-right: 5px; vertical-align: middle; }
 
-.stations { max-width: 960px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex-shrink: 0; }
+.stations { max-width: 960px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); flex-shrink: 0; }
 .station { border: 0; border-top: 1px solid #b5b5b5; background: none; padding: 8px 0 4px; cursor: pointer; color: #999; font: inherit; font-size: 11px; text-align: left; }
 .station:hover { color: #555; }
 .station.on { color: #111; border-top-color: #111; box-shadow: inset 0 1px #111; font-weight: 600; }
@@ -54,6 +54,8 @@ details h4 { margin: 0 0 4px; font-size: 11px; color: #111; }
 details p { margin: 0 0 8px; }
 details a { color: inherit; }
 [hidden] { display: none !important; }
+#tight[hidden] { display: flex !important; visibility: hidden; }   /* keeps its place, so the picture never changes size between steps */
+.btn-row { min-height: 30px; }
 @media (max-width: 760px) {
   body { padding: 0 14px 8px; }
   .canvas-container { margin-top: 10px; }
@@ -65,7 +67,7 @@ details a { color: inherit; }
   details .sheet { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
-  .station .no { display: block; }
+  .stations { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 4px; margin-top: 8px; }
   .study-bar .titleline { white-space: normal; line-height: 1.35; }
   .study-bar .titleline .sep { display: none; }
   .study-bar .titleline b, .study-bar .titleline .sub { display: block; }
@@ -85,26 +87,30 @@ details a { color: inherit; }
 
 <div class="canvas-container">
   <canvas id="view" tabindex="0" aria-label="3D model of the dome. Drag to turn, click a cable to cut it."></canvas>
-  <div class="key" id="key" hidden><span class="arrow" style="--ink:#c1331e"><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M0 4h34" stroke-width="1.5"/><path d="M5 .5 13 4 5 7.5zM29 .5 21 4 29 7.5z" stroke="none"/></svg>Tube, squeezed</span><span class="arrow" style="--ink:#045abb"><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M4 4h26" stroke-width="1.5"/><path d="M8 .5 0 4 8 7.5zM26 .5 34 4 26 7.5z" stroke="none"/></svg>Cable, pulled</span><span style="--ink:#a9a9a9">Cable, slack</span></div>
+  <div class="key" id="key" hidden><span class="arrow" style="--ink:#c1331e"><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M0 4h34" stroke-width="1.5"/><path d="M5 .5 13 4 5 7.5zM29 .5 21 4 29 7.5z" stroke="none"/></svg>Tube, squeezed</span><span class="arrow" style="--ink:#045abb"><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M4 4h26" stroke-width="1.5"/><path d="M8 .5 0 4 8 7.5zM26 .5 34 4 26 7.5z" stroke="none"/></svg>Cable, pulled</span><span id="grey" style="--ink:#a9a9a9">Cable, slack</span></div>
+  <div class="key" id="parts"><span style="--ink:#4a4d50">Mast on the ground</span><span style="--ink:#c1331e">Floating tube</span><span style="--ink:#045abb">Cable just tied</span><span style="--ink:#858a8f">Cable tied before</span></div>
 </div>
 
 <div class="stations" id="stations">
-  <button type="button" class="station" data-s="dome"><span class="no">1 &nbsp;</span>Whole dome</button>
-  <button type="button" class="station" data-s="tube"><span class="no">2 &nbsp;</span>One tube</button>
-  <button type="button" class="station" data-s="ring"><span class="no">3 &nbsp;</span>One ring</button>
-  <button type="button" class="station" data-s="line"><span class="no">4 &nbsp;</span>Ground to opening</button>
-  <button type="button" class="station" data-s="rise"><span class="no">5 &nbsp;</span>Pull it tight</button>
+  <button type="button" class="station" data-s="ground"><span class="no">1 &nbsp;</span>Start at the ground</button>
+  <button type="button" class="station" data-s="foot"><span class="no">2 &nbsp;</span>Hang the foot</button>
+  <button type="button" class="station" data-s="loop"><span class="no">3 &nbsp;</span>Close the loop</button>
+  <button type="button" class="station" data-s="head"><span class="no">4 &nbsp;</span>Hold the head</button>
+  <button type="button" class="station" data-s="rings"><span class="no">5 &nbsp;</span>Ring by ring</button>
+  <button type="button" class="station" data-s="rise"><span class="no">6 &nbsp;</span>Pull it tight</button>
 </div>
 
 <div class="panel">
   <p class="note" id="note" aria-live="polite"></p>
   <div class="cols">
-    <label class="shape-ctl">
+    <label class="shape-ctl" id="tight">
       <span class="line"><span>Cable tightness</span><span id="read"></span></span>
       <input type="range" id="tension" min="0" max="1" step="0.01" value="1" autocomplete="off">
     </label>
     <div class="btn-row">
       <button type="button" class="tog" id="mend" hidden>Rejoin cables</button>
+      <button type="button" class="tog" id="play" aria-pressed="false">Play all</button>
+      <button type="button" class="tog" id="bare" aria-pressed="false" hidden></button>
       <button type="button" class="tog" id="forces" aria-pressed="false">Show forces</button>
       <button type="button" class="tog" id="inside" aria-pressed="false">Stand inside</button>
     </div>
@@ -123,6 +129,7 @@ details a { color: inherit; }
         <h4>My reading</h4>
         <p>No Yamanakako drawing was found, so this model is the Santiago geometry stretched to the published size. A photograph shows the same system; the number of tubes there is not confirmed.</p>
         <p>The tube diameter and the real cable forces were not found. The model assumes 60 mm aluminium tubes and 6 mm steel cables throughout. The silver and grey of the model are read from photographs. Read its forces and movements as comparisons, not as engineering values. Within one step, an arrow twice as long means twice the force; very small forces get no arrow. Wind, snow and the mesh skin are left out.</p>
+        <p>The steps explain why each tube floats; they are not the way it was built on site, which was not found. In steps 2 to 4 the outer masts and the next ring are held still, and in step 5 every ring is held until the last loop is closed. All 24 tubes of the first ring fall together; only one is drawn falling. The pale drawing is the finished dome. How a tube falls or stays is worked out by the model; its speed is not real.</p>
         <h4>Sources</h4>
         <p><a href="https://www.archdaily.com/963684/despues-del-domo-claudio-torres-salazar-plus-yuji-harada-plus-clarita-reutter-susaeta-plus-emile-straub">ArchDaily, drawings</a> &middot; <a href="https://www.mchap.co/mchap-emerge-2018-projects/after-dome-_-yap">MCHAP</a> &middot; <a href="https://yamanakaterrace.com/about.html">Yamanaka Terrace</a> &middot; <a href="https://www.toumon.arch.waseda.ac.jp/8188">Waseda workshop notice</a></p>
       </div>
@@ -132,7 +139,7 @@ details a { color: inherit; }
 
 <script src="three-r160.min.js"></script>
 <script src="orbit-controls-r160.js"></script>
-<script src="nomadic-dome.js?v=3"></script>
+<script src="nomadic-dome.js?v=4"></script>
 <script src="nomadic-people.js?v=5"></script>
 <script>
 (() => {
@@ -151,22 +158,29 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(8, 20, 1
 
 const F = 18;                                  // the tube at the front of the plan
 const RED = new THREE.Color(0xc1331e), BLUE = new THREE.Color(0x045abb), PALE = new THREE.Color(0x8fb4dc);
-const SLACK = new THREE.Color(0xa9a9a9), GHOST = new THREE.Color(0xdcdcdc), INK = new THREE.Color(0x111111);
-const SILVER = new THREE.Color(0xe4e7ea), STEEL = new THREE.Color(0x858a8f), MIST = new THREE.Color(1.08, 1.08, 1.08);   // as in the photographs; the rest in haze
+const SLACK = new THREE.Color(0xa9a9a9), GHOST = new THREE.Color(0xd9d9d9), MAST = new THREE.Color(0x4a4d50), INK = new THREE.Color(0x111111);
+const SILVER = new THREE.Color(0xe4e7ea), STEEL = new THREE.Color(0x858a8f);   // as in the photographs
 const SEG = 6;
 
-let model, stage = 'dome', shown = [], veiled = [], hover = -1;
+let model, stage = 'ground', hover = -1;
 let inside = false, real = true, busy = true, dirty = true, tMax = 1, lastCut = null;
-let spare = null, sunk = null, rise = null;    // the slack dome, worked out in idle time; the pull-up under way
-const whole = () => stage === 'dome' || stage === 'rise';
+let spare = null, sunk = null;                 // the slack dome, worked out in idle time
+let act = null, playing = false, entered = 0;  // the running script of a step; `playing` goes on to the next step by itself
+let tied = new Set(), newest = null, grown = 0, bare = false;   // which cables are tied so far, and which last; `bare` leaves those out again
+let level = [], blue = [];                     // per member, 0..1: from pale to full strength, from grey to blue
+const whole = () => stage === 'rise';
 
 /* ---------- drawing ---------- */
 const cyl = new THREE.CylinderGeometry(1, 1, 1, 12);
 const thin = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
-const tubes = new THREE.InstancedMesh(cyl, new THREE.MeshLambertMaterial(), 130);
-const cables = new THREE.InstancedMesh(thin, new THREE.MeshBasicMaterial(), 560 * SEG);
-const heads = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 18), new THREE.MeshLambertMaterial(), 320);   // arrowheads
-for (const o of [tubes, cables, heads]) { o.frustumCulled = false; o.setColorAt(0, INK); scene.add(o); }
+const tubes = new THREE.InstancedMesh(cyl, new THREE.MeshLambertMaterial({ fog: false }), 130);
+const cables = new THREE.InstancedMesh(thin, new THREE.MeshBasicMaterial({ fog: false }), 560 * SEG);
+const heads = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 18), new THREE.MeshLambertMaterial({ fog: false }), 320);   // arrowheads
+// the finished dome as a pale drawing that never moves; it fades with distance so that the subject stands clear
+const paleTubes = new THREE.InstancedMesh(thin, new THREE.MeshBasicMaterial(), 130), paleCables = new THREE.InstancedMesh(thin, new THREE.MeshBasicMaterial(), 640);
+scene.fog = new THREE.Fog(0xffffff, 10, 60);
+const layers = [tubes, cables, heads, paleTubes, paleCables];
+for (const o of layers) { o.frustumCulled = false; o.setColorAt(0, INK); scene.add(o); }
 const ground = new THREE.Group(); scene.add(ground);
 const people = new THREE.Group(); scene.add(people);
 
@@ -181,7 +195,7 @@ function rod(mesh, n, a, b, radius, colour) {
 }
 // force arrows on one member: apart from each other when it is pulled, towards each other when it is squeezed.
 // Their length is in direct proportion to the force: `full` metres for `ref` kN, set per step.
-const SPAN = { tube: { full: 2, ref: 2.8 }, line: { full: 4.8, ref: 6.4 }, ring: { full: 3.2, ref: 6.4 } };
+const SPAN = { head: { full: 2.8, ref: 6.4 } };
 const TIP = new THREE.Vector3(), TAIL = new THREE.Vector3(), AX = new THREE.Vector3(), MIDDLE = new THREE.Vector3(), BESIDE = new THREE.Vector3();
 function arrows(nh, nc, a, b, force, eye, colour, thick) {
   const l = a.distanceTo(b), pull = force > 0, { full, ref } = SPAN[stage];
@@ -191,7 +205,7 @@ function arrows(nh, nc, a, b, force, eye, colour, thick) {
   AX.subVectors(b, a).multiplyScalar(1 / l);
   const side = Math.sqrt(1 - Math.min(1, BESIDE.subVectors(camera.position, mid).normalize().dot(AX) ** 2));   // 0 when it points at the viewer
   if (side < 0.3) return [nh, nc];             // an arrow seen from its tip says nothing
-  const len = Math.min(arm * 0.7, eye * 2 * (stage === 'ring' ? 13 : 20)), wide = len * 0.36, line = Math.max(wide * 0.26, eye * 1.4);
+  const len = Math.min(arm * 0.7, eye * 2 * 16), wide = len * 0.24, line = Math.max(wide * 0.16, eye * 0.9);
   if (!pull) { BESIDE.subVectors(camera.position, mid).cross(AX).normalize().multiplyScalar(thick + wide + eye * 6); mid.add(BESIDE); }   // beside the tube, not hidden inside it
   for (const s of [1, -1]) {
     const tip = pull ? arm : gap, neck = pull ? arm - len : gap + len, end = pull ? 0 : gap + arm;
@@ -220,113 +234,134 @@ function drawGround() {
 }
 
 const seg = [];                                // cable pieces on screen, for picking
+const TINT = new THREE.Color(), mix = (a, b, u) => a + (b - a) * u;
 function drawMembers() {
-  let nt = 0, nc = 0, nh = 0; seg.length = 0;
-  const arrow = !real && !whole(), look = Math.hypot(camera.position.x, camera.position.z) || 1;
-  // in the ring, only the loop is marked all round; the rest just where it faces the viewer
-  const marked = e => arrow && (stage !== 'ring' || e.kind === 'hoop' || (MID.x * camera.position.x + MID.z * camera.position.z) / look > 0.72 * model.size.b);
+  let nt = 0, nc = 0, nh = 0, pt = 0, pc = 0; seg.length = 0;
+  const plain = real && whole(), arrow = !real && stage === 'head' && !act && !bare;
   const pixel = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, canvas.clientHeight);
+  const far = camera.position.distanceTo(controls.target);
+  scene.fog.near = far * 0.9; scene.fog.far = far + 34;
   model.members.forEach((e, k) => {
-    if (model.cut[k] || veiled[k]) return;
+    A.fromArray(model.X0, 3 * e.a); B.fromArray(model.X0, 3 * e.b);
+    let eye = pixel * camera.position.distanceTo(MID.addVectors(A, B).multiplyScalar(0.5)) / 2;   // half a screen pixel, in metres
+    if (e.cable) rod(paleCables, pc++, A, B, eye * 0.4, GHOST); else rod(paleTubes, pt++, A, B, Math.max(0.016, eye * 0.8), GHOST);
+    const u = level[k];
+    if (model.cut[k] || u < 0.02) return;
     at(A, e.a); at(B, e.b);
-    const on = shown[k], T = model.T[k];
-    MID.addVectors(A, B).multiplyScalar(0.5);
-    const eye = pixel * camera.position.distanceTo(MID) / 2;   // half a screen pixel, in metres
-    const mark = on && Math.abs(T) > 0.01 && marked(e);
-    if (real && on) {                          // material colours, near true thickness
-      if (!e.cable) { rod(tubes, nt++, A, B, Math.max(e.kind === 'raker' ? 0.04 : 0.03, eye * 1.2), SILVER); return; }
+    const T = model.T[k], on = u > 0.9;
+    eye = pixel * camera.position.distanceTo(MID.addVectors(A, B).multiplyScalar(0.5)) / 2;
+    const mark = on && Math.abs(T) > 0.01 && arrow && (!e.ring || touches(e));
+    if (!e.cable) {
+      if (mark && T < 0) [nh, nc] = arrows(nh, nc, A, B, T, eye, RED, Math.max(0.02, eye * 1.6));
+      TINT.lerpColors(GHOST, plain ? SILVER : e.ring ? RED : MAST, u);
+      rod(tubes, nt++, A, B, plain ? Math.max(e.kind === 'raker' ? 0.04 : 0.03, eye * 1.2) : mix(0.016, Math.max(0.02, eye * 1.6), u), TINT);
+      return;
     }
-    if (!e.cable && mark && T < 0) [nh, nc] = arrows(nh, nc, A, B, T, eye, RED, Math.max(0.035, eye * 3.4));
-    if (!e.cable) { rod(tubes, nt++, A, B, Math.max(e.kind === 'raker' ? 0.045 : 0.035, on ? eye * (whole() ? 2.6 : 3.4) : 0), on ? RED : real ? MIST : GHOST); return; }
-    const l = A.distanceTo(B), extra = model.L0[k] - l;
+    const l = A.distanceTo(B), extra = model.L0[k] - l, f = Math.min(1, Math.sqrt(Math.max(0, T) / tMax));
+    if (plain) COL.copy(STEEL);
+    else if (whole()) { if (extra > 0.004) COL.copy(SLACK); else COL.lerpColors(PALE, BLUE, Math.min(1, 0.25 + f * 1.1)); }
+    else COL.lerpColors(STEEL, BLUE, blue[k]);
+    TINT.lerpColors(GHOST, COL, u); if (k === hover) TINT.copy(INK);
+    const thick = k === hover ? eye * 2.5 : plain ? Math.max(0.003, eye * 0.55) : eye * mix(0.45, whole() ? 0.5 + 0.35 * f : mix(0.7, close() ? 1.2 : 0.8, blue[k]), u);
     if (extra > 0.004) {                       // slack: draw it as a shallow curve
-      const sag = Math.sqrt(0.375 * l * extra), p = A.clone(), q = new THREE.Vector3(), r = Math.min(0.012, eye * (real && on ? 0.5 : on && !whole() ? 0.9 : 0.6));
+      const sag = Math.sqrt(0.375 * l * extra), p = A.clone(), q = new THREE.Vector3();
       for (let s = 1; s <= SEG; s++) {
         const t = s / SEG; q.lerpVectors(A, B, t); q.y = Math.max(0.01, q.y - 4 * sag * t * (1 - t));
-        rod(cables, nc++, p, q, r, k === hover ? INK : on ? (real ? STEEL : SLACK) : GHOST); if (on) seg.push([k, p.clone(), q.clone()]); p.copy(q);
+        rod(cables, nc++, p, q, thick, TINT); if (on) seg.push([k, p.clone(), q.clone()]); p.copy(q);
       }
       return;
     }
-    const f = Math.min(1, Math.sqrt(Math.max(0, T) / tMax));
-    COL.lerpColors(PALE, BLUE, Math.min(1, 0.25 + f * 1.1));
-    rod(cables, nc++, A, B, k === hover ? eye * 2.5 : !on ? eye * 0.6 : real ? Math.max(0.003, eye * 0.5) : eye * (whole() ? 0.4 + 0.6 * f : 0.7 + 1.3 * f), k === hover ? INK : on ? (real ? STEEL : COL) : GHOST);
+    rod(cables, nc++, A, B, thick, TINT);
     if (mark) [nh, nc] = arrows(nh, nc, A, B, T, eye, k === hover ? INK : BLUE);
     if (on) seg.push([k, A.clone(), B.clone()]);
   });
-  tubes.count = nt; cables.count = nc; heads.count = nh;
-  for (const o of [tubes, cables, heads]) { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; }
+  tubes.count = nt; cables.count = nc; heads.count = nh; paleTubes.count = pt; paleCables.count = pc;
+  for (const o of layers) { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; }
 }
 
-/* ---------- what each step shows ---------- */
-function choose() {
-  pickOut();
-  // in the close views, take away what stands between the eye and the subject
-  veiled = model.members.map(() => false);
-  if (stage !== 'tube' && stage !== 'line') return;
-  const ends = new Set(); model.members.forEach((e, k) => { if (shown[k]) { ends.add(e.a); ends.add(e.b); } });
-  const v = VIEWS[stage], dir = new THREE.Vector3(...v.dir).normalize(), mid = new THREE.Vector3();
-  veiled = model.members.map((e, k) => {
-    if (shown[k] || !e.cable && (ends.has(e.a) || ends.has(e.b))) return false;
-    for (const n of [e.a, e.b]) if (mid.fromArray(model.X0, 3 * n).sub(D.set(...v.t)).dot(dir) > v.near) return true;
-    return false;
+/* ---------- what is tied, and what stands out ---------- */
+const ORDER = ['ground', 'foot', 'loop', 'head', 'rings', 'rise'];
+const close = () => stage === 'foot' || stage === 'loop' || stage === 'head';
+const floats = r => [...model.top[r], ...model.bottom[r]];
+// the step in which a cable is tied for the first ring of floating tubes; the rest come with their ring
+function group(e) {
+  if (e.upper) return 'rings';
+  if (e.ring === 1) return e.kind === 'diagonal' ? 'foot' : e.kind === 'hoop' ? 'loop' : 'head';
+  return e.ring === 2 && (e.kind === 'ridge' || e.kind === 'diagonal') ? 'head' : '';
+}
+function leaveOut(e) {
+  if (!e.ring) return false;
+  if (!close()) return !!e.upper && !tied.has('rings');
+  return e.cable ? !tied.has(group(e)) : e.ring > 2;
+}
+function setParts(all) {                       // all = every tube held by hand; in steps 2 to 4 only the first ring is ever free
+  const mine = new Set(floats(1));
+  model.part(whole() ? null : leaveOut, all ? () => true : close() ? i => !mine.has(i) : null);
+}
+// how strongly to draw a member, and how blue
+function want(e) {
+  const mast = e.i === F || e.i === F + 1;
+  if (whole()) return 1;
+  if (stage === 'ground') return +!e.ring;
+  if (stage === 'rings' && grown) return e.upper ? +tied.has('rings') : e.ring > grown ? 0 : bare && e.ring < 4 ? 0.3 : 1;
+  if (!e.ring) return mast && !e.tie && (stage === 'foot' || e.cable === false) ? 1 : 0.3;   // the masts it hangs from; the rest of the ring steps back
+  if (e.cable && !tied.has(group(e))) return 0;
+  if (e.kind === 'hoop') return e.ring === 1 ? 1 : 0;
+  return +touches(e);
+}
+function touches(e) { const t = model.top[1][F], b = model.bottom[1][F]; return e.a === t || e.b === t || e.a === b || e.b === b; }   // the tube we follow
+const isNew = e => !e.cable ? 0 : +(stage === 'ground' ? !e.ring : stage === 'rings' && newest > 0 ? e.ring === newest && !e.upper : !!newest && e.ring > 0 && group(e) === newest);
+function shade(dt) {                           // ease towards what is wanted
+  const k = still() ? 1 : Math.min(1, dt / 160);
+  model.members.forEach((e, i) => {
+    const w = want(e), b = isNew(e);
+    if (Math.abs(w - level[i]) > 0.004 || Math.abs(b - blue[i]) > 0.004) dirty = true;
+    level[i] = Math.abs(w - level[i]) < 0.01 ? w : mix(level[i], w, k); blue[i] = Math.abs(b - blue[i]) < 0.01 ? b : mix(blue[i], b, k);
   });
 }
-function pickOut() {
-  const { members, top, bottom } = model;
-  if (whole()) { shown = members.map(() => true); return; }
-  if (stage === 'tube') { const mine = new Set([top[2][F], bottom[2][F]]); shown = members.map(e => mine.has(e.a) || mine.has(e.b)); return; }
-  if (stage === 'ring') { shown = members.map(e => e.ring === 1 && e.kind !== 'ridge' || e.kind === 'mast'); return; }
-  const set = new Set();
-  for (const [r, list] of [[0, [F]], [1, [F, F - 1]], [2, [F]], [3, [F, F - 1]], [4, [F]]]) for (const i of list) { set.add(top[r][i]); set.add(bottom[r][i]); }
-  shown = members.map(e => set.has(e.a) && set.has(e.b) || e.kind === 'guy' && e.i === F && !e.tie);
-}
-const VIEWS = {
-  tube: { t: [0, 4.0, 3.9], dir: [0.34, 0.03, 1], size: [5.6, 4.2], near: 0.4 },
-  line: { t: [0, 2.6, 5.9], dir: [1, 0.1, 0.16], size: [11.5, 8.2], near: 1.6 },
-  ring: { t: [0, 2.2, 0], dir: [0.16, 0.5, 1], size: [40, 12] },
-  dome: { t: [0, 2.4, 0], dir: [0.3, 0.2, 1], size: [37, 11] }
-};
-VIEWS.rise = VIEWS.dome;
-let move = null, followed = 0;
-// in the close view of one tube, sink and rise with it
-function follow() {
-  if (stage !== 'tube' || move) return;
-  const y = n => model.X[3 * n + 1] - model.X0[3 * n + 1], drop = (y(model.top[2][F]) + y(model.bottom[2][F])) / 2, d = drop - followed;
-  if (Math.abs(d) < 1e-3) return;
-  camera.position.y += d; controls.target.y += d; followed = drop; dirty = true;
-}
+// one line of sight for all six steps: near for one tube, far for the whole dome
+const SIGHT = [-0.42, 0.27, 1];
+const NEAR = { t: [1.4, 2.5, 5.7], size: [9.6, 5.8] }, FAR = { t: [0, 2.3, 0], size: [36, 11.5] };
+let move = null;
 function goTo(instant) {
-  followed = 0;
   const to = new THREE.Vector3(), eye = new THREE.Vector3(); let fov = 28;
   if (inside) { eye.set(-9.5, 1.6, 2.2); to.set(-2.5, 3.1, 0); fov = canvas.clientWidth < 600 ? 82 : 66; }
   else {
-    const v = VIEWS[stage], h = 2 * Math.tan(fov * Math.PI / 360), asp = camera.aspect;
-    to.set(...v.t); if (stage === 'tube' || stage === 'line') to.z *= model.size.b / 6.5;
-    eye.set(...v.dir).normalize().multiplyScalar(Math.max(v.size[1] / h, v.size[0] / h / asp) * 1.12).add(to);
+    const v = close() ? NEAR : FAR, h = 2 * Math.tan(fov * Math.PI / 360), asp = camera.aspect;
+    to.set(...v.t);
+    eye.set(...SIGHT).normalize().multiplyScalar(Math.max(v.size[1] / h, v.size[0] / h / asp) * 1.12).add(to);
   }
   if (instant || still()) { camera.position.copy(eye); controls.target.copy(to); camera.fov = fov; camera.updateProjectionMatrix(); move = null; dirty = true; return; }
+  if (eye.distanceTo(camera.position) + to.distanceTo(controls.target) < 0.05) return;
   move = { s: performance.now(), p0: camera.position.clone(), t0: controls.target.clone(), f0: camera.fov, eye, to, fov };
 }
 
 /* ---------- words ---------- */
 const TEXT = {
-  dome: 'Five rings, 120 upright tubes. Only the outer 24 stand on the ground. The other 96 touch neither the ground nor each other. What holds them up?',
-  tube: 'Take one floating tube. The cables at its head press it down, the cables at its foot lift it up, and the tube is squeezed between them. The two level cables at its foot pull hardest. Click a cable to cut it.',
-  ring: 'Why do the level cables pull so hard? The sloping cables lift the tube feet but also drag them outward. One closed loop ties all 24 feet together and holds them in. Cut the loop, then rejoin it and cut a sloping cable instead.',
-  line: 'One ring holds the next. From the outer mast, one cable climbs to the head of the next tube and another drops to its foot, four times over, up to the opening. The pull ends in the outer masts and the ground anchors, so the dome is not free-standing.',
-  rise: 'The same tubes and the same cables, each cable about 5% shorter than when the dome lay slack. Pulling the cables squeezes the tubes, and that locked-in force holds the shape up. Let the cables out and it sinks again.'
+  ground: 'Only the outer ring stands on the ground, and cables tie the head of each mast back to it. The pale tubes will never touch the ground. What will they hang from?',
+  foot: 'Follow one tube. Hang its foot from the heads of two masts and let go: the foot stays in the air, but the head falls over.',
+  loop: 'Stand it up again and tie the feet of the whole ring into one closed loop. Let go: the foot can no longer swing out and sink, but the head still falls.',
+  head: 'Stand it up once more and tie its head: two cables back to the masts, four on to the next ring. Let go: the tube stays up, squeezed between its cables. Click a cable to cut it.',
+  rings: 'The other 23 tubes of this ring are tied the same way, and their heads carry the next ring. The last heads have nothing further in, so a loop around the opening ties them together. Let go: all 96 tubes float.',
+  rise: 'Let every cable out by about 5% and the dome sinks; pull them tight and it lifts itself. The pull squeezes the tubes, and that locked-in force holds the shape up. Move the slider to try it.'
+};
+const BARE = {
+  foot: ['Without these cables', 'With nothing to hang from, the tube drops to the ground.'],
+  loop: ['Without the loop', 'Without the loop, the feet swing out until they hang below the masts, lower than before.'],
+  head: ['Without the head cables', 'Without the cables at its head, the tube tips over. Its foot still hangs in place.'],
+  rings: ['Without the last loop', 'Without the loop around the opening, the last ring tips over. The rings behind it stay up.']
 };
 const NAMES = { ridge: 'an upper cable', diagonal: 'a sloping cable', hoop: 'a loop cable', guy: 'a ground cable' };
 const m2 = v => v.toFixed(2) + ' m';
 function words() {
   const c = model.carrying();
   $('read').innerHTML = 'Top <b>' + m2(model.crown()) + '</b> &middot; <b>' + (c.all - c.carrying) + '</b> of ' + c.all + ' cables slack';
-  let s = TEXT[stage];
+  let s = bare ? BARE[stage][1] : TEXT[stage];
   if (lastCut) {
     const e = model.members[lastCut.k]; let d = 0;
     for (let r = 1; r < 5; r++) for (const n of [...model.top[r], ...model.bottom[r]]) d = Math.max(d, lastCut.X[3 * n + 1] - model.X[3 * n + 1]);
     s = 'You cut ' + NAMES[e.kind] + (busy ? '. The rest is finding a new balance\u2026' : '. The most affected tube dropped ' + m2(d) + (e.kind === 'hoop' && d > 0.2 ? '. The loop was holding many tubes, not one.' : '. The neighbouring cables took over most of its pull.'));
-  } else if (model.tension() < 0.1) s = model.crown() > 1 ? 'Let right out, each cable is about 5% longer. Nothing holds the tubes tight, so the dome is sinking\u2026' : 'Let right out, each cable is about 5% longer and the middle of the dome has sunk to the ground. The little pull that remains comes only from its own weight. Tighten the cables and it lifts itself.';
+  } else if (!whole()) { /* the slider belongs to the last step */ } else if (model.tension() < 0.1) s = model.crown() > 1 ? 'Let right out, each cable is about 5% longer. Nothing holds the tubes tight, so the dome is sinking\u2026' : 'Let right out, each cable is about 5% longer and the middle of the dome has sunk to the ground. The little pull that remains comes only from its own weight. Tighten the cables and it lifts itself.';
   else if (model.tension() < 0.97) s = 'Each cable is now ' + (5 * (1 - model.tension()) ** 2).toFixed(1) + '% longer than in the tight dome. The tubes are unchanged. The shorter the cables, the harder they squeeze the tubes and the higher the dome stands.';
   if ($('note').textContent !== s) $('note').textContent = s;
 }
@@ -335,16 +370,72 @@ function words() {
 function wake() { busy = true; quiet = 0; started = model.iterations(); dirty = true; }
 let quiet = 0, started = 0;
 function setStage(s) {
-  stage = s; inside = false; lastCut = null; hover = -1; rise = null;
-  if (s === 'rise') {                          // start from the slack dome, then pull
-    sink(1e9); model.restore(); model.X.set(sunk); tighten(0); wake();
-    if (!still()) rise = { t: 0, last: 0 };
-  } else if (model.tension() < 1) { tighten(1); if (!model.cut.some(Boolean)) model.restore(); wake(); }
-  choose();
+  const from = stage, n = ORDER.indexOf(s), wasBare = bare;
+  stage = s; inside = false; bare = false; lastCut = null; hover = -1; busy = false; act = null; entered = performance.now();
+  if (model.cut.some(Boolean)) model.cut.fill(0);
+  if (model.tension() < 1) { tighten(1); model.X.set(model.X0); }
+  tied = new Set(ORDER.slice(1, whole() ? 5 : Math.min(n, 4))); newest = null; grown = 0;
+  // jumped here from another step: begin where the step before this one ends
+  if (close() && (from !== ORDER[n - 1] && from !== s || wasBare)) { model.X.set(model.X0); if (n > 1) { setParts(false); nudge(1); model.step(9000); } }
+  if (!close() && from !== ORDER[n - 1]) model.X.set(model.X0);
+  $('inside').hidden = $('tight').hidden = !whole();
+  $('key').classList.toggle('arrows', !whole()); showForces(s === 'head' || whole());
   for (const b of document.querySelectorAll('.station')) { b.classList.toggle('on', b.dataset.s === s); b.setAttribute('aria-pressed', b.dataset.s === s); }
-  $('inside').hidden = !whole();
-  people.visible = whole(); $('key').classList.toggle('arrows', !whole()); showForces(s !== 'dome');
-  toggles(); goTo(); words(); dirty = true;
+  goTo(); script(true); toggles(); words(); dirty = true;
+}
+
+/* ---------- the script of a step: stand up, tie, let go ---------- */
+function run(beats) {                          // beats: [milliseconds, what to do]
+  if (!still()) { act = { t: 0, last: 0, beats, i: 0, tween: null }; return; }
+  for (const [, go] of beats) { act = { t: 0, tween: null }; go(); if (act.tween) act.tween.f(1); }
+  act = null; if (busy) model.step(12000);
+}
+function perform(now) {
+  act.t += Math.min(50, now - (act.last || now)); act.last = now; dirty = true;
+  const a = act;
+  while (a.i < a.beats.length && a.t >= a.beats[a.i][0]) a.beats[a.i++][1]();
+  if (a.tween) { const u = Math.min(1, (a.t - a.tween.s) / a.tween.ms); a.tween.f(a.tween.even ? u : u * u * (3 - 2 * u)); if (u >= 1) a.tween = null; }
+  if (a.i === a.beats.length && !a.tween) { act = null; toggles(); }
+  if (whole()) words();
+}
+const tween = (ms, f, even) => { act.tween = { s: act.t, ms, f, even }; };
+// carry every tube from one set of positions to another without stretching it
+function carry(from, to, u) {
+  const X = model.X, p = new THREE.Vector3(), q = new THREE.Vector3(), r = new THREE.Quaternion(), id = new THREE.Quaternion();
+  for (let i = 0; i < X.length; i++) X[i] = from[i] + (to[i] - from[i]) * u;
+  for (let g = 0; g < 5; g++) model.top[g].forEach((t, i) => {
+    const b = 3 * model.bottom[g][i], h = 3 * t;
+    p.set(from[h] - from[b], from[h + 1] - from[b + 1], from[h + 2] - from[b + 2]); q.set(to[h] - to[b], to[h + 1] - to[b + 1], to[h + 2] - to[b + 2]);
+    const l = mix(p.length(), q.length(), u); p.normalize(); r.setFromUnitVectors(p, q.normalize());
+    p.applyQuaternion(id.identity().slerp(r, u)).multiplyScalar(l);
+    X[h] = X[b] + p.x; X[h + 1] = X[b + 1] + p.y; X[h + 2] = X[b + 2] + p.z;
+  });
+}
+const astray = () => { let d = 0; for (let i = 0; i < model.X.length; i++) d = Math.max(d, Math.abs(model.X[i] - model.X0[i])); return d > 0.02; };
+function standUp() {                           // back into place by hand
+  const from = model.X.slice(); busy = false; setParts(true); model.X.set(from);
+  tween(1300, u => carry(from, model.X0, u));
+}
+// nobody lets go perfectly: every free head starts a little off, towards the middle
+function nudge(r) { for (const i of model.top[r]) { const x = 3 * i, q = 0.12 / Math.hypot(model.X[x], model.X[x + 2]); model.X[x] *= 1 - q; model.X[x + 2] *= 1 - q; } }
+function letGo() { setParts(false); nudge(stage === 'rings' ? 4 : 1); wake(); }
+function script(entering) {
+  if (stage === 'ground') { setParts(true); return; }
+  const lift = astray(), beats = [];
+  if (whole()) {
+    setParts(false);
+    beats.push([1200, () => { sink(1e9); const from = model.X.slice(); tween(3600, u => { carry(from, sunk, u); tighten(1 - u); }); }],
+      [5700, () => { model.X.set(sunk); tighten(0); tween(7000, u => { tighten(u); wake(); }, true); }]);
+    return run(beats);
+  }
+  if (lift) beats.push([entering ? 300 : 0, standUp]); else setParts(true);
+  let t = lift ? 1900 : 300;
+  if (entering && move) t = Math.max(t, 1700);
+  if (stage === 'rings' && entering) {
+    for (const r of [1, 2, 3, 4]) { beats.push([t, () => { grown = r; newest = r; }]); t += 1300; }
+  } else if (stage === 'rings') grown = 4;
+  beats.push([t, () => { if (bare) { tied.delete(stage); newest = null; } else { tied.add(stage); newest = stage; } setParts(true); }], [t + 1200, letGo]);
+  run(beats);
 }
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function tighten(v) { model.setTension(v); $('tension').value = v; }
@@ -355,24 +446,35 @@ function sink(ms) {
   const end = performance.now() + ms;
   do { spare.step(50); if (spare.iterations() >= 40000) { sunk = spare.X.slice(); spare = null; return; } } while (performance.now() < end);
 }
-function showForces(v) { real = !v; $('forces').classList.toggle('active', v); $('forces').setAttribute('aria-pressed', v); $('key').hidden = !v; dirty = true; }
+function showForces(v) { real = !v; $('forces').classList.toggle('active', v); $('forces').setAttribute('aria-pressed', v); toggles(); dirty = true; }
 function toggles() {
+  $('play').textContent = playing ? 'Stop' : 'Play all'; $('play').classList.toggle('active', playing); $('play').setAttribute('aria-pressed', playing);
   $('inside').classList.toggle('active', inside); $('inside').setAttribute('aria-pressed', inside);
   $('mend').hidden = !model.cut.some(Boolean);
+  $('forces').hidden = !whole() && (stage !== 'head' || bare);
+  $('grey').textContent = whole() ? 'Cable, slack' : 'Cable tied before';
+  $('key').hidden = real || $('forces').hidden; $('parts').hidden = !$('key').hidden || whole();
+  $('bare').hidden = !BARE[stage] || model.cut.some(Boolean) || !!act && !bare;
+  if (BARE[stage]) $('bare').textContent = BARE[stage][0];
+  $('bare').classList.toggle('active', bare); $('bare').setAttribute('aria-pressed', bare);
 }
 function build() {
   model = NomadicDome.createModel('yamanakako');
   model.setTension(+$('tension').value); model.restore();
   lastCut = null; hover = -1;
   tMax = model.prestressForce.reduce((m, v) => Math.max(m, v), 0);
-  drawGround(); choose(); wake(); toggles(); words();
+  level = model.members.map(() => 0); blue = level.slice();
+  drawGround(); toggles(); words();
 }
 function cut(k) {
-  rise = null; lastCut = { k, X: model.X.slice() }; model.cutCable(k); hover = -1; canvas.classList.remove('can-cut'); wake(); toggles(); words();
+  if (act || bare || stage !== 'head' && !whole()) return;
+  playing = false; lastCut = { k, X: model.X.slice() }; model.cutCable(k); hover = -1; canvas.classList.remove('can-cut'); wake(); toggles(); words();
 }
-$('stations').addEventListener('click', e => { const b = e.target.closest('.station'); if (b) setStage(b.dataset.s); });
-$('tension').addEventListener('input', e => { rise = null; lastCut = null; model.setTension(+e.target.value); wake(); words(); });
-$('mend').addEventListener('click', () => { model.mend(); lastCut = null; wake(); toggles(); words(); });
+$('stations').addEventListener('click', e => { const b = e.target.closest('.station'); if (b) { playing = false; setStage(b.dataset.s); } });
+$('play').addEventListener('click', () => { playing = !playing; if (playing) setStage(whole() || stage === 'ground' ? 'ground' : stage); toggles(); });
+$('tension').addEventListener('input', e => { act = null; playing = false; toggles(); lastCut = null; model.setTension(+e.target.value); wake(); words(); });
+$('mend').addEventListener('click', () => { lastCut = null; if (whole()) { model.mend(); wake(); } else { model.cut.fill(0); model.setTension(1); script(false); } toggles(); words(); });
+$('bare').addEventListener('click', () => { playing = false; bare = !bare; script(false); toggles(); words(); });
 $('forces').addEventListener('click', () => showForces(real));
 $('inside').addEventListener('click', () => { inside = !inside; toggles(); goTo(); });
 document.addEventListener('click', e => { if (!$('sources').contains(e.target)) $('sources').open = false; });
@@ -396,7 +498,7 @@ let down = null;
 canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, id: e.pointerId, one: e.isPrimary }; move = null; });
 canvas.addEventListener('pointermove', e => {
   if (e.buttons || e.pointerType === 'touch') return;
-  const k = pick(e, 7); if (k !== hover) { hover = k; canvas.classList.toggle('can-cut', k >= 0); dirty = true; }
+  const k = !act && !bare && (stage === 'head' || whole()) ? pick(e, 7) : -1; if (k !== hover) { hover = k; canvas.classList.toggle('can-cut', k >= 0); dirty = true; }
 });
 canvas.addEventListener('pointerleave', () => { if (hover >= 0) { hover = -1; dirty = true; } });
 canvas.addEventListener('pointerup', e => {
@@ -408,35 +510,40 @@ controls.addEventListener('change', () => { dirty = true; });
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.updateProjectionMatrix(); goTo(true);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); goTo(!move);
 }
 new ResizeObserver(resize).observe(canvas.parentElement);
 
+let before = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (move) {
-    const t = Math.min(1, (now - move.s) / 1100), e = t * t * (3 - 2 * t);
+    const t = Math.min(1, (now - move.s) / 1500), e = t * t * (3 - 2 * t);
     camera.position.lerpVectors(move.p0, move.eye, e); controls.target.lerpVectors(move.t0, move.to, e);
     camera.fov = move.f0 + (move.fov - move.f0) * e; camera.updateProjectionMatrix(); dirty = true;
     if (t >= 1) move = null;
   }
-  follow(); controls.update();
-  if (rise) {                                  // a second and a half slack, then seven seconds of pulling
-    rise.t += Math.min(50, now - (rise.last || now)); rise.last = now;
-    const u = Math.max(0, Math.min(1, (rise.t - 1500) / 7000));
-    if (u > 0) { tighten(u); wake(); }
-    if (u >= 1) rise = null;
-  } else if (!busy && !move && !sunk) sink(5);
+  controls.update();
+  if (act) perform(now);
+  // play all: go on once this step has come to rest and there was time to read
+  if (playing && !act && !move && now - entered > (stage === 'ground' ? 5000 : 9000) && (!busy || now - entered > 13000)) {
+    if (whole()) { playing = false; toggles(); } else setStage(ORDER[ORDER.indexOf(stage) + 1]);
+  }
+  if (!busy && !act && !move && !sunk) sink(5);
+  shade(Math.min(60, now - before));
   if (busy) {
     const end = performance.now() + 9; let r;
-    do r = model.step(40); while (performance.now() < end);
+    if (whole() || lastCut) do r = model.step(40); while (performance.now() < end);
+    else r = model.step(Math.max(1, Math.min(100, Math.round((now - before) * 2.2))));   // slow enough to watch it fall
     quiet = r < 1e-3 ? quiet + 1 : 0;
-    if (quiet > 2 || model.iterations() - started > 150000) busy = false;
+    if (quiet > 2 || model.iterations() - started > (whole() ? 150000 : 30000)) busy = false;
     dirty = true; words();
   }
+  before = now;
   if (!dirty) return;
   dirty = false;
   drawMembers();
+  people.visible = whole() && !act;
   if (people.visible) for (const p of people.children) {
     const u = p.userData;
     p.visible = !u.under || model.crown() > 6.06 * model.size.h * 0.92;
@@ -446,8 +553,8 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 
-build(); resize(); setStage('dome'); goTo(true);
-window.nomadicDome = { get model() { return model; }, get busy() { return busy; }, cut, setStage };
+build(); resize(); setStage('ground'); goTo(true); setParts(true);
+window.nomadicDome = { get model() { return model; }, get busy() { return busy; }, cut, setStage, get acting() { return !!act; }, get stage() { return stage; }, get playing() { return playing; } };
 requestAnimationFrame(frame);
 })();
 </script>

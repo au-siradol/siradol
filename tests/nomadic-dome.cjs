@@ -68,3 +68,31 @@ for (const [key, long, short, height] of [['santiago', 32, 12, 6.06], ['yamanaka
   assert(loose > tight && tight > 0, `sag tight ${tight}, loose ${loose}`);
   console.log(key, 'ok', { hardest: +m.prestressForce[hardest].toFixed(2), loop: +loop.toFixed(2), slope: +slope.toFixed(2), sagTight: +tight.toFixed(2), sagLoose: +loose.toFixed(2) });
 }
+
+// The six steps: let go of tubes held upright and see which of them stay up.
+{
+  const m = D.createModel('yamanakako'), F = r => [...m.top[r], ...m.bottom[r]];
+  const mean = a => a.reduce((s, i) => s + m.X[3 * i + 1], 0) / a.length;
+  const lift = e => e.ring === 1 && e.kind === 'diagonal', loop = e => e.ring === 1 && e.kind === 'hoop';
+  const tie = e => e.kind === 'ridge' && e.ring === 1 || e.ring === 2 && (e.kind === 'ridge' || e.kind === 'diagonal');
+  const drop = (keep, r, hold) => {
+    m.restore(); m.part(e => e.cable && !keep(e), hold);
+    for (const i of m.top[r]) { const x = 3 * i, q = 0.12 / Math.hypot(m.X[x], m.X[x + 2]); m.X[x] *= 1 - q; m.X[x + 2] *= 1 - q; }
+    m.step(20000); return [mean(m.bottom[r]), mean(m.top[r])];
+  };
+  const ring1 = new Set(F(1)), others = i => !ring1.has(i), foot0 = 2.16 * m.size.h, head0 = 4.64 * m.size.h;
+  let [f, h] = drop(() => false, 1, others);
+  assert(f < 0.1 && h < 0.1, 'no cables: the tubes lie on the ground');
+  const [f2, h2] = drop(lift, 1, others);
+  assert(f2 > 1 && h2 < 0.2, 'feet hung from the masts: feet in the air, heads down');
+  const [f3, h3] = drop(e => lift(e) || loop(e), 1, others);
+  assert(Math.abs(f3 - foot0) < 0.15 && f3 > f2 + 0.3 && h3 < 0.2, 'loop closed: feet in place, heads still down');
+  [f, h] = drop(e => lift(e) || loop(e) || tie(e), 1, others);
+  assert(Math.abs(f - foot0) < 0.02 && Math.abs(h - head0) < 0.02, 'heads tied: the tubes stand in the air');
+  [f, h] = drop(e => !e.upper, 4, null);
+  assert(h < f && Math.abs(mean(m.top[3]) - 5.77 * m.size.h) < 0.4, 'opening loop missing: only the last ring tips over');
+  [f, h] = drop(() => true, 4, null);
+  assert(Math.abs(h - 6) < 0.02, 'opening loop closed: the whole dome stands');
+  m.part(); m.restore();
+  console.log('six steps: fall and float as written on the page');
+}

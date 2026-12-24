@@ -143,7 +143,7 @@
     const X0 = Float64Array.from(nodes.flat()), X = X0.slice(), V = new Float64Array(3 * n);
     const R = new Float64Array(3 * n), M = new Float64Array(n), W = new Float64Array(n), P = new Float64Array(3 * n);
     const T = new Float64Array(m), L0 = new Float64Array(m), EA = new Float64Array(m), cut = new Uint8Array(m);
-    const tight = new Float64Array(m);
+    const tight = new Float64Array(m), off = new Uint8Array(m), held = Uint8Array.from(fixed);
     members.forEach((e, k) => {
       EA[k] = e.cable ? ASSUMED.cableEA : ASSUMED.tubeEA;
       tight[k] = L[k] / (1 + T0[k] / EA[k]);
@@ -156,12 +156,12 @@
       R.set(P);
       for (let i = 0; i < n; i++) {
         R[3 * i + 1] -= W[i];
-        if (!fixed[i] && X[3 * i + 1] < 0.03) {      // the ground
+        if (!held[i] && X[3 * i + 1] < 0.03) {      // the ground
           R[3 * i + 1] += 200 * (0.03 - X[3 * i + 1]);
         }
       }
       for (let k = 0; k < m; k++) {
-        if (cut[k]) { T[k] = 0; continue; }
+        if (cut[k] || off[k]) { T[k] = 0; continue; }
         const a = 3 * members[k].a, b = 3 * members[k].b;
         const x = X[b] - X[a], y = X[b + 1] - X[a + 1], z = X[b + 2] - X[a + 2], l = Math.hypot(x, y, z) || 1e-9;
         let t = EA[k] * (l - L0[k]) / L0[k];
@@ -187,18 +187,18 @@
     }
     function residual() {
       let r = 0;
-      for (let i = 0; i < n; i++) if (!fixed[i]) r = Math.max(r, Math.hypot(R[3 * i], R[3 * i + 1], R[3 * i + 2]));
+      for (let i = 0; i < n; i++) if (!held[i]) r = Math.max(r, Math.hypot(R[3 * i], R[3 * i + 1], R[3 * i + 2]));
       return r;
     }
     function step(count) {
       for (let s = 0; s < count; s++, iter++) {
         let KE = 0;
-        for (let i = 0; i < n; i++) if (!fixed[i]) for (let d = 3 * i; d < 3 * i + 3; d++) { V[d] += R[d] / M[i]; KE += M[i] * V[d] * V[d]; }
+        for (let i = 0; i < n; i++) if (!held[i]) for (let d = 3 * i; d < 3 * i + 3; d++) { V[d] += R[d] / M[i]; KE += M[i] * V[d] * V[d]; }
         if (KE < KEprev) {                           // past the energy peak: step back and rest
-          for (let i = 0; i < n; i++) if (!fixed[i]) for (let d = 3 * i; d < 3 * i + 3; d++) { X[d] -= 0.5 * (V[d] - R[d] / M[i]); V[d] = 0; }
+          for (let i = 0; i < n; i++) if (!held[i]) for (let d = 3 * i; d < 3 * i + 3; d++) { X[d] -= 0.5 * (V[d] - R[d] / M[i]); V[d] = 0; }
           KEprev = 0;
         } else {
-          for (let i = 0; i < n; i++) if (!fixed[i]) for (let d = 3 * i; d < 3 * i + 3; d++) X[d] += V[d];
+          for (let i = 0; i < n; i++) if (!held[i]) for (let d = 3 * i; d < 3 * i + 3; d++) X[d] += V[d];
           KEprev = KE;
         }
         forces();
@@ -209,11 +209,18 @@
     const crown = () => geo.top[4].reduce((s, i) => s + X[3 * i + 1], 0) / N;
     const carrying = () => { let c = 0, all = 0; members.forEach((e, k) => { if (e.cable) { all++; if (T[k] > 0.005) c++; } }); return { carrying: c, all }; };
     function restore() { cut.fill(0); X.set(X0); V.fill(0); setTension(tension); }
+    // Part of the dome only: members left out carry nothing, nodes held stay where they are.
+    // Call without arguments for the whole dome again.
+    function part(leaveOut, hold) {
+      members.forEach((e, k) => { off[k] = leaveOut && leaveOut(e, k) ? 1 : 0; });
+      for (let i = 0; i < n; i++) { held[i] = fixed[i] || hold && hold(i) ? 1 : 0; if (held[i]) for (let d = 3 * i; d < 3 * i + 3; d++) { X[d] = X0[d]; V[d] = 0; } }
+      forces(); KEprev = 0;
+    }
     // join every cut cable again and let the dome pull itself back up
     function mend() { cut.fill(0); setTension(tension); }
     setTension(1);
     return Object.assign(geo, {
-      X, X0, T, L0, R, P, cut, W, prestressForce: T0, step, settle, residual, setTension, restore, mend, crown, carrying,
+      X, X0, T, L0, R, P, cut, W, prestressForce: T0, step, settle, residual, setTension, restore, mend, crown, carrying, part, off,
       cutCable(k) { if (!members[k].cable) return false; cut[k] = 1; forces(); KEprev = 0; return true; },
       // pull one tube of the opening down with a test load (kN); 0 takes it away
       load(weight, i = 18) { P.fill(0); P[3 * geo.bottom[4][i] + 1] = -weight; forces(); KEprev = 0; return geo.bottom[4][i]; },
