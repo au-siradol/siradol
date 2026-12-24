@@ -14,6 +14,8 @@
      top        everything above this height is cut away
      overview   { pos, tgt, fov } for the whole model; overviewEx the same for the exploded one
      tightFit   frame the overview on the building's own outline instead of its levels' boxes (a tower beside a low hall)
+     fastDots   test which station numbers the building hides with a sorted copy of its triangles: the same answer in
+                about a millisecond, where a ray through a large merged mesh takes a quarter of a second
      look       how far ahead a station looks along the line (m), 6 if not given
      wallBreaks heights the walls and glass are cut at, each band going with the level of the same number (a band
                 from a slab's underside up to the next one's stands on that slab); breaks if not given
@@ -400,6 +402,7 @@ export function promenade(C) {
     if (current < 0 && !touched) setOrtho(axoFit(exTo));             // the opening view: the whole model, in axonometric
     need();
     C.onReady?.();
+    if (C.fastDots) setTimeout(() => levels.forEach(g => g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && o.material !== MAT.glass) lotsOf(o.geometry); })), 300);   // sorted ahead of the first walk
   }
 
   function setLook(l) { exTo = l === 'explode' ? 1 : 0; }
@@ -916,6 +919,51 @@ export function promenade(C) {
   /* in perspective (at or between the stations) a station's number shows only where nothing of the building stands
      between it and the eye: a ray to it, checked every 0.15 s while the camera moves and again once it stops */
   const occRay = new THREE.Raycaster(); let occAt = 0, occ = [], occMeshes = null;
+  /* C.fastDots: each mesh's triangles sorted by the 2 m cell they lie in and taken 32 at a time, each lot with its box;
+     a sight line is tried only on the triangles of the lots whose box it passes through. Either side of a face hides. */
+  const lots = new WeakMap(), inv = new THREE.Matrix4(), oL = new THREE.Vector3(), dL = new THREE.Vector3(), LOT = 32;
+  function lotsOf(geo) {
+    if (lots.has(geo)) return lots.get(geo);
+    const P = geo.attributes.position, I = geo.index, nt = (I ? I.count : P.count) / 3, T = new Float32Array(nt * 9), key = new Float64Array(nt);
+    for (let t = 0; t < nt; t++) {
+      let x = 0, y = 0, z = 0;
+      for (let k = 0; k < 3; k++) { const i = I ? I.getX(3 * t + k) : 3 * t + k, o = 9 * t + 3 * k;
+        x += T[o] = P.getX(i); y += T[o + 1] = P.getY(i); z += T[o + 2] = P.getZ(i); }
+      key[t] = (Math.floor(x / 6) + 512) * 1048576 + (Math.floor(z / 6) + 512) * 1024 + Math.floor(y / 6) + 512;
+    }
+    const order = Uint32Array.from({ length: nt }, (_, i) => i).sort((a, b) => key[a] - key[b]);
+    const tri = new Float32Array(nt * 9), nb = Math.ceil(nt / LOT), bb = new Float32Array(nb * 6);
+    for (let b = 0; b < nb; b++) { const o = 6 * b; bb.fill(Infinity, o, o + 3); bb.fill(-Infinity, o + 3, o + 6);
+      for (let t = b * LOT; t < Math.min(nt, (b + 1) * LOT); t++) for (let k = 0; k < 9; k++) {
+        const c = tri[9 * t + k] = T[9 * order[t] + k], a = o + k % 3;
+        if (c < bb[a]) bb[a] = c; if (c > bb[a + 3]) bb[a + 3] = c; } }
+    const L = { tri, nt, bb, nb }; lots.set(geo, L); return L;
+  }
+  function blocked(mesh, from, to, far) {                            // does the mesh cross from -> to before `far` (0..1) of the way?
+    const { tri, nt, bb, nb } = lotsOf(mesh.geometry);
+    inv.copy(mesh.matrixWorld).invert(); oL.copy(from).applyMatrix4(inv); dL.copy(to).applyMatrix4(inv).sub(oL);
+    const ox = oL.x, oy = oL.y, oz = oL.z, dx = dL.x, dy = dL.y, dz = dL.z, O = [ox, oy, oz], D = [dx, dy, dz];
+    for (let b = 0; b < nb; b++) {
+      let t0 = 0, t1 = far;
+      for (let a = 0; a < 3 && t0 <= t1; a++) {
+        const lo = bb[6 * b + a] - 1e-4, hi = bb[6 * b + a + 3] + 1e-4;
+        if (Math.abs(D[a]) < 1e-12) { if (O[a] < lo || O[a] > hi) t1 = -1; continue; }
+        const p = (lo - O[a]) / D[a], q = (hi - O[a]) / D[a]; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q));
+      }
+      if (t0 > t1) continue;
+      for (let t = b * LOT, e = Math.min(nt, t + LOT); t < e; t++) {
+        const i = 9 * t, ax = tri[i], ay = tri[i + 1], az = tri[i + 2];
+        const ux = tri[i + 3] - ax, uy = tri[i + 4] - ay, uz = tri[i + 5] - az, vx = tri[i + 6] - ax, vy = tri[i + 7] - ay, vz = tri[i + 8] - az;
+        const px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx, det = ux * px + uy * py + uz * pz;
+        if (Math.abs(det) < 1e-12) continue;
+        const sx = ox - ax, sy = oy - ay, sz = oz - az, u = (sx * px + sy * py + sz * pz) / det; if (u < 0 || u > 1) continue;
+        const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux, w = (dx * qx + dy * qy + dz * qz) / det;
+        if (w < 0 || u + w > 1) continue;
+        const k = (vx * qx + vy * qy + vz * qz) / det; if (k > 0 && k < far) return true;
+      }
+    }
+    return false;
+  }
   function updateOcclusion(now) {
     if (camera === ortho) { occ = []; return; }
     if (camAnim && now - occAt < 150) return;
@@ -924,6 +972,14 @@ export function promenade(C) {
     if (!occMeshes || !occMeshes.length) { occMeshes = []; levels.forEach(g => g.traverse(o => { if (o.isMesh && !o.isLineSegments2 && o.material !== MAT.glass) occMeshes.push(o); })); }
     const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };   // hidden walls do not hide it
     const list = occMeshes.filter(shown);
+    if (C.fastDots) {
+      occ = stations.map(s => {
+        w3.copy(s.p).setY(s.p.y + off(s.L) + LIFT);
+        const d = w3.distanceTo(camera.position);
+        return d >= 0.5 && list.some(m => blocked(m, camera.position, w3, (d - 0.3) / d));
+      });
+      return;
+    }
     occ = stations.map((s, index) => {
       if (C.prepared) {
         if (index === current) return true;
