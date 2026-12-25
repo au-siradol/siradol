@@ -13,6 +13,7 @@ import manifold3d as md
 import numpy as np
 import shapely as sh
 
+import build_ground
 from build_museum_smooth import TARGET, edges, length, section, shade
 
 CUTS = [0, 5.62, 11.34, 17.28, 21.96, 26.64, 31.32, 36, 41.58, 46.51]
@@ -45,6 +46,16 @@ def pieces(raw):
             opened = lobby - screen
             assert opened.status() == md.Error.NoError and 22 < (lobby.volume()-opened.volume())/k**2 < 22.3
             assert len(opened.decompose()) == len(lobby.decompose())
+            # The screen's two side returns stood on as loose panels. They are glass
+            # on PDF 35, and the photograph on p. 501 shows no wall there.
+            deck = opened
+            for x, z, w, d in ((-37.8, -6.1, 5.3, 1.8), (-25.9, -30.3, 2.7, 7.1)):
+                deck -= md.Manifold.cube((w, 9, d)).translate((x, float(np.float32(5.62)), z))
+            assert deck.status() == md.Error.NoError and 12.4 < opened.volume()-deck.volume() < 12.6
+            # Two pits of 0.4 m2 at the ends of the same glazing go with it: the floor is whole there on PDF 35.
+            for x, z, w, d in ((-24.13, -24.37, .71, 1.53), (-33.7, -6.75, 1.12, 1.24)):
+                deck += md.Manifold.cube((w, .69, d)).translate((x, float(np.float32(5.62))-.69, z))
+            opened = deck
             mesh = opened.to_mesh64()
             v, f = mesh.vert_properties[:, :3], mesh.tri_verts
         # Match the viewer's matrix bake into Float32BufferAttribute exactly.
@@ -317,6 +328,10 @@ def build():
     pos, normal, idx = shade(v, f, np.ones(3))
     add('Entrance', dict(mode=4, attributes=dict(POSITION=write(pos), NORMAL=write(normal)), indices=write(idx, True)),
         piece=1, level=1, layer='body')
+    # The land comes with the entrance, so the page asks for no further file.
+    pos, normal, idx = shade(*build_ground.build({p[0]: p[-2:] for p in parts if p[0] in (0, 1)}), np.ones(3))
+    add('Ground', dict(mode=4, attributes=dict(POSITION=write(pos), NORMAL=write(normal)), indices=write(idx, True)),
+        level=0, layer='ground')
     save(TARGET.with_name('smooth-entrance.glb'))
     binary.clear()
     doc.update(scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[])

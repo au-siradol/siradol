@@ -2,13 +2,13 @@ import * as THREE from 'three';
 
 const bands = [0, 5.62, 11.34, 17.28, 21.96, 26.64, 31.32, 36, 41.58, 46.51];
 
-// Use the E0 projection for the contact shadow, as on the white model page.
-function footprint(geometry) {
+// The plan outline of a solid, blurred: the soft shadow a model leaves on the table under it.
+function shade(geometry, size, blurs) {
   const mask = document.createElement('canvas'), blur = document.createElement('canvas');
   mask.width = mask.height = blur.width = blur.height = 1024;
-  const ctx = mask.getContext('2d'), shadow = blur.getContext('2d');
+  const ctx = mask.getContext('2d'), shadow = blur.getContext('2d'), k = 1024 / size;
   const p = geometry.attributes.position, idx = geometry.index;
-  ctx.setTransform(8, 0, 0, 8, 512, 512);
+  ctx.setTransform(k, 0, 0, k, 512, 512);
   ctx.beginPath();
   for (let i = 0; i < idx.count; i += 3) {
     const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
@@ -20,15 +20,27 @@ function footprint(geometry) {
     ctx.closePath();
   }
   ctx.fill();
-  for (const [radius, alpha, offset] of [[76, .29, 22], [16, .32, 3]]) {
-    shadow.shadowColor = `rgba(0,0,0,${alpha})`;
-    shadow.shadowBlur = radius;
-    shadow.shadowOffsetX = 2048 + offset;
-    shadow.shadowOffsetY = -offset;
-    shadow.drawImage(mask, -2048, 0);
-  }
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(128, 128), new THREE.MeshBasicMaterial({
-    map: new THREE.CanvasTexture(blur), transparent: true, depthWrite: false
+  return { mask, blur, shadow, k, cast(paper) {
+    if (paper) {
+      shadow.fillStyle = paper;
+      shadow.fillRect(0, 0, 1024, 1024);
+    }
+    for (const [radius, alpha, offset] of blurs) {
+      shadow.shadowColor = `rgba(0,0,0,${alpha})`;
+      shadow.shadowBlur = radius * k;
+      shadow.shadowOffsetX = 2048 + offset * k;
+      shadow.shadowOffsetY = -offset * k;
+      shadow.drawImage(mask, -2048, 0);
+    }
+    return new THREE.CanvasTexture(blur);
+  } };
+}
+
+// Under the base, on the page itself.
+function footprint(geometry) {
+  const size = 176;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({
+    map: shade(geometry, size, [[9.5, .29, 2.75], [2, .32, .375]]).cast(), transparent: true, depthWrite: false
   }));
   plane.rotation.x = -Math.PI / 2;
   plane.position.y = geometry.boundingBox.min.y - .02;
@@ -56,6 +68,7 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     color: 0xf6f6f4, roughness: 1, side: THREE.DoubleSide, shadowSide: THREE.BackSide
   });
   const assembled = [], pieces = [], studio = new THREE.Group(), lights = [];
+  let lowest;
   const target = (layer, level) => (layer === 'body' ? levels : wallGroups)[level];
   function mount(node, geometry, level, layer, core = false) {
     const mesh = new THREE.Mesh(geometry, layer === 'glass' ? MAT.glass : plaster);
@@ -65,7 +78,7 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     target(layer, level).add(mesh);
     if (layer === 'body' && !core) pickable.push(mesh);
     if (layer !== 'glass') pieces.push(mesh);
-    if (mesh.userData.piece === 0) studio.add(footprint(geometry));
+    if (mesh.userData.piece === 0) lowest = geometry;
   }
 
   model.scene.updateMatrixWorld(true);
@@ -97,6 +110,31 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
   const lobby = entrance.scene.children.find(n => n.isMesh && n.userData.piece === 1);
   if (!lobby) throw Error('Missing Smooth entrance');
   mount(lobby, lobby.geometry, 1, 'body');
+
+  // The land stands apart from the storeys: it is not a floor of the walk, the
+  // view is not framed on it, and it stays put when the building separates.
+  const land = entrance.scene.children.find(n => n.isMesh && n.userData.layer === 'ground');
+  const landPlaster = plaster.clone();
+  let landEdge;
+  if (land) {
+    const geometry = land.geometry, p = geometry.attributes.position, size = 128;
+    const uv = new Float32Array(2 * p.count);
+    for (let i = 0; i < p.count; i++) {
+      uv[2*i] = .5 + p.getX(i) / size;
+      uv[2*i+1] = .5 - p.getZ(i) / size;
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geometry.computeBoundingBox();
+    landPlaster.color.setHex(0xe9e9e6);
+    landPlaster.map = shade(lowest, size, [[11, .34, 2.4], [2.2, .34, .35]]).cast('#fff');
+    land.material = landPlaster;
+    // Three lamps would throw three large shadows over so wide a plane: the land
+    // keeps the soft outline above, and only shades the rooms below the plateau.
+    land.castShadow = true;
+    landEdge = lines(new THREE.EdgesGeometry(geometry, 20), MAT.groundEdge);
+    scene.add(land, landEdge);
+    studio.add(footprint(geometry));
+  } else studio.add(footprint(lowest));
   function mountInk(detail, exploded) {
     for (const node of detail.scene.children) {
       if (!node.isLineSegments) continue;
@@ -149,6 +187,10 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     levels.forEach(group => group.traverse(o => {
       if (o.material === plaster || o.material === MAT.solid) o.material = on ? plaster : MAT.solid;
     }));
+    if (land) {
+      land.material = on ? landPlaster : MAT.ground;
+      landEdge.visible = !on;
+    }
     if (!on && !outlined) {
       for (const mesh of pieces) addSil(mesh, mesh.parent);
       outlined = true;
@@ -191,5 +233,5 @@ export function smooth({ model, entrance, renderer, scene, levels, wallGroups, p
     lastWalls = walls;
   }
   setSmooth(true);
-  return { setSmooth, beforeRender, mountInk };
+  return { setSmooth, beforeRender, mountInk, land };
 }

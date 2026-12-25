@@ -62,7 +62,7 @@ Checked against the book 2026-12-15 and left as they were, since the book gives 
 Of 49 level marks on the plans (Levels 1–8), 39 match the model (sloped parts within 3 cm). The rest:
 
 - Level 1: the stair down to Level 0 (±0.00), the stepped hall at +2.72 / ±0.00 and a WC at +5.48 remain unmodelled; the fictitious solid plinth has been removed.
-- Level 1: the ground outside is at +5.62 on three sides and ±0.00 on the east. The model has no ground.
+- Level 1: the ground outside is at +5.62 on three sides and ±0.00 on the east. The white model has no ground; the promenade page has one (see its README, Land).
 - Level 2: a second +10.24 at 202°, where the walls round the race hall differ from the band at 121–184°; it is not modelled.
 - Level 3: the +17.64 mark sits at the core, 1.9 m past the traced edge of the tribune; the tribune's top edge is at +17.64.
 
