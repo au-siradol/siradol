@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Snowdon Aviary: Tensegrity Kinematics & Wind Load</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="paper-people.js"></script>
 <style>
     /* Reset & Base Setup (100vh No-Scroll) */
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
@@ -133,6 +134,21 @@
         html:has(body.study-page.page-snowdon-aviary-tensegrity), body.study-page.page-snowdon-aviary-tensegrity { height: auto; overflow: auto; }
     }
 
+    .sliders label { white-space: nowrap; }
+    .sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 18px; }
+    .note { color: #666; font-size: 10.5px; margin: 4px 0 0; line-height: 1.35; }
+    .key-c { color: #1f6fb0; font-weight: bold; } .key-t { color: #c1442d; font-weight: bold; } .key-s { color: #777; font-weight: bold; }
+    #liftSlider::-webkit-slider-thumb { background: #db7093; }
+
+    /* phones: one control group per row, so nothing is squeezed or overlapped */
+    @media (max-width: 760px) {
+        body.study-page.page-snowdon-aviary-tensegrity .controls-container { flex-direction: column; flex-wrap: nowrap; gap: 14px; }
+        body.page-snowdon-aviary-tensegrity .column { flex: none !important; width: 100%; box-sizing: border-box; padding: 0; border-left: 0; }
+        .sliders { grid-template-columns: 1fr; }
+        #status-text { letter-spacing: 0.3px; min-height: 2.6em; }
+        .node-label { font-size: 8px; padding: 0 2px; }
+    }
+
 </style>
 <link rel="stylesheet" href="../assets/site-typography.css?v=20260928-3">
 </head>
@@ -145,44 +161,45 @@
 
 <div class="canvas-container">
     <div id="canvas-inner">
-        <div id="loading">INITIALIZING GRAVITY & BUOYANCY PHYSICS...</div>
+        <div id="loading">Loading&hellip;</div>
         <div id="labels-container"></div>
     </div>
-    <div id="status-text" class="safe-text">Status: 100% Prestress - Structure Rigid & Stable</div>
+    <div id="status-text" class="safe-text">&nbsp;</div>
 </div>
 
 <div class="controls-container">
     
-    <div class="column" style="flex: 0.8;">
-        <h3>Display Modes</h3>
+    <div class="column" style="flex: 0.9;">
+        <h3>Display</h3>
         <div class="btn-row">
-            <button id="labelToggle" class="toggle-btn active">Labels</button>
-            <button id="arrowToggle" class="toggle-btn active">Forces</button>
+            <button id="labelToggle" class="toggle-btn active" aria-pressed="true">Labels</button>
+            <button id="arrowToggle" class="toggle-btn active" aria-pressed="true">Forces</button>
+            <button id="meshToggle" class="toggle-btn active" aria-pressed="true">Mesh</button>
         </div>
-        <p style="color:#777; font-size:9px; margin-top:4px; margin-bottom:0; line-height: 1.3;">
-            Diagram: Compression (<span style="color:#00bfff; font-weight:bold;">Cyan</span>) & Tension (<span style="color:#c1442d; font-weight:bold;">Red</span>).<br>
-            Forces visually map the continuous tension and discontinuous compression network.
-        </p>
+        <p class="note"><span class="key-c">Blue</span> is pushed, <span class="key-t">red</span> is pulled, <span class="key-s">grey</span> is slack. Thicker carries more.</p>
     </div>
 
-    <!-- Center Column -->
-    <div class="column" style="flex: 1.5;">
-        <h3>Structural Physics & External Loads</h3>
-        <div class="control-row">
-            <label>Prestress Cable Tension <span id="val-prestress" class="val">100%</span></label>
-            <input type="range" id="prestressSlider" min="0" max="100" value="100" title="Adjust to observe structural dependency">
+    <div class="column" style="flex: 2.2;">
+        <h3>Forces on the structure</h3>
+        <div class="sliders">
+            <div class="control-row">
+                <label for="prestressSlider">Cable tension <span id="val-prestress" class="val">100%</span></label>
+                <input type="range" id="prestressSlider" min="0" max="100" value="100">
+            </div>
+            <div class="control-row">
+                <label for="windSlider" style="color:#0277bd;">Wind <span id="val-wind" class="val">0%</span></label>
+                <input type="range" id="windSlider" min="0" max="100" value="0">
+            </div>
+            <div class="control-row">
+                <label for="liftSlider" style="color:#b84f74;">Balloon lift <span id="val-lift" class="val">0%</span></label>
+                <input type="range" id="liftSlider" min="0" max="150" value="0">
+            </div>
         </div>
-        <div class="control-row">
-            <label style="color:#0277bd;">Lateral Wind Force <span id="val-wind" class="val">0%</span></label>
-            <input type="range" id="windSlider" min="0" max="100" value="0" title="Simulate aerodynamic drag on cables">
-        </div>
-        <p style="color:#777; font-size:9px; margin-top:2px; margin-bottom:0; line-height: 1.3;">
-            Values &lt; 50% tension cause buoyancy floating. High wind induces aerodynamic drag and cable flutter.
-        </p>
+        <p class="note">Release the tension, then let the cables out: the tetrahedra lose their hold. At 100% lift the balloons carry all the weight, but they cannot hold the shape.</p>
     </div>
-    
+
     <div class="column" style="flex: 0.8; align-items: center; justify-content: center;">
-        <button id="birdToggle" class="bird-icon-btn active" title="Toggle Ecosystem">
+        <button id="birdToggle" class="bird-icon-btn active" aria-pressed="true" title="Show or hide the birds">
             <svg viewBox="0 0 100 80" width="35" height="28">
                 <polygon points="15,18 27,5 27,15" fill="none" />
                 <polyline points="15,18 27,15 27,25" fill="none" />
@@ -192,7 +209,7 @@
                 <polygon points="87,50 100,64 78,60 76,59" fill="none" />
                 <polygon points="48,59 58,80 43,80 49,70 38,70 45,63" fill="none" />
             </svg>
-            <span class="bird-icon-label">Toggle Aviary</span>
+            <span class="bird-icon-label">Birds</span>
         </button>
     </div>
 </div>
@@ -238,127 +255,177 @@ function initApp() {
             "groundLowerZ": -2.37 
         };
 
+        // Hangers from the V-mast heads to the lower corners of the tetrahedra. They were missing from the
+        // traced data, and without them nothing holds the tetrahedra up. Read from the axonometric drawing
+        // by Cedric Price's office; which corner is which numbered node is our reading.
+        [[7, 1], [7, 5], [8, 9], [8, 10]].forEach(([a, b]) => ["", "'"].forEach(q => {
+            const at = v => geometryData.vertexOrigId.indexOf(q ? v + q : v) + 1;
+            geometryData.edges.push([at(a), at(b)]); geometryData.edgeKind.push("tension");
+        }));
+        // drawing units to metres: the model is 96.3 units long, the aviary 150 ft (Historic England)
+        const METRES = 45.7 / 96.3;
+
         const WALKWAY_HEIGHT = 5.17;
         const ROLE_COLORS = { pyramidA: 0x2b4f6e, pyramidB: 0x416086, vmast: 0x2b4f6e, groundLow: 0xc1442d, groundUpper: 0xc1442d, crossing: 0x111111 };
         const verts = geometryData.vertices.map(v => new THREE.Vector3(v[0], v[2], v[1]));
 
         // ==========================================
-        // 2. VERLET PHYSICS ENGINE INITIALIZATION
+        // 2. STRUCTURE
         // ==========================================
-        let particles = [];
-        let rigidConstraints = [];
-        let cableConstraints = [];
+        // ---- structure solver: every movement comes from a member force, weight, wind or lift ----
+        // Units: length = drawing units, force = weight of one tetrahedron corner (one tetrahedron = 4).
+        function makeStructure(data) {
+            const G = 20, HZ = 960, H = 1 / HZ;
+            const EA_CABLE = 6000, EA_BAR = 60000, SLACK = 0.06, DRAG = 0.9;
+            const X0 = data.vertices.map(v => [v[0], v[2], v[1]]);
+            const n = X0.length, roles = data.vertexRoles;
+            const pinned = roles.map(r => r.includes("ground"));
+            const weight = roles.map(r => r === "crossing" ? 0.15 : 1);
+            const members = data.edges.map(([a, b], i) => ({ a: a - 1, b: b - 1, cable: data.edgeKind[i] === "tension" }));
+            const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
-        verts.forEach((v, i) => {
-            const role = geometryData.vertexRoles[i];
-            const isPinned = role.includes("ground"); 
-            particles.push({
-                origPos: v.clone(), 
-                pos: v.clone(),
-                oldPos: v.clone(),
-                pinned: isPinned,
-                role: role,
-                groundY: role.includes("groundUpper") ? geometryData.groundUpperZ : (role.includes("groundLow") ? geometryData.groundLowerZ : -5)
+            // 1. Prestress: member forces that hold the drawn shape still under its own weight,
+            //    cables only pulling (>= tMin), bars free. Solved one member at a time.
+            const tMin = 1.5, res = new Float64Array(n * 3);
+            for (let i = 0; i < n; i++) if (!pinned[i]) res[i * 3 + 1] = -weight[i];
+            members.forEach(m => {
+                m.len = dist(X0[m.a], X0[m.b]);
+                m.u = [0, 1, 2].map(k => (X0[m.b][k] - X0[m.a][k]) / m.len);
+                m.h = (pinned[m.a] ? 0 : 1) + (pinned[m.b] ? 0 : 1);
+                m.t = 0;
             });
-        });
-
-        geometryData.edges.forEach(([idx0, idx1], i) => {
-            const p1 = idx0 - 1, p2 = idx1 - 1;
-            const dist = particles[p1].origPos.distanceTo(particles[p2].origPos);
-            if (geometryData.edgeKind[i] === "compression") {
-                rigidConstraints.push({ p1: p1, p2: p2, length: dist });
-            } else {
-                cableConstraints.push({ p1: p1, p2: p2, length: dist, origLength: dist });
+            const push = (m, dt) => {
+                for (let k = 0; k < 3; k++) {
+                    if (!pinned[m.a]) res[m.a * 3 + k] += m.u[k] * dt;
+                    if (!pinned[m.b]) res[m.b * 3 + k] -= m.u[k] * dt;
+                }
+                m.t += dt;
+            };
+            members.forEach(m => { if (m.cable) push(m, tMin); });
+            for (let it = 0; it < 40000; it++) {
+                let big = 0;
+                for (const m of members) {
+                    if (!m.h) continue;
+                    let g = 0;
+                    for (let k = 0; k < 3; k++) g += m.u[k] * ((pinned[m.a] ? 0 : res[m.a * 3 + k]) - (pinned[m.b] ? 0 : res[m.b * 3 + k]));
+                    let dt = -g / m.h;
+                    if (m.cable && m.t + dt < tMin) dt = tMin - m.t;
+                    if (dt) { push(m, dt); big = Math.max(big, Math.abs(dt)); }
+                }
+                if (big < 1e-5) break;
             }
-        });
+            // the two halves mirror each other, so give each pair the same force
+            const midX = (Math.min(...X0.map(p => p[0])) + Math.max(...X0.map(p => p[0]))) / 2;
+            const twin = X0.map(p => { let best = 0; X0.forEach((q, j) => { const d = r => dist(r, [2 * midX - p[0], p[1], p[2]]); if (d(q) < d(X0[best])) best = j; }); return best; });
+            const mate = m => members.find(o => (o.a === twin[m.a] && o.b === twin[m.b]) || (o.b === twin[m.a] && o.a === twin[m.b])) || m;
+            members.map(m => (m.t + mate(m).t) / 2).forEach((t, i) => { members[i].t = t; });
+            members.forEach(m => {
+                m.prestress = m.t;
+                m.rest = m.len / (1 + m.t / (m.cable ? EA_CABLE : EA_BAR));
+                m.flex = m.rest / ((m.cable ? EA_CABLE : EA_BAR) * G);
+                m.now = m.rest; m.force = m.t;
+            });
 
-        const rigidGroups = [
-            [0,1,2,4,5,8,13], // Pyramid Right
-            [15,16,17,19,20,23,28], // Pyramid Left
-            [6,7], // V-Mast Right
-            [21,22] // V-Mast Left
-        ];
-        rigidGroups.forEach(group => {
-            for(let i=0; i<group.length; i++) {
-                for(let j=i+1; j<group.length; j++) {
-                    const dist = particles[group[i]].origPos.distanceTo(particles[group[j]].origPos);
-                    rigidConstraints.push({ p1: group[i], p2: group[j], length: dist });
+            // 2. Motion: small steps, each member corrected by its own stiffness (XPBD)
+            const pos = new Float64Array(n * 3), old = new Float64Array(n * 3), vel = new Float64Array(n * 3);
+            X0.forEach((p, i) => { for (let k = 0; k < 3; k++) pos[i * 3 + k] = p[k]; });
+            const state = { tension: 1, slack: 0, wind: 0, lift: 0 };
+            let time = 0;
+            // tension 1..0 takes the prestress out; slack 0..1 then lets the cables out, up to 6 % too long
+            const cableRest = m => m.len / (1 + state.tension * m.prestress / EA_CABLE) * (1 + SLACK * state.slack);
+            const keep = Math.exp(-DRAG * H);
+            function step(floorAt) {
+                time += H;
+                const gust = state.wind * state.wind * (0.75 + 0.25 * Math.sin(time * 1.7) * Math.sin(time * 0.6 + 1));
+                for (let i = 0; i < n; i++) {
+                    if (pinned[i]) continue;
+                    const j = i * 3, lift = roles[i] === "crossing" ? 0 : state.lift;
+                    vel[j + 1] += H * G * (lift - 1);
+                    vel[j + 2] += H * G * gust * 0.8;
+                    for (let k = 0; k < 3; k++) { vel[j + k] *= keep; old[j + k] = pos[j + k]; pos[j + k] += vel[j + k] * H; }
+                }
+                for (const m of members) {
+                    const a = m.a * 3, b = m.b * 3;
+                    const wa = pinned[m.a] ? 0 : 1 / weight[m.a], wb = pinned[m.b] ? 0 : 1 / weight[m.b];
+                    const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
+                    const l = Math.sqrt(dx * dx + dy * dy + dz * dz), rest = m.cable ? cableRest(m) : m.rest;
+                    m.now = rest; m.dist = l;
+                    const c = l - rest;
+                    if (m.cable && c <= 0) { m.force += (0 - m.force) * 0.02; continue; }     // a slack cable carries nothing
+                    const s = c / (wa + wb + m.flex / (H * H)), f = s / l;
+                    pos[a] += dx * f * wa; pos[a + 1] += dy * f * wa; pos[a + 2] += dz * f * wa;
+                    pos[b] -= dx * f * wb; pos[b + 1] -= dy * f * wb; pos[b + 2] -= dz * f * wb;
+                    m.force += (s / (H * H) / G - m.force) * 0.02;                             // smoothed for reading
+                }
+                for (let i = 0; i < n; i++) {
+                    if (pinned[i]) continue;
+                    const j = i * 3, floor = floorAt(pos[j + 2]);
+                    let rub = 1;
+                    if (pos[j + 1] < floor) { pos[j + 1] = floor; rub = 0.9; }
+                    for (let k = 0; k < 3; k++) vel[j + k] = (pos[j + k] - old[j + k]) / H * rub;
                 }
             }
-        });
+            return { X0, pos, members, pinned, roles, state, step, HZ, time: () => time, residual: () => Math.max(...res.map(Math.abs).filter((_, i) => !pinned[Math.floor(i / 3)])) };
+        }
+        const structure = makeStructure(geometryData);
+        // what the drawing code reads: one point per node
+        const particles = verts.map((v, i) => ({ origPos: v.clone(), pos: v.clone(), pinned: structure.pinned[i], role: geometryData.vertexRoles[i] }));
 
         // ==========================================
-        // 3. RENDER MESHES, ARROWS, BALLOONS & WIND LINES
+        // 3. MEMBERS, FORCE ARROWS, MESH, BALLOONS & WIND
         // ==========================================
-        const thickTubeGroup = new THREE.Group(); scene.add(thickTubeGroup);
-        const forceGroup = new THREE.Group(); scene.add(forceGroup);
         const balloonGroup = new THREE.Group(); scene.add(balloonGroup);
         const windGroup = new THREE.Group(); scene.add(windGroup);
-        
-        const matCompArrow = new THREE.MeshBasicMaterial({ color: 0x00bfff }); 
-        const matTenArrow = new THREE.MeshBasicMaterial({ color: 0xc1442d });
-        const matCompDashed = new THREE.LineDashedMaterial({ color: 0x00bfff, linewidth: 1, dashSize: 0.4, gapSize: 0.3 });
-        const lineTenMat = new THREE.LineBasicMaterial({ color: 0xc1442d });
-        
-        const balloonMat = new THREE.MeshLambertMaterial({ color: 0xdb7093, transparent: true, opacity: 0.85 }); 
+        const balloonMat = new THREE.MeshLambertMaterial({ color: 0xdb7093, transparent: true, opacity: 0.85 });
         const stringMat = new THREE.LineBasicMaterial({ color: 0x999999 });
 
-        const arrowGeom = new THREE.ConeGeometry(0.25, 0.6, 6); 
-        arrowGeom.translate(0, 0.3, 0); arrowGeom.rotateX(Math.PI / 2); 
-        function createArrow(mat) { const m = new THREE.Mesh(arrowGeom, mat); forceGroup.add(m); return m; }
+        const PUSH = new THREE.Color(0x1f6fb0), PULL = new THREE.Color(0xc1442d), LOOSE = new THREE.Color(0x9a9a9a);
+        const BAR = new THREE.Color(0x2b4f6e), CABLE = new THREE.Color(0x555555);
+        const SEGMENTS = 10, WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const rodGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); rodGeo.rotateX(Math.PI / 2);
+        const rods = new THREE.InstancedMesh(rodGeo, WHITE, structure.members.length * SEGMENTS);
+        const arrowGeom = new THREE.ConeGeometry(0.42, 1.1, 8); arrowGeom.rotateX(Math.PI / 2);
+        const arrows = new THREE.InstancedMesh(arrowGeom, WHITE, structure.members.length * 2);
+        [rods, arrows].forEach(o => { o.frustumCulled = false; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.setColorAt(0, BAR); scene.add(o); });
+        const isMast = m => geometryData.vertexRoles[m.a] === "vmast" || geometryData.vertexRoles[m.b] === "vmast";
 
-        let renderComps = [];
-        let renderCables = [];
-
-        function findVertIdx(label) { return geometryData.vertexOrigId.indexOf(label); }
-        const baseLegPairs = [ [findVertIdx("6a"), findVertIdx(8)], [findVertIdx("6b"), findVertIdx(7)], [findVertIdx("6a'"), findVertIdx("8'")], [findVertIdx("6b'"), findVertIdx("7'")] ];
-        function isBaseLeg(i0, i1) { return baseLegPairs.some(([a, b]) => (a === i0 && b === i1) || (a === i1 && b === i0)); }
-        function isVmast(i0, i1) { return geometryData.vertexRoles[i0] === "vmast" && geometryData.vertexRoles[i1] === "vmast"; }
-
-        geometryData.edges.forEach(([idx0, idx1], i) => {
-            const p1 = idx0 - 1, p2 = idx1 - 1;
-            if (geometryData.edgeKind[i] === "compression") {
-                const rad = (isBaseLeg(p1, p2) || isVmast(p1, p2)) ? 0.15 : 0.10;
-                const mesh = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(), new THREE.Vector3(0,1,0)), 1, rad, 8, false), new THREE.MeshBasicMaterial({ color: 0x2b4f6e }));
-                thickTubeGroup.add(mesh);
-                let arr1 = null, arr2 = null;
-                if (particles[p1].origPos.distanceTo(particles[p2].origPos) > 1.5) {
-                    arr1 = createArrow(matCompArrow); arr2 = createArrow(matCompArrow);
-                }
-                renderComps.push({ p1, p2, mesh, arr1, arr2 });
-            } else {
-                let arr1 = null, arr2 = null;
-                if (particles[p1].origPos.distanceTo(particles[p2].origPos) > 1.5) {
-                    arr1 = createArrow(matTenArrow); arr2 = createArrow(matTenArrow);
-                }
-                renderCables.push({ p1, p2, arr1, arr2 });
-            }
-        });
-
-        const compLinesGeo = new THREE.BufferGeometry();
-        const compLinesMesh = new THREE.LineSegments(compLinesGeo, matCompDashed);
-        forceGroup.add(compLinesMesh);
-
-        const segmentsPerCable = 10;
-        const tenGeo = new THREE.BufferGeometry(); 
-        scene.add(new THREE.LineSegments(tenGeo, lineTenMat));
+        // Wire mesh: flat panels between the nodes, drawn as a fine diagonal net. Which panels are covered is read from photographs.
+        const PANELS = [[3, 2, "X1"], [3, "X1", "X5"], [2, 4, "X1"], [3, 2, 5], [2, 4, 5], [5, 4, 16], [3, 5, 7], [7, 5, 16],
+            [13, 12, "X2"], [13, "X2", "X4"], [12, 11, "X2"], [13, 12, 10], [12, 11, 10], [10, 11, 15], [13, 10, 8], [8, 10, 15],
+            [7, 8, 15], [7, 15, 16], [3, "X5", "X3"], [13, "X4", "X3"], ["X3", 3, 7], ["X3", 7, 8], ["X3", 8, 13]];
+        const panelNodes = [];
+        PANELS.forEach(t => ["", "'"].forEach(q => t.forEach(v => panelNodes.push(geometryData.vertexOrigId.indexOf(q && !String(v).startsWith("X") ? v + q : v)))));
+        [["X1", 4, "4'"], ["X2", 11, "11'"]].forEach(t => t.forEach(v => panelNodes.push(geometryData.vertexOrigId.indexOf(v))));
+        const netGeo = new THREE.BufferGeometry(), netPos = new Float32Array(panelNodes.length * 3), netUv = new Float32Array(panelNodes.length * 2);
+        for (let i = 0; i < panelNodes.length; i += 3) {
+            const [a, b, c] = [0, 1, 2].map(k => verts[panelNodes[i + k]]);
+            const u = b.clone().sub(a), l = u.length(); u.normalize();
+            const w = c.clone().sub(a), x = w.dot(u), y = Math.sqrt(Math.max(0, w.lengthSq() - x * x));
+            netUv.set([0, 0, l / 1.2, 0, x / 1.2, y / 1.2], i * 2);
+        }
+        netGeo.setAttribute("position", new THREE.BufferAttribute(netPos, 3)); netGeo.setAttribute("uv", new THREE.BufferAttribute(netUv, 2));
+        const netCanvas = document.createElement("canvas"); netCanvas.width = netCanvas.height = 64;
+        const nc = netCanvas.getContext("2d"); nc.strokeStyle = "#fff"; nc.lineWidth = 5; nc.beginPath();
+        [[-32, 32, 32, 96], [0, 0, 64, 64], [32, -32, 96, 32], [-32, 32, 32, -32], [0, 64, 64, 0], [32, 96, 96, 32]].forEach(([a, b, c, d]) => { nc.moveTo(a, b); nc.lineTo(c, d); }); nc.stroke();
+        const netTex = new THREE.CanvasTexture(netCanvas); netTex.wrapS = netTex.wrapT = THREE.RepeatWrapping; netTex.anisotropy = 8;
+        const net = new THREE.Mesh(netGeo, new THREE.MeshBasicMaterial({ color: 0x59636b, map: netTex, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+        net.frustumCulled = false; scene.add(net);
 
         // Balloons
+        const UP = new THREE.Vector3(0, 1, 0);
         const renderBalloons = [];
         const balloonGeom = new THREE.SphereGeometry(0.8, 16, 16);
         balloonGeom.scale(1, 1.2, 1); 
 
-        const peaks = [2, 6, 7, 12, 17, 21, 22, 27]; 
         
         particles.forEach((p, idx) => {
             if ((p.role.includes("pyramid") || p.role.includes("vmast")) && !p.pinned) {
                 const bMesh = new THREE.Mesh(balloonGeom, balloonMat);
-                const stringGeo = new THREE.BufferGeometry();
+                const stringGeo = new THREE.BufferGeometry(); stringGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
                 const stringMesh = new THREE.Line(stringGeo, stringMat);
-                balloonGroup.add(bMesh); balloonGroup.add(stringMesh);
+                stringMesh.frustumCulled = false; balloonGroup.add(bMesh); balloonGroup.add(stringMesh);
                 
-                const isPeak = peaks.includes(idx);
-                const baseScaleFactor = isPeak ? 1.0 : 0.55; 
+                const baseScaleFactor = 0.8;
 
                 renderBalloons.push({ pIdx: idx, mesh: bMesh, string: stringMesh, baseScale: baseScaleFactor, phaseOffset: Math.random() * Math.PI * 2 });
             }
@@ -390,105 +457,27 @@ function initApp() {
         windGroup.visible = false; 
 
         // ==========================================
-        // 4. PHYSICS SIMULATION LOOP
+        // 4. TIME STEP (1/60 s, whatever the screen's refresh rate)
         // ==========================================
-        let prestressVal = 1.0;
-        let windVal = 0.0;
-        let time = 0;
+        let windVal = 0, time = 0, forceVisible = true;
+        const target = { tension: 1, slack: 0, wind: 0, lift: 0 };
 
-        function physicsStep() {
-            time += 0.05;
-            const sagFactor = 1.0 - prestressVal;
-            const isFloating = prestressVal < 0.5;
-            const floatIntensity = isFloating ? (0.5 - prestressVal) * 2.0 : 0; 
-            const windGust = (Math.sin(time * 1.5) * 0.3 + 0.7) * windVal; 
-
-            particles.forEach((p, i) => {
-                if (p.pinned) return;
-                
-                const restoreDir = new THREE.Vector3().subVectors(p.origPos, p.pos);
-                const stiffness = isFloating ? 0.005 : (0.02 * prestressVal); 
-                const restoreForce = restoreDir.multiplyScalar(stiffness);
-
-                const vx = (p.pos.x - p.oldPos.x) * 0.96; 
-                const vy = (p.pos.y - p.oldPos.y) * 0.96;
-                const vz = (p.pos.z - p.oldPos.z) * 0.96;
-                
-                p.oldPos.copy(p.pos);
-                
-                let netWindZ = 0;
-                if (windVal > 0) {
-                    const isCrossing = p.role === "crossing";
-                    const susceptibility = isCrossing ? (0.05 + 0.1 * sagFactor) : (0.01 + 0.05 * sagFactor);
-                    netWindZ = windGust * susceptibility;
-                    
-                    if (sagFactor > 0.1) {
-                        p.pos.x += Math.sin(time * 5.0 + i) * 0.02 * windVal * sagFactor;
-                        p.pos.y += Math.cos(time * 4.0 + i) * 0.01 * windVal * sagFactor;
-                    }
-                }
-                
-                p.pos.x += vx + restoreForce.x;
-                p.pos.z += vz + netWindZ + restoreForce.z; 
-                
-                let netY = -0.05; 
-                
-                const balloonData = renderBalloons.find(b => b.pIdx === i);
-                if (balloonData && sagFactor > 0.01) {
-                    netY += 0.06 * sagFactor * balloonData.baseScale; 
-                }
-
-                if (isFloating && balloonData) {
-                    const bobbing = Math.sin(time * 0.5 + balloonData.phaseOffset) * 0.02 * floatIntensity; 
-                    netY += bobbing;
-                }
-                
-                p.pos.y += vy + netY + restoreForce.y;
-                
-                if (p.pos.y < p.groundY) p.pos.y = p.groundY; 
-            });
-
-            for (let iter = 0; iter < 30; iter++) {
-                cableConstraints.forEach(c => {
-                    const p1 = particles[c.p1], p2 = particles[c.p2];
-                    const delta = new THREE.Vector3().subVectors(p2.pos, p1.pos);
-                    const dist = delta.length();
-                    
-                    let targetLength = c.origLength * (1.0 + sagFactor * 0.4); 
-                    
-                    if (dist > targetLength && dist > 0.001) {
-                        const diff = (dist - targetLength) / dist;
-                        const offset = delta.multiplyScalar(diff * 0.5);
-                        if (!p1.pinned) p1.pos.add(offset);
-                        if (!p2.pinned) p2.pos.sub(offset);
-                    }
-                });
-
-                rigidConstraints.forEach(c => {
-                    const p1 = particles[c.p1], p2 = particles[c.p2];
-                    const delta = new THREE.Vector3().subVectors(p2.pos, p1.pos);
-                    const dist = delta.length();
-                    if (dist > 0.001) {
-                        const diff = (dist - c.length) / dist;
-                        const offset = delta.multiplyScalar(diff * 0.5);
-                        if (!p1.pinned) p1.pos.add(offset);
-                        if (!p2.pinned) p2.pos.sub(offset);
-                    }
-                });
+        function tick() {
+            // the sliders are followed over about a second, as a turnbuckle would be let out
+            for (const k in target) {
+                const d = target[k] - structure.state[k];
+                structure.state[k] += Math.sign(d) * Math.min(Math.abs(d), 1 / 45);
             }
-            
+            for (let i = 0; i < structure.HZ / 60; i++) structure.step(floorAt);
+            time += 0.05;
             if (windVal > 0) {
                 windMat.opacity = 0.1 + (windVal * 0.4);
                 windParticles.forEach(wp => {
-                    wp.z += wp.speed * windVal * 3.0; 
-                    if (wp.z > 220) {
-                        wp.z = wp.resetZ;
-                        wp.x = -10 + Math.random() * 100;
-                        wp.y = 5 + Math.random() * 40;
-                    }
+                    wp.z += wp.speed * windVal * 3.0;
+                    if (wp.z > 220) { wp.z = wp.resetZ; wp.x = -10 + Math.random() * 100; wp.y = 5 + Math.random() * 40; }
                     const pts = wp.mesh.geometry.attributes.position.array;
                     pts[0] = wp.x; pts[1] = wp.y; pts[2] = wp.z;
-                    pts[3] = wp.x; pts[4] = wp.y; pts[5] = wp.z + (4 + windVal * 6); 
+                    pts[3] = wp.x; pts[4] = wp.y; pts[5] = wp.z + (4 + windVal * 6);
                     wp.mesh.geometry.attributes.position.needsUpdate = true;
                     wp.mesh.computeLineDistances();
                 });
@@ -496,110 +485,66 @@ function initApp() {
         }
 
         // ==========================================
-        // 5. UPDATE RENDERING MESHES 
+        // 5. DRAW THE CURRENT STATE
         // ==========================================
+        const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), p0 = new THREE.Vector3(), p1 = new THREE.Vector3();
+        const dir = new THREE.Vector3(), side = new THREE.Vector3(), size3 = new THREE.Vector3(), quat = new THREE.Quaternion(), mat = new THREE.Matrix4();
+        const Z = new THREE.Vector3(0, 0, 1), tint = new THREE.Color();
+        const bez = (out, t) => out.set(0, 0, 0).addScaledVector(A, (1 - t) * (1 - t)).addScaledVector(C, 2 * t * (1 - t)).addScaledVector(B, t * t);
+
         function updateVisuals() {
-            const sagFactor = 1.0 - prestressVal;
-            const isFloating = prestressVal < 0.5;
-            const floatIntensity = isFloating ? (0.5 - prestressVal) * 2.0 : 0;
-
-            const compDashedPositions = [];
-            
-            renderComps.forEach(rc => {
-                const v1 = particles[rc.p1].pos, v2 = particles[rc.p2].pos;
-                rc.mesh.geometry.dispose();
-                rc.mesh.geometry = new THREE.TubeGeometry(new THREE.LineCurve3(v1, v2), 1, rc.mesh.geometry.parameters.radius, 8, false);
-
-                if (rc.arr1 && rc.arr2) {
-                    const dir = new THREE.Vector3().subVectors(v2, v1).normalize();
-                    let perp = new THREE.Vector3(0,1,0).cross(dir);
-                    if (perp.lengthSq() < 0.001) perp = new THREE.Vector3(1,0,0).cross(dir);
-                    perp.normalize().multiplyScalar(0.4); 
-
-                    const pA = v1.clone().lerp(v2, 0.25).add(perp);
-                    const pMid = v1.clone().lerp(v2, 0.50).add(perp);
-                    const pB = v1.clone().lerp(v2, 0.75).add(perp);
-
-                    compDashedPositions.push(pA.x, pA.y, pA.z, pMid.x, pMid.y, pMid.z);
-                    compDashedPositions.push(pMid.x, pMid.y, pMid.z, pB.x, pB.y, pB.z);
-
-                    rc.arr1.position.copy(pA.clone().lerp(pMid, 0.5)); 
-                    rc.arr1.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), dir);
-                    rc.arr2.position.copy(pMid.clone().lerp(pB, 0.5)); 
-                    rc.arr2.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), dir.clone().negate());
+            particles.forEach((p, i) => p.pos.set(structure.pos[i * 3], structure.pos[i * 3 + 1], structure.pos[i * 3 + 2]));
+            let nRod = 0, nArrow = 0;
+            const rod = (from, to, r) => {
+                dir.subVectors(to, from); const l = dir.length() || 1e-6; dir.divideScalar(l);
+                mat.compose(p0.clone().lerp(to, 0.5), quat.setFromUnitVectors(Z, dir), size3.set(r, r, l));
+                rods.setMatrixAt(nRod, mat); rods.setColorAt(nRod++, tint);
+            };
+            structure.members.forEach(m => {
+                A.copy(particles[m.a].pos); B.copy(particles[m.b].pos);
+                const f = Math.abs(m.force), loose = m.cable && f < 0.05;
+                if (forceVisible) tint.copy(loose ? LOOSE : m.force < 0 ? PUSH : PULL); else tint.copy(m.cable ? CABLE : BAR);
+                const r = !forceVisible ? (m.cable ? 0.045 : isMast(m) ? 0.26 : 0.16)
+                    : m.cable ? 0.03 + 0.016 * Math.sqrt(f) : 0.1 + 0.032 * Math.sqrt(f);
+                const chord = A.distanceTo(B), spare = m.cable ? m.now - chord : 0;
+                C.lerpVectors(A, B, 0.5);
+                if (spare > 0.005) {                             // hangs in a curve about as long as the cable
+                    const sag = Math.sqrt(0.375 * chord * spare);
+                    dir.subVectors(B, A).normalize(); side.set(0, -1, windVal * windVal * 0.8); side.addScaledVector(dir, -side.dot(dir));
+                    if (side.lengthSq() > 1e-4) C.addScaledVector(side.normalize(), 2 * sag);
+                    for (let i = 0; i < SEGMENTS; i++) { bez(p0, i / SEGMENTS); bez(p1, (i + 1) / SEGMENTS); rod(p0, p1, r); }
+                } else { p0.copy(A); rod(p0, B, r); }
+                if (forceVisible && !loose && chord > 1.5) {
+                    // pushed: the arrows face each other; pulled: they point apart
+                    dir.subVectors(B, A).normalize();
+                    const s = Math.min(1.1, 0.4 + 0.07 * Math.sqrt(f)), pull = m.force > 0;
+                    [[0.4, pull ? -1 : 1], [0.6, pull ? 1 : -1]].forEach(([t, way]) => {
+                        side.copy(dir).multiplyScalar(way);
+                        mat.compose(bez(p1, t), quat.setFromUnitVectors(Z, side), size3.set(s, s, s));
+                        arrows.setMatrixAt(nArrow, mat); arrows.setColorAt(nArrow++, tint);
+                    });
                 }
             });
+            rods.count = nRod; arrows.count = nArrow;
+            [rods, arrows].forEach(o => { o.instanceMatrix.needsUpdate = true; o.instanceColor.needsUpdate = true; });
 
-            if (compDashedPositions.length > 0) {
-                compLinesGeo.setAttribute("position", new THREE.Float32BufferAttribute(compDashedPositions, 3));
-                compLinesMesh.computeLineDistances();
+            if (net.visible) {
+                panelNodes.forEach((v, i) => { const p = particles[v].pos; netPos[i * 3] = p.x; netPos[i * 3 + 1] = p.y; netPos[i * 3 + 2] = p.z; });
+                netGeo.attributes.position.needsUpdate = true;
             }
 
-            const posT = [];
-            renderCables.forEach((rc, idx) => {
-                const A = particles[rc.p1].pos, B = particles[rc.p2].pos;
-                
-                const mid = new THREE.Vector3().lerpVectors(A, B, 0.5);
-                const sagDist = cableConstraints[idx].origLength * 0.15 * sagFactor; 
-                const windBowDist = cableConstraints[idx].origLength * 0.1 * windVal * sagFactor;
-                
-                const C = new THREE.Vector3(mid.x, mid.y - sagDist, mid.z + windBowDist);
-                const curve = new THREE.QuadraticBezierCurve3(A, C, B);
-                const pts = curve.getPoints(segmentsPerCable);
-                
-                for(let i=0; i<segmentsPerCable; i++) {
-                    posT.push(pts[i].x, pts[i].y, pts[i].z, pts[i+1].x, pts[i+1].y, pts[i+1].z);
-                }
-
-                if (rc.arr1 && rc.arr2) {
-                    const p1 = curve.getPoint(0.40); const t1 = curve.getTangent(0.40).normalize();
-                    const p2 = curve.getPoint(0.60); const t2 = curve.getTangent(0.60).normalize();
-                    
-                    rc.arr1.position.copy(p1); rc.arr1.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), t1.clone().negate());
-                    rc.arr2.position.copy(p2); rc.arr2.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), t2);
-                    
-                    const scale = 0.2 + 0.8 * prestressVal;
-                    rc.arr1.scale.set(scale, scale, scale);
-                    rc.arr2.scale.set(scale, scale, scale);
-                }
-            });
-            tenGeo.setAttribute("position", new THREE.Float32BufferAttribute(posT, 3));
-
-            renderBalloons.forEach(rb => {
-                if (prestressVal > 0.95) {
-                    rb.mesh.visible = false;
-                    rb.string.visible = false;
-                } else {
-                    rb.mesh.visible = true;
-                    rb.string.visible = true;
-                    
-                    const anchorPos = particles[rb.pIdx].pos;
-                    const floatHeight = (4 * rb.baseScale) + (sagFactor * 8); 
-                    
-                    const windSwayZ = windVal * 15.0 * sagFactor; 
-                    const windFlutterX = Math.sin(time * 3.0 + rb.pIdx) * windVal * 2.0 * sagFactor;
-                    
-                    const swayX = Math.sin(time * 0.4 + rb.phaseOffset) * (1.0 + floatIntensity * 3.0) * sagFactor + windFlutterX;
-                    const swayZ = Math.cos(time * 0.3 + rb.phaseOffset) * (1.0 + floatIntensity * 3.0) * sagFactor;
-                    
-                    const balloonPos = new THREE.Vector3(anchorPos.x + swayX, anchorPos.y + floatHeight, anchorPos.z + swayZ + windSwayZ);
-                    rb.mesh.position.copy(balloonPos);
-                    
-                    const bScale = rb.baseScale * (0.6 + (sagFactor * 1.5));
-                    rb.mesh.scale.set(bScale, bScale * 1.2, bScale);
-                    
-                    const stringVec = new THREE.Vector3().subVectors(balloonPos, anchorPos).normalize();
-                    const upVec = new THREE.Vector3(0, 1, 0);
-                    const quaternion = new THREE.Quaternion().setFromUnitVectors(upVec, stringVec);
-                    rb.mesh.setRotationFromQuaternion(quaternion);
-                    
-                    const balloonBottom = balloonPos.clone().add(stringVec.clone().multiplyScalar(-bScale * 1.2));
-                    
-                    rb.string.geometry.setAttribute("position", new THREE.Float32BufferAttribute([
-                        anchorPos.x, anchorPos.y, anchorPos.z,
-                        balloonBottom.x, balloonBottom.y, balloonBottom.z
-                    ], 3));
-                }
+            const lift = structure.state.lift, wind = structure.state.wind;
+            balloonGroup.visible = lift > 0.01;
+            if (balloonGroup.visible) renderBalloons.forEach(rb => {
+                const anchor = particles[rb.pIdx].pos, r = rb.baseScale * 1.9 * Math.cbrt(lift);      // volume grows with lift
+                const lean = wind * wind * 0.9 + 0.05 * Math.sin(time * 0.4 + rb.phaseOffset);
+                dir.set(0.05 * Math.cos(time * 0.3 + rb.phaseOffset), 1, lean).normalize();
+                rb.mesh.position.copy(anchor).addScaledVector(dir, 6);
+                rb.mesh.scale.setScalar(r);
+                rb.mesh.quaternion.setFromUnitVectors(UP, dir);
+                const q = rb.string.geometry.attributes.position;
+                p1.copy(rb.mesh.position).addScaledVector(dir, -r * 0.96);
+                q.setXYZ(0, anchor.x, anchor.y, anchor.z); q.setXYZ(1, p1.x, p1.y, p1.z); q.needsUpdate = true;
             });
 
             // Update Labels
@@ -613,7 +558,7 @@ function initApp() {
                 else {
                     const x = (pos.x * 0.5 + 0.5) * cw;
                     const y = (pos.y * -0.5 + 0.5) * ch;
-                    ld.element.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
+                    ld.element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -115%)`;
                     ld.element.style.opacity = labelsVisible ? '1' : '0';
                 }
             });
@@ -688,6 +633,16 @@ function initApp() {
         addPlaneWireframe(meshVert, upX1 - upX0, vertH);
         makeFlatPlane(upX0, upX1, upZ0 - (upZ1 - upZ0), upZ0, geometryData.groundLowerZ);
 
+        // the ground steps down towards the canal at the retaining wall
+        function floorAt(z) { return z < upZ0 ? geometryData.groundLowerZ : geometryData.groundUpperZ; }
+
+        // folded-paper people on the bridge, for scale
+        const people = new THREE.Group(); scene.add(people);
+        [["pocket", 35, 168.6, 0.4], ["walker", 57.5, 162.3, 1.9], ["family", 5, 164, 0.8]].forEach(([name, x, z, turn]) => {
+            const p = PaperPeople.mesh(THREE, name, turn);
+            p.position.set(x, WALKWAY_HEIGHT + 0.03, z); p.scale.setScalar(1 / METRES); p.userData.name = name; p.userData.base = turn; people.add(p);
+        });
+
         const labelData = [];
         const nodeGeo = new THREE.SphereGeometry(0.12, 12, 12), crossGeo = new THREE.SphereGeometry(0.22, 14, 14);
         particles.forEach((p, idx) => {
@@ -721,7 +676,7 @@ function initApp() {
             constructor(type) {
                 this.type = type; 
                 const color = type === 'gull' ? 0x6a7b8c : 0x2b4f6e; 
-                this.mesh = new THREE.Mesh(baseBirdGeo.clone(), new THREE.MeshLambertMaterial({ color: color, side: THREE.DoubleSide, flatShading: true }));
+                this.mesh = new THREE.Mesh(baseBirdGeo.clone(), new THREE.MeshLambertMaterial({ color: color, side: THREE.DoubleSide }));
                 this.baseScale = type === 'gull' ? 0.25 : 0.6;
                 this.mesh.scale.set(this.baseScale, this.baseScale, this.baseScale); 
                 this.velocity = new THREE.Vector3(); this.acceleration = new THREE.Vector3(); this.flapPhase = Math.random() * Math.PI * 2; 
@@ -870,71 +825,85 @@ function initApp() {
         const groundBirds = [];
         const groundPoints = [ new THREE.Vector3(12, WALKWAY_HEIGHT + 0.1, 161), new THREE.Vector3(39, WALKWAY_HEIGHT + 0.1, 167), new THREE.Vector3(62, WALKWAY_HEIGHT + 0.1, 162) ];
         groundPoints.forEach(pos => {
-            const bMesh = new THREE.Mesh(baseBirdGeo.clone(), new THREE.MeshLambertMaterial({ color: 0x111111, flatShading: true }));
+            const bMesh = new THREE.Mesh(baseBirdGeo.clone(), new THREE.MeshLambertMaterial({ color: 0x111111 }));
             bMesh.scale.set(0.4, 0.4, 0.4); bMesh.position.copy(pos); bMesh.rotation.y = Math.random() * Math.PI * 2; birdGroup.add(bMesh);
             groundBirds.push({ mesh: bMesh, timer: Math.random() * 100, isPecking: false, targetYRot: bMesh.rotation.y });
         });
 
-        const box = new THREE.Box3().setFromPoints(verts);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3()).length();
-        camera.position.copy(center).add(new THREE.Vector3(size * 0.55, size * 0.4, size * 0.55));
-        controls.target.copy(center);
+        // stand back far enough to see the whole structure, on any screen shape
+        const center = new THREE.Box3().setFromPoints(verts).getCenter(new THREE.Vector3());
+        const viewDir = new THREE.Vector3(0.55, 0.4, 0.55).normalize();
+        let viewMoved = false;
+        controls.addEventListener("start", () => { viewMoved = true; });
+        function fitView() {
+            const v = new THREE.Vector3(), aim = center.clone();
+            for (let pass = 0; pass < 4; pass++) {
+                let lo = 40, hi = 600;
+                for (let i = 0; i < 20; i++) {
+                    const d = (lo + hi) / 2;
+                    camera.position.copy(aim).addScaledVector(viewDir, d); camera.lookAt(aim); camera.updateMatrixWorld();
+                    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+                    verts.forEach(p => { v.copy(p).project(camera); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); });
+                    if (Math.max(-x0, x1, -y0, y1) > 0.86) lo = d; else hi = d;
+                    if (i === 19) {                              // centre the drawing in the frame
+                        const t = Math.tan(camera.fov * Math.PI / 360) * d;
+                        aim.addScaledVector(v.set(1, 0, 0).applyQuaternion(camera.quaternion), (x0 + x1) / 2 * t * camera.aspect);
+                        aim.addScaledVector(v.set(0, 1, 0).applyQuaternion(camera.quaternion), (y0 + y1) / 2 * t);
+                    }
+                }
+            }
+            controls.target.copy(aim); controls.update();
+        }
+        fitView();
 
         // ==========================================
         // 7. UI CONTROLS 
         // ==========================================
         let labelsVisible = true;
         document.getElementById("labelToggle").addEventListener("click", (e) => {
-            labelsVisible = !labelsVisible; e.target.classList.toggle("active", labelsVisible);
+            labelsVisible = !labelsVisible; e.target.classList.toggle("active", labelsVisible); e.target.setAttribute("aria-pressed", labelsVisible);
         });
 
-        let forceVisible = true;
         document.getElementById("arrowToggle").addEventListener("click", (e) => {
-            forceVisible = !forceVisible; forceGroup.visible = forceVisible;
-            renderCables.forEach(rc => { if(rc.arr1) { rc.arr1.visible = forceVisible; rc.arr2.visible = forceVisible; } });
-            e.target.classList.toggle("active", forceVisible);
+            forceVisible = !forceVisible; e.target.classList.toggle("active", forceVisible); e.target.setAttribute("aria-pressed", forceVisible);
+        });
+        document.getElementById("meshToggle").addEventListener("click", (e) => {
+            net.visible = !net.visible; e.target.classList.toggle("active", net.visible); e.target.setAttribute("aria-pressed", net.visible);
         });
 
         document.getElementById("birdToggle").addEventListener("click", (e) => {
-            birdGroup.visible = !birdGroup.visible; e.currentTarget.classList.toggle("active", birdGroup.visible);
+            birdGroup.visible = !birdGroup.visible; e.currentTarget.classList.toggle("active", birdGroup.visible); e.currentTarget.setAttribute("aria-pressed", birdGroup.visible);
         });
         
+        // read from the calculation, not from the slider positions
         function updateStatus() {
-            if (windVal > 0.5 && prestressVal < 0.5) {
-                statusText.className = "wind-text";
-                statusText.innerText = "Status: Extreme Wind & Low Tension - Severe Flutter & Drift";
-            } else if (windVal > 0.7) {
-                statusText.className = "wind-text";
-                statusText.innerText = "Status: Gale Warning - Ecosystem Disrupted";
-            } else if (prestressVal >= 0.95) {
-                statusText.className = "safe-text";
-                statusText.innerText = "Status: 100% Prestress - Structure Rigid & Stable";
-            } else if (prestressVal >= 0.5) {
-                statusText.className = "warning-text";
-                statusText.innerText = "Status: Tension Reduced - Gravity Pulling, Balloons Assisting";
-            } else {
-                statusText.className = "danger-text";
-                statusText.innerText = "Status: Floating Mechanism Active - Stiffness Lost";
-            }
+            const cables = structure.members.filter(m => m.cable), tight = cables.filter(m => m.force >= 0.05).length;
+            let shift = 0;
+            particles.forEach(p => { shift = Math.max(shift, p.pos.distanceTo(p.origPos) * METRES); });
+            const low = particles.some(p => !p.pinned && p.role.startsWith("pyramid") && p.pos.y < floorAt(p.pos.z) + 0.3);
+            const [cls, word] = low ? ["danger-text", "A tetrahedron is on the ground"]
+                : shift > 1 ? ["danger-text", "The shape is lost"]
+                : shift > 0.15 ? ["warning-text", "The shape is giving way"]
+                : ["safe-text", "Held up by cable tension"];
+            const text = `${word} \u00b7 ${tight} of ${cables.length} cables tight \u00b7 largest shift about ${shift.toFixed(1)} m`;
+            if (statusText.textContent !== text) { statusText.className = cls; statusText.textContent = text; }
         }
 
-        document.getElementById("prestressSlider").addEventListener("input", (e) => { 
-            prestressVal = parseInt(e.target.value) / 100;
-            const looseColor = new THREE.Color(0x7a7a7a); const tightColor = new THREE.Color(0xc1442d);
-            const matColor = looseColor.clone().lerp(tightColor, prestressVal);
-            lineTenMat.color.copy(matColor);
-            matTenArrow.color.copy(matColor);
-            
-            document.getElementById("val-prestress").innerText = e.target.value + "%";
-            updateStatus();
+        // upper part of the slider takes the prestress out, the last part lets the cables out
+        const LET_OUT = 40;
+        document.getElementById("prestressSlider").addEventListener("input", (e) => {
+            const v = +e.target.value;
+            target.tension = Math.max(0, (v - LET_OUT) / (100 - LET_OUT)); target.slack = Math.max(0, 1 - v / LET_OUT);
+            document.getElementById("val-prestress").textContent = v >= LET_OUT ? Math.round(target.tension * 100) + "%" : `slack ${(target.slack * 6).toFixed(1)}%`;
         });
-
-        document.getElementById("windSlider").addEventListener("input", (e) => { 
-            windVal = parseInt(e.target.value) / 100;
-            document.getElementById("val-wind").innerText = e.target.value + "%";
+        document.getElementById("windSlider").addEventListener("input", (e) => {
+            target.wind = windVal = e.target.value / 100;
+            document.getElementById("val-wind").textContent = e.target.value + "%";
             windGroup.visible = windVal > 0;
-            updateStatus();
+        });
+        document.getElementById("liftSlider").addEventListener("input", (e) => {
+            target.lift = e.target.value / 100;
+            document.getElementById("val-lift").textContent = e.target.value + "%";
         });
 
         window.addEventListener("resize", () => { 
@@ -942,23 +911,19 @@ function initApp() {
             h = container.clientHeight; 
             camera.aspect = w / h; 
             camera.updateProjectionMatrix(); 
-            renderer.setSize(w, h); 
+            renderer.setSize(w, h);
+            if (!viewMoved) fitView();
         });
-        
-        for(let i=0; i<50; i++) physicsStep();
-        updateVisuals();
+
+        updateVisuals(); updateStatus();
         document.getElementById("loading").style.display = "none";
 
         // ==========================================
         // 8. RENDER LOOP
         // ==========================================
-        function animate() {
-            requestAnimationFrame(animate);
-            physicsStep(); 
-            updateVisuals();
-            
-            flyingBirds.forEach(b => b.update(flyingBirds)); 
-            
+        function stepBirds() {
+            flyingBirds.forEach(b => b.update(flyingBirds));
+
             groundBirds.forEach(gb => {
                 gb.timer--;
                 if (gb.timer <= 0) {
@@ -975,14 +940,27 @@ function initApp() {
                 }
             });
 
+        }
+
+        let last = performance.now(), owed = 0, frame = 0;
+        function animate(now) {
+            requestAnimationFrame(animate);
+            owed = Math.min(owed + Math.max(0, now - last) / 1000, 3 / 60); last = now;
+            for (; owed >= 1 / 60 - 1e-4; owed -= 1 / 60) { tick(); stepBirds(); }
+            updateVisuals();
+            if (frame++ % 12 === 0) updateStatus();
+            people.children.forEach(p => {
+                const turn = PaperPeople.facing(p.userData.name, p.userData.base, Math.atan2(camera.position.x - p.position.x, camera.position.z - p.position.z));
+                if (Math.abs(turn - p.userData.turn) > 0.004) p.userData.face(turn);
+            });
             controls.update();
             renderer.render(scene, camera);
         }
-        animate();
+        requestAnimationFrame(animate);
 
     } catch (e) {
         console.error("Initialization error:", e);
-        document.getElementById("loading").innerHTML = "Error loading simulation. See console.";
+        document.getElementById("loading").innerHTML = "The simulation could not start.";
     }
 }
 </script>
