@@ -365,9 +365,63 @@ test('Smooth opens from local assets and defers Ink, and its packed model stays 
   });
   const lobby = registered('smooth-entrance.glb');
   assert.equal(lobby.gl.asset.extras.sha256, createHash('sha256').update(model).digest('hex'));
-  assert.deepEqual(lobby.meshes.map(m=>m.userData.piece), [1]);
+  assert.deepEqual(lobby.meshes.map(m=>m.userData.piece ?? m.userData.layer), [1, 'ground']);
   assert.ok(packed.length + read(url+'/smooth-entrance.glb').length < 3_500_000);
   assert.ok(registered('smooth-detail.glb').meshes.every(m=>!m.geometry.index));
+});
+
+test('The land meets the street, the plateau and 45 falling steps, and stays out of the building', () => {
+  const [lobby, land] = registered('smooth-entrance.glb').meshes;
+  const body = registered('museum-smooth-web.glb.gz').meshes;
+  // Height of the topmost upward face at a point, below an optional ceiling.
+  const above = ({geometry:g}, low=-99, high=99) => {
+    const p = g.attributes.position.array, I = g.index.array, faces = [];
+    for (let i=0;i<I.length;i+=3) {
+      const [a,b,c] = [I[i],I[i+1],I[i+2]].map(k => [p[3*k],p[3*k+1],p[3*k+2]]);
+      const n = (b[2]-a[2])*(c[0]-a[0]) - (b[0]-a[0])*(c[2]-a[2]);
+      if (n > 1e-9 && Math.max(a[1],b[1],c[1]) > low && Math.min(a[1],b[1],c[1]) < high) faces.push([a,b,c,n]);
+    }
+    return (x,north) => {
+      let best;
+      for (const [a,b,c,n] of faces) {
+        const dx = x-a[0], dz = -north-a[2];
+        const u = (dz*(c[0]-a[0])-dx*(c[2]-a[2]))/n, v = (dx*(b[2]-a[2])-dz*(b[0]-a[0]))/n;
+        if (u < -1e-7 || v < -1e-7 || u+v > 1+1e-7) continue;
+        const y = a[1]+u*(b[1]-a[1])+v*(c[1]-a[1]);
+        if (best === undefined || y > best) best = y;
+      }
+      return best;
+    };
+  };
+  const at = above(land);
+  // PDF 35: the marks beside the building, +5.62 and, on the street, 0.00.
+  for (const [x,north] of [[-43.5,-14.5],[-20,-48],[23,-31.5]]) assert.ok(Math.abs(at(x,north)-5.62) < .02, String([x,north]));
+  for (const [x,north] of [[33,-18],[46,0],[48,40]]) assert.ok(Math.abs(at(x,north)) < .001, String([x,north]));
+  // PDF 214, 215: contours of the plaza, then one eighth of a metre at each riser.
+  for (const [x,north,z] of [[-48.3,2.5,5.5],[-46,28,5.25],[-42,40,5]]) assert.ok(Math.abs(at(x,north)-z) < .03, String([x,north]));
+  const levels = [];
+  for (let x=-19; x<42; x+=.05) {
+    const z = at(x,36);
+    if (!levels.length || Math.abs(levels.at(-1)-z) > .01) levels.push(z);
+  }
+  assert.equal(levels.length, 45);
+  for (let i=1;i<levels.length;i++) assert.ok(Math.abs(levels[i-1]-levels[i]-5.62/45) < .001);
+  assert.ok(Math.abs(levels.at(-1)) < .001);
+  // Open over both floors: neither E0 nor E1 lies buried, and the loose entrance panels are gone.
+  const p = land.geometry.attributes.position.array;
+  const floor = above(lobby,5.6,5.64), lowest = above(body.find(m=>m.userData.piece === 0),-.01,.01), top = above(lobby);
+  let probes = 0;
+  for (let x=-41;x<42;x+=1.5) for (let north=-43;north<33;north+=1.5) {
+    // Both floors lie here and 5 cm to each side: the joint at the edge itself is not a covering.
+    if ([[0,0],[.05,0],[-.05,0],[0,.05],[0,-.05]].some(([a,b]) =>
+      floor(x+a,north+b) === undefined || lowest(x+a,north+b) === undefined)) continue;
+    const z = at(x,north);
+    assert.ok(z === undefined || z < -.69, `land at +${z} over ${[x,north]}`);
+    probes++;
+  }
+  assert.ok(probes > 1000);
+  for (const [x,north] of [[-24.5,26],[-35,5.2]]) assert.ok(Math.abs(top(x,north)-5.62) < .001);
+  assert.ok(p.length*4 < 60_000 && Math.min(...p.filter((_,i)=>i%3===1)) < -1.5);
 });
 
 test('Smooth detail and exposed cuts belong to the current registered museum', () => {

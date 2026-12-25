@@ -10,7 +10,7 @@ The source is scene 01 of `Museum-E0-Roof.blend`. World coordinates in metres ar
 
 The promenade includes E0 and Z0. It omits the same four extensions (89–92) hidden in the opening Smooth view. Walls controls the outer walls, roof and atrium light. The exhibition installations and a complete glazed facade are outside the model. Six constant-section cores and shafts separate at the storey elevations. Each ramp, Twist and stair moves as a unit. The 9 m spacing in Exploded is a display setting.
 
-The web copy omits the curved entrance glazing fused to the E1 deck. The two side returns remain. PDF p. 35 shows the revolving doors. Sections on pp. 44 and 47 and the exterior view on p. 501 support treating this as a glazed enclosure. The path passes through the southern door centre and bends to clear the core before the lift. On E8 it passes north of the east core, following the opening on p. 43.
+The web copy omits the curved entrance glazing fused to the E1 deck, and its two side returns, which stood on as loose panels (glass on p. 35, no wall in the photograph on p. 501). The two pits of about 0.4 m² at the ends of that glazing are filled; the floor is whole there on p. 35. PDF p. 35 shows the revolving doors. Sections on pp. 44 and 47 and the exterior view on p. 501 support treating this as a glazed enclosure. The path passes through the southern door centre and bends to clear the core before the lift. On E8 it passes north of the east core, following the opening on p. 43.
 
 ## Selective edges
 
@@ -101,6 +101,21 @@ The edge pieces beside the Legend ramp (22, 30, 41, 52, 64) had the same fault. 
 - **E3–E6, under the twist:** pp. 38–41 draw the twist there and no floor. The cut line lies inside the solid twist, about where p. 39 has its dashed edge. The slab stays under the foot of the facade stair, where the Collection walk steps off. On E3 this is at lobes B–A.
 - **E3, lobes C–B:** the floor ends at the edge of the Legend ramp (p. 38). Section 57 shows a thin lip of about 1 m beyond that edge; it is not modelled.
 - **Repairs:** the twists of E4–E6 had a 0.7 m notch where an earlier floor cut had opened the storey above; it is filled from E3's twist. E3's twist is trimmed flush with the closed wall.
+
+## Land
+
+The building stands on a close rectangular base, like the physical model's. `works/mercedes-model/tools/build_ground.py` makes it; it travels in `smooth-entrance.glb` as the node `Ground` (98 KB), so the page asks for no further file. `smooth.js` places it beside the storeys: it is no floor of the walk, it stays put in Exploded, and Walls does not hide it.
+
+Read from the book, in model metres:
+
+- **Registration:** the site plan (p. 214) and the staircase drawing (p. 215) are laid on the museum's outline together. The outline points miss by 0.3 m on average, 0.7 m at most.
+- **Plateau:** +5.62 on the south and west (p. 35). It falls gently north-west along the 0.25 m contours of p. 214; the +5.50 line meets the +5.48 mark at the entrance.
+- **Grand staircase:** the 45 risers of p. 215, traced line by line (0.08 m rms). Its section gives 58.50 m in treads of about 1.30 m; 45 risers of 0.125 m take +5.62 to ±0.00. The label at its foot is blurred; the count, the +0.00 mark on the street side (p. 35) and the elevation (p. 129) give ±0.00.
+- **Retaining wall:** the line beside the ramp on p. 35, then south along the edge of the planting on p. 214. The two pages differ by about 1.5 m there; p. 35 is the vector drawing and is followed.
+
+Chosen, not read: the size of the base (104 × 100 m), its depth and square edge, the line where the plateau begins to fall in the west, and level treads (the drawn ones fall 2.2 %). Left out: trees and their islands, the arena, the delivery ramp, roads and paving.
+
+The land takes a soft outline shadow of the building in place of the three lamps' large cast shadows. The opening view gives up at most an eighth of the building's size to bring the base in; on a phone its corners run off the edges.
 
 ## Light
 

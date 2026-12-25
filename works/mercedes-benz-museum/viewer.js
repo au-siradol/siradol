@@ -674,8 +674,23 @@ export function promenade(C) {
     const bounds = new THREE.Box3(), dy = new THREE.Vector3(0, up.y, axoDir.y);
     extents.forEach((b, L) => bounds.union(b.clone().translate(dy.clone().multiplyScalar(off(L, e)))));
     const centre = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
+    let height = 1.12 * Math.max(size.y, size.x / persp.aspect);
+    // The land round the building comes into view as far as the building gives up an eighth of its
+    // size for it: all of it on a wide window, with its corners off the edges on a phone.
+    const land = studio?.land?.geometry.attributes.position;
+    if (land) {
+      const all = bounds.clone(), p = new THREE.Vector3();
+      for (let i = 0; i < land.count; i++) {
+        p.fromBufferAttribute(land, i);
+        all.expandByPoint(p.set(p.dot(right), p.dot(up), p.dot(axoDir)));
+      }
+      const whole = all.getSize(new THREE.Vector3());
+      const wide = Math.max(height, 1.05 * Math.max(whole.y, whole.x / persp.aspect));
+      const near = Math.min(wide, height * 1.14);
+      if (wide > height) centre.lerp(all.getCenter(p), (near - height) / (wide - height));
+      height = near;
+    }
     const tgt = right.multiplyScalar(centre.x).addScaledVector(up, centre.y).addScaledVector(axoDir, centre.z);
-    const height = 1.12 * Math.max(size.y, size.x / persp.aspect);
     return { pos: tgt.clone().addScaledVector(axoDir, size.length() * 2), tgt, zoom: 2 / height, ortho: true };
   }
   let boxes = null;                                                  // [box, level]: each level's pieces
