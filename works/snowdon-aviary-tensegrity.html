@@ -255,15 +255,17 @@ function initApp() {
             "groundLowerZ": -2.37 
         };
 
-        // Hangers from the V-mast heads to the lower corners of the tetrahedra. They were missing from the
-        // traced data, and without them nothing holds the tetrahedra up. Read from the axonometric drawing
-        // by Cedric Price's office; which corner is which numbered node is our reading.
+        // Hangers from the V-mast heads to the two nearer lower corners of each tetrahedron. They were missing
+        // from the traced data, and without them nothing holds the tetrahedra up. Sources: engineer's sketch on
+        // F. J. Samuely and Partners paper (tetrahedra tied to the ground and to the buttress heads) and the
+        // contract section 31/35 of 26 June 1962; corners matched to node numbers on the plan of the rigid end members.
         [[7, 1], [7, 5], [8, 9], [8, 10]].forEach(([a, b]) => ["", "'"].forEach(q => {
             const at = v => geometryData.vertexOrigId.indexOf(q ? v + q : v) + 1;
             geometryData.edges.push([at(a), at(b)]); geometryData.edgeKind.push("tension");
         }));
-        // drawing units to metres: the model is 96.3 units long, the aviary 150 ft (Historic England)
-        const METRES = 45.7 / 96.3;
+        // drawing units to metres: 96.3 units from tip to tip, about 195 ft on the scale bar of the side elevation.
+        // The often quoted 150 ft is close to the distance between the ground anchors. Heights give the same scale.
+        const METRES = 195 * 0.3048 / 96.3;
 
         const WALKWAY_HEIGHT = 5.17;
         const ROLE_COLORS = { pyramidA: 0x2b4f6e, pyramidB: 0x416086, vmast: 0x2b4f6e, groundLow: 0xc1442d, groundUpper: 0xc1442d, crossing: 0x111111 };
