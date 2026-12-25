@@ -1,7 +1,7 @@
 /* The page: six steps from digging to living in it. The ground and the forces are in sim.js, the skin in surface.js, the looks in materials.js. */
 (() => {
 'use strict';
-const E = EarthSim, { NX, NY, NZ, G, CELL, LAY, CX, SOILS, MOULDS } = E, $ = id => document.getElementById(id);
+const E = EarthSim, { NX, NY, NZ, G, CELL, LAY, CX, EARTH, MOULDS } = E, $ = id => document.getElementById(id);
 const canvas = $('view'), LOW = matchMedia('(pointer: coarse)').matches;
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); } catch (e) { $('note').textContent = 'This study needs WebGL, which this browser does not offer.'; $('wait').remove(); return; }
@@ -33,7 +33,7 @@ function refresh(budget) {                       // as many changed pieces as fi
     d[k] = 0; any = true; if (turn & 1) remesh(castMesh, sim.c, k, true); else remesh(earthMesh, sim.s, k);
     if (performance.now() > end) break;
   }
-  if (any) { shade(); if (cut.on) drawCap(); }
+  if (any) shade();
   return any;
 }
 const settled = () => !sim.dirtyS.includes(1) && !sim.dirtyC.includes(1);
@@ -41,19 +41,23 @@ let dirty = true; const wake = () => { dirty = true; }, shade = () => { renderer
 
 // steel
 const bars = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 5, 1, true), new THREE.MeshStandardMaterial({ color: 0x6a4a3c, roughness: 0.8 }), 16000); bars.count = 0; bars.frustumCulled = false; bars.castShadow = true; scene.add(bars);
-let drawnBars = null;
+let drawnBars = null, barsAll = 0, rise = null;
 function drawBars() {
   if (drawnBars === sim.rebar) return; drawnBars = sim.rebar;
   const r = sim.rebar || [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), mx = new THREE.Matrix4(); let n = 0;
   for (let i = 0; i < r.length && n < 16000; i += 6) { const a = metre(r[i], r[i + 1], r[i + 2]), b = metre(r[i + 3], r[i + 4], r[i + 5]), d = b.clone().sub(a), l = d.length(); bars.setMatrixAt(n++, mx.compose(a.add(b).multiplyScalar(0.5), q.setFromUnitVectors(up, d.divideScalar(l)), new THREE.Vector3(0.014, l, 0.014))); }
-  bars.count = n; bars.instanceMatrix.needsUpdate = true; shade();
+  barsAll = n; bars.count = rise ? 0 : n; bars.instanceMatrix.needsUpdate = true; shade();
+}
+function growBars(dt) {                          // lower mat, cages, upper mat: about a second each
+  rise.t += dt; const k = Math.min(2, Math.floor(rise.t / 1.1)), from = k ? sim.tiers[k - 1] : 0, f = Math.min(1, (rise.t - k * 1.1) / 1.0);
+  bars.count = Math.min(barsAll, Math.round(from + (sim.tiers[k] - from) * f)); shade(); if (rise.t >= 3.2) { rise = null; bars.count = barsAll; paint(); }
 }
 // the heap beside the block holds what came out of the mould
 const heap = new THREE.Mesh(new THREE.BufferGeometry(), M.heap); heap.castShadow = heap.receiveShadow = true; scene.add(heap); let drawnHeap = '';
 function drawHeap() {
-  const key = sim.soil + Math.round(sim.heap * 4); if (key === drawnHeap) return; drawnHeap = key;
+  const key = `${Math.round(sim.heap * 4)}`; if (key === drawnHeap) return; drawnHeap = key;
   heap.geometry.dispose(); heap.visible = sim.heap > 0.1; if (!heap.visible) return;
-  const t = SOILS[sim.soil].heap, r = Math.cbrt(3 * sim.heap / (Math.PI * t)), A = 56, K = 18, pos = [], tri = [];
+  const t = EARTH.heap, r = Math.cbrt(3 * sim.heap / (Math.PI * t)), A = 56, K = 18, pos = [], tri = [];
   for (let k = 0; k <= K; k++) for (let a = 0; a < A; a++) {
     const w = a / A * 2 * Math.PI, q = k / K, R = r * q * (1 + 0.10 * E.noise(Math.cos(w) * 1.6 + 5, Math.sin(w) * 1.6, 2)), x = R * Math.cos(w), z = R * Math.sin(w);
     pos.push(x, Math.max(0, (r * (1 - q) - 0.16 * r * Math.exp(-((q * 5) ** 2))) * t + (1 - q) * 0.12 * E.noise(x * 2, z * 2, 1)), z);
@@ -62,23 +66,13 @@ function drawHeap() {
   const b = heap.geometry = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); b.setAttribute('info', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); b.setIndex(tri); b.computeVertexNormals();
   heap.position.set(-NX * CELL / 2 - r * 1.08 - 0.5, 0, -1.5); shade();
 }
-// the cut
-const cut = { on: false, y: 64 }, plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0), sliceData = new Uint8Array(NX * NZ * 4);
-const slice = new THREE.DataTexture(sliceData, NX, NZ); slice.minFilter = slice.magFilter = THREE.LinearFilter; M.cap.uniforms.map.value = slice;
-const cap = new THREE.Mesh(new THREE.PlaneGeometry(NX * CELL, NZ * CELL), M.cap); cap.visible = false; scene.add(cap);
-function drawCap() {
-  const y = Math.min(NY - 1, Math.max(0, Math.round(cut.y - 0.5))), get = (f, x, z) => f[Math.min(NX - 1, Math.max(0, x)) + y * NX + Math.min(NZ - 1, Math.max(0, z)) * LAY];
-  const soft = (f, x, z) => (4 * get(f, x, z) + 2 * (get(f, x - 1, z) + get(f, x + 1, z) + get(f, x, z - 1) + get(f, x, z + 1)) + get(f, x - 1, z - 1) + get(f, x + 1, z - 1) + get(f, x - 1, z + 1) + get(f, x + 1, z + 1)) / 16;
-  for (let z = 0, p = 0; z < NZ; z++) for (let x = 0; x < NX; x++, p += 4) { sliceData[p] = soft(sim.s, x, z); sliceData[p + 1] = soft(sim.c, x, z); sliceData[p + 3] = 255; }
-  slice.needsUpdate = true; plane.constant = (cut.y - NY / 2) * CELL; cap.position.set(0, NZ * CELL / 2, plane.constant); wake();
-}
-function setCut(on, unseen) {
-  cut.on = on; cap.visible = on; renderer.localClippingEnabled = on; const c = on ? [plane] : null;
-  for (const m of [M.soil, M.concrete, bars.material]) { m.clippingPlanes = c; m.clipShadows = false; }
-  M.soil.side = M.concrete.side = on ? THREE.DoubleSide : THREE.FrontSide; M.soil.needsUpdate = M.concrete.needsUpdate = true;
-  if (unseen) return;
-  $('section').setAttribute('aria-pressed', on); $('section').classList.toggle('active', on); $('cutrow').hidden = !on;
-  if (on) { drawCap(); if (!eye) aim({ yaw: 0.28, pitch: 0.3 }); } shade();
+// the wireframe: earth, heap and concrete as nets of lines, so that a column can be seen inside the ground
+let wired = false;
+const frameBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(NX * CELL, G * CELL, NY * CELL)), new THREE.LineBasicMaterial({ color: 0x9a8a74 })); frameBox.position.y = G * CELL / 2; frameBox.visible = false; scene.add(frameBox);
+function setWire(on) {
+  wired = on; const W = on ? M.wire : M;
+  for (const m of earthMesh) m.material = W.soil; for (const m of castMesh) { m.material = W.concrete; m.renderOrder = on ? 2 : 0; } heap.material = W.heap;
+  for (const m of [...earthMesh, ...castMesh, heap, bars]) m.castShadow = !on; frameBox.visible = on; shade();
 }
 
 // loose grains and drops
@@ -107,14 +101,55 @@ function showStream(x, y, z, now) {
 
 // where the tool will work
 const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 64 }, (_, i) => new THREE.Vector3(Math.cos(i / 32 * Math.PI), 0, Math.sin(i / 32 * Math.PI)))), new THREE.LineBasicMaterial({ color: 0x1565c0, depthTest: false }));
-const ringLow = ring.clone(), posts = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 16 }, (_, i) => new THREE.Vector3(Math.cos((i >> 1) / 4 * Math.PI), -(i & 1), Math.sin((i >> 1) / 4 * Math.PI)))), ring.material);
+const ringLow = ring.clone(), RIB = 14, posts = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * RIB * 6), 3)), ring.material); let ribbed = '';
 for (const o of [ring, ringLow, posts]) { o.visible = false; o.renderOrder = 5; o.frustumCulled = false; scene.add(o); }
+function ribs() {                                // the outline of the hole the tool will leave
+  const key = `${size.dig} ${size.depth}`; if (key === ribbed) return; ribbed = key;
+  const r = size.dig / 2, a = E.neck(r), at = posts.geometry.attributes.position, d = Array.from({ length: RIB + 1 }, (_, k) => r + (a - r) * k / RIB);
+  for (let i = 0, n = 0; i < 8; i++) for (let k = 0; k < RIB; k++) for (const e of [d[k], d[k + 1]]) at.setXYZ(n++, e * CELL * Math.cos(i / 4 * Math.PI), -E.bowl(e, r, size.depth) * CELL, e * CELL * Math.sin(i / 4 * Math.PI));
+  at.needsUpdate = true;
+}
+
+// what will be taken out in step 5: the edge of the floor, the edge at the ground and the slope between them, in blue
+const blue = o => new THREE.MeshBasicMaterial({ color: 0x1e7ff0, depthTest: false, transparent: true, side: THREE.DoubleSide, ...o });
+const area = new THREE.Mesh(new THREE.BufferGeometry(), blue()), areaFloor = new THREE.Mesh(new THREE.BufferGeometry(), blue({ opacity: 0.16 })); let drawnArea = '';
+for (const o of [area, areaFloor]) { o.visible = false; o.frustumCulled = false; o.renderOrder = 5; scene.add(o); }
+function drawArea() {
+  area.visible = areaFloor.visible = step === 5 && !eye && !!sim.off && (!taken || taken !== size.floor);
+  const key = `${casts} ${size.floor}`; if (!area.visible || key === drawnArea) return; drawnArea = key;
+  const { off: far } = sim, floor = G - size.floor, room = E.PIT.room, wide = room + size.floor / E.PIT.tan, pos = [], ground = [], at = (x, y) => far[x + y * NX], high = f => Math.min(G, floor + Math.max(0, f - room) * E.PIT.tan);
+  const line = (x0, y0, z0, x1, y1, z1) => {      // a thin cross of two bands, so that it reads from every side
+    const a = metre(x0, y0, z0), b = metre(x1, y1, z1), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, T = 0.024, sx = -(b.z - a.z) / l * T, sz = (b.x - a.x) / l * T;
+    for (const [x, y, z] of [[sx, 0, sz], [0, T, 0]]) pos.push(a.x - x, a.y - y, a.z - z, b.x - x, b.y - y, b.z - z, b.x + x, b.y + y, b.z + z, a.x - x, a.y - y, a.z - z, b.x + x, b.y + y, b.z + z, a.x + x, a.y + y, a.z + z);
+  };
+  const ends = [];
+  for (const [level, z] of [[room, floor], [wide, G]]) for (let y = 0; y < NY - 1; y++) for (let x = 0; x < NX - 1; x++) {
+    const c = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], hit = [];
+    for (let k = 0; k < 4; k++) { const [ax, ay] = c[k], [bx, by] = c[(k + 1) & 3], f = at(ax, ay) - level, g = at(bx, by) - level; if (f < 0 !== g < 0) { const t = f / (f - g); hit.push([ax + (bx - ax) * t + .5, ay + (by - ay) * t + .5]); } }
+    for (let k = 0; k + 1 < hit.length; k += 2) { line(...hit[k], z, ...hit[k + 1], z); if (level === room) ends.push(hit[k]); }
+  }
+  const used = [];                               // slope lines about every 1.4 m, straight up the slope until the ground or the side of the block
+  for (const [x, y] of ends) {
+    if (used.some(u => Math.hypot(u[0] - x, u[1] - y) < 14)) continue; used.push([x, y]); let p = [x, y], f = room;
+    for (let k = 0; k < 60; k++) {
+      const i = Math.min(NX - 2, Math.max(1, p[0] | 0)), j = Math.min(NY - 2, Math.max(1, p[1] | 0)), gx = at(i + 1, j) - at(i - 1, j), gy = at(i, j + 1) - at(i, j - 1), l = Math.hypot(gx, gy); if (l < 0.6) break;
+      const q = [p[0] + gx / l, p[1] + gy / l]; if (q[0] < 0 || q[1] < 0 || q[0] > NX || q[1] > NY || f >= wide) break; line(...p, high(f), ...q, high(f + 1)); p = q; f++;
+    }
+  }
+  for (let k = 0; k < NX - 1; k++) for (const [ax, ay, bx, by, ox, oy] of [[k, 0, k + 1, 0, 0, -.5], [k, NY - 1, k + 1, NY - 1, 0, .5], [0, k, 0, k + 1, -.5, 0], [NX - 1, k, NX - 1, k + 1, .5, 0]]) {
+    const f = at(ax, ay), g = at(bx, by); if (Math.min(f, g) < wide) line(ax + .5 + ox, ay + .5 + oy, high(f), bx + .5 + ox, by + .5 + oy, high(g));   // where the pit leaves the block
+  }
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) if (at(x, y) <= room) { let e = x; while (e < NX && at(e, y) <= room) e++; const a = metre(x, y, floor), b = metre(e, y + 1, floor); ground.push(a.x, a.y, a.z, b.x, a.y, a.z, b.x, a.y, b.z, a.x, a.y, a.z, b.x, a.y, b.z, a.x, a.y, b.z); x = e; }
+  for (const [m, p] of [[area, pos], [areaFloor, ground]]) { m.geometry.dispose(); m.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
+}
+const sunk = () => { let low = 0; for (let k = 0; k < NX; k++) for (const p of [k, k + (NY - 1) * NX, k * NX, NX - 1 + k * NX]) if (sim.pit(p, G - taken) < G - taken + 12) low++; return low < 2 * NX; };   // more than half of the rim still stands above the floor
 
 /* ---------- people ---------- */
 const people = [], labels = $('labels');
 function placePerson(st) {
-  const mesh = PaperPeople.mesh(THREE, 'pocket', 0.35), label = document.createElement('span'); labels.append(label); scene.add(mesh); people.push({ mesh, label, x: st.x, y: st.y, z: st.z }); settlePeople();
+  const mesh = PaperPeople.mesh(THREE, 'pocket', 0.35), label = document.createElement('span'); labels.append(label); scene.add(mesh); people.push({ mesh, label, x: st.x, y: st.y, z: st.z }); if (people.length > 8) dropPerson(people.shift()); settlePeople();
 }
+function dropPerson(p) { p.label.remove(); scene.remove(p.mesh); for (const o of p.mesh.children) { o.geometry.dispose(); o.material.dispose(); } }
 function settlePeople() {
   for (const p of people) {
     const st = sim.stand(p.x, p.y, p.z); p.z = st.z; p.st = st; p.mesh.position.copy(metre(p.x + .5, p.y + .5, st.z));
@@ -122,7 +157,7 @@ function settlePeople() {
   }
   wake();
 }
-function clearPeople() { for (const p of people) { p.label.remove(); scene.remove(p.mesh); for (const o of p.mesh.children) { o.geometry.dispose(); o.material.dispose(); } } people.length = 0; wake(); }
+function clearPeople() { people.forEach(dropPerson); people.length = 0; wake(); }
 
 /* ---------- camera ---------- */
 const view = { yaw: 0.62, pitch: 0.55, zoom: 1 }, goal = { ...view }; let eye = null;
@@ -146,165 +181,155 @@ function rayAt(e) {
   const b = canvas.getBoundingClientRect(), v = new THREE.Vector3((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2, 0.5).unproject(camera).sub(camera.position).normalize(), p = camera.position;
   return { o: [p.x / CELL + NX / 2, p.z / CELL + NY / 2, p.y / CELL], d: [v.x, v.z, v.y] };
 }
-// digging and pouring aim at the ground surface, so the tool stays put while the hole gets deeper
+// digging aims at the ground surface, so the tool stays put while the hole gets deeper
 function aimGround(e) {
   const { o, d } = rayAt(e); if (d[2] > -0.02 || o[2] < G) return null; const t = (G - o[2]) / d[2], x = o[0] + d[0] * t, y = o[1] + d[1] * t;
-  return x < 0 || y < 0 || x >= NX || y >= NY || (cut.on && y > cut.y) ? null : { x, y };
+  return x < 0 || y < 0 || x >= NX || y >= NY ? null : { x, y };
 }
-const aimSolid = e => { const { o, d } = rayAt(e); return sim.ray(o, d, cut.on ? cut.y : Infinity); };
+const aimSolid = e => { const { o, d } = rayAt(e); return sim.ray(o, d); };
 
 /* ---------- steps ---------- */
-const STEPS = {
-  1: 'Hold on the ground to dig. The hole you leave is the shape of the building, upside down and inside out.',
-  2: 'Bars go into the open mould before the concrete. By the rule used here, a roof without them reaches only a quarter as far.',
-  3: 'Hold to pour. Concrete runs to the lowest place first: shafts become columns, then the shallow part becomes the roof.',
-  4: 'The earth holds everything still while the concrete hardens.',
-  5: 'Now the earth between the columns comes out, from above or from the side. What was ground becomes a room.',
-  6: 'Click a floor to place a person and read the height above them. Drag to turn.',
-};
-let step = 1, playing = 0, orbiting = false, hold = null, hover = null, filling = false, carting = null, curing = null, verdict = null, said = '', steelAsked = false, look = 'skin', saved = [];
-const size = { dig: 16, depth: 30, take: 14, floor: 30 };
+let step = 1, hold = null, hover = null, filling = null, carting = null, curing = null, verdict = null, taken = null, packed = null, casts = 0, look = 'skin', saved = [];
+const size = { dig: 28, depth: 34, floor: 30 };
 let space = 0, facts = 0;
-const count = () => { space = sim.space; };
-function blocked(n) {                            // why a step cannot be opened yet
+const count = () => { space = Math.max(0, sim.space); };
+function blocked(n) {                            // why a step cannot be opened; digging, steel and concrete go one way only
   const p = sim.phase;
-  if (n === 1 && p !== 'dig') return 'Concrete is already in the mould. Undo or reset to dig again.';
-  if (n === 2) return p !== 'dig' ? 'Steel goes in before the concrete. Undo to change it.' : space < 0.2 ? 'Dig a mould first; there is nowhere to put the steel.' : '';
-  if (n === 3) return p === 'cured' ? 'The concrete is hard. Reset to cast again.' : p === 'dig' && space < 0.2 ? 'Dig a mould first; there is nothing to fill.' : '';
-  if (n === 4 && p === 'dig') return 'Pour some concrete first.';
-  if (n > 4 && p !== 'cured') return p === 'wet' ? 'The concrete is still wet. Let it cure first.' : 'Cast and cure some concrete first.';
+  if (n === step) return '';
+  if (n < step && n < 5) return n === 1 ? 'Digging ends with step 1. Start over to dig again.' : 'This step is done. Start over to repeat it.';
+  if (n < 4 && space < 0.2) return 'Dig a mould first.';
+  if (n === 4 && (p === 'dig' || space > 0.05)) return p === 'dig' ? 'Pour the concrete first.' : 'The mould is still filling.';
+  if (n > 4 && (p !== 'cured' || curing)) return p === 'dig' ? 'Pour the concrete first.' : 'The concrete has to harden first.';
+  if (n === 6 && !taken) return 'Take out the earth first.';
   return '';
 }
-const say = (t, bad) => { said = t; $('note').textContent = t; $('note').classList.toggle('bad', !!bad); };
-function go(n, quiet) {
-  const why = blocked(n); if (why) { say(why); return false; }
-  step = n; release(); if (n !== 6 && eye) leaveEye();
-  if (n === 2 && !steelAsked && !sim.rebar) { keep(); sim.setRebar(true); drawBars(); }
-  if (n === 2) steelAsked = true;
-  if (!quiet) say(STEPS[n]); showUse(false); paint(); return true;
+// only results and reasons, at the foot of the picture; a reason goes away by itself
+let hush = 0;
+const say = (t, bad, brief) => { clearTimeout(hush); $('note').textContent = t || ''; $('note').classList.toggle('bad', !!bad); if (brief) hush = setTimeout(() => say(''), 5000); };
+function go(n) {
+  if (n === step) { if (n === 2) rise = { t: 0 }; wake(); return true; }
+  const why = blocked(n) || (busy() ? 'One moment, this step is still running.' : ''); if (why) { say(why, false, true); return false; }
+  release(); step = n; if (n !== 6 && eye) leaveEye(); say(''); showUse(false); saved.length = 0;
+  if (n < 4) { for (let k = 0; k < 800 && sim.slide(); k++); count(); if (!sim.rebar) sim.setRebar(); rise = n === 2 ? { t: 0 } : null; drawnBars = 0; }
+  if (n === 3) startFill(); if (n === 4) startCure();
+  if (n === 5) aim({ pitch: 0.5, zoom: 1 });
+  if (n === 6) { aim(sunk() ? { pitch: 0.62, zoom: 1 } : { pitch: 0.12, zoom: 1.3 }); if (!people.length) { const at = spots(3); at.forEach(placePerson); if (!at.length) say('There is no room under the roof yet. Go back to step 5 and take out more earth.'); } }
+  paint(); return true;
 }
 function paint() {
   document.querySelectorAll('.station').forEach(b => { const n = +b.dataset.s, why = blocked(n); b.classList.toggle('on', n === step); b.setAttribute('aria-current', n === step ? 'step' : 'false'); b.classList.toggle('shut', !!why && n !== step); b.setAttribute('aria-disabled', !!why); b.title = why; });
   document.querySelectorAll('[data-for]').forEach(o => { o.hidden = !o.dataset.for.includes(step); });
   const on = (id, v) => { $(id).classList.toggle('active', v); $(id).setAttribute('aria-pressed', v); };
-  for (const k in SOILS) on(`soil-${k}`, sim.soil === k);
-  on('steel', !!sim.rebar); on('bare', !sim.rebar); on('orbit', orbiting); on('play', !!playing); $('play').textContent = playing ? 'Stop' : 'Play all'; on('eye', !!eye); $('eye').textContent = eye ? 'Step outside' : 'Stand inside';
-  on('skin', look === 'skin'); on('washed', look === 'washed'); on('use', M.u.use.value > 0.5);
-  $('undo').disabled = !saved.length; $('fill').disabled = filling || space < 0.05; $('cure').disabled = sim.phase !== 'wet' || !!curing; $('cart').disabled = !!carting; $('test').disabled = !!sim.falling || !!verdict;
-  $('nobody').disabled = !people.length; $('next').hidden = step === 6; $('next').disabled = !!blocked(step + 1);
-  canvas.classList.toggle('tool', hasTool() && !orbiting); $('usekey').hidden = M.u.use.value < 0.5; drawBars(); drawHeap(); wake();
+  on('wire', wired); on('eye', !!eye); $('eye').textContent = eye ? 'Step outside' : 'Stand inside';
+  on('skin', look === 'skin'); on('washed', look === 'washed'); on('test', M.u.use.value > 0.5);
+  $('undo').disabled = !saved.length; $('cart').disabled = busy() || taken === size.floor; $('test').disabled = busy(); drawArea();
+  canvas.classList.toggle('tool', hasTool()); $('usekey').hidden = M.u.use.value < 0.5; drawBars(); drawHeap(); wake();
 }
-const hasTool = () => step === 1 || step === 3 || step === 5;
-function keep() { saved.push({ ...sim.snapshot(), step, steelAsked }); if (saved.length > 14) saved.shift(); $('undo').disabled = false; }
-function still() { filling = false; carting = null; curing = null; verdict = null; sim.falling = null; stream.visible = false; hold = null; }
-function sync() { M.tint(sim.soil); M.u.cure.value = sim.phase === 'cured' ? 1 : 0; showUse(false); count(); settlePeople(); drawnBars = 0; paint(); shade(); }
-function undo() { if (!saved.length) return; stop(); still(); if (eye) leaveEye(); const o = saved.pop(); sim.restore(o); step = o.step; steelAsked = o.steelAsked; if (sim.phase !== 'cured') clearPeople(); say(STEPS[step]); sync(); }
+const hasTool = () => step === 1, busy = () => !!(filling || carting || curing || verdict || sim.falling);
+function keep() { saved.push(sim.snapshot()); if (saved.length > 14) saved.shift(); $('undo').disabled = false; }
+function still() { filling = rise = taken = packed = null; carting = null; curing = null; verdict = null; sim.falling = null; stream.visible = false; hold = null; }
+function sync() { M.u.cure.value = sim.phase === 'cured' ? 1 : 0; showUse(false); count(); settlePeople(); drawnBars = 0; paint(); shade(); }
+function undo() { if (step !== 1 || !saved.length) return; still(); sim.restore(saved.pop()); say(''); sync(); }
 function fresh(name) {
-  stop(); still(); if (eye) leaveEye(); keep(); clearPeople(); steelAsked = false; step = 1;
+  still(); if (eye) leaveEye(); if (step === 1) keep(); clearPeople(); step = 1; aim({ yaw: 0.62, pitch: 0.55, zoom: 1 });
   if (name) sim.shape(MOULDS[name].depth); else sim.reset();
-  say(name ? `${MOULDS[name].name}: the mould is dug. Change it by digging, or go on to the steel.` : STEPS[1]); sync();
+  say(''); sync();
 }
 function showUse(on) { M.u.use.value = on ? 1 : 0; wake(); }
-function release() { if (hold && step === 5) hold.end = true; hold = null; if (!filling) stream.visible = false; count(); settlePeople(); }
+function release() { hold = null; count(); }
 
 /* ---------- actions ---------- */
-function judge(fallAfter) {
-  if (carting || curing || sim.falling || verdict) return null;
-  const r = sim.analyse(); if (!r.total) { say('There is no concrete to test.'); return r; }
+function judge() {
+  if (busy()) return null;
+  const r = sim.analyse(); if (!r.total) { say('There is no concrete to test.', false, true); return r; }
   showUse(true);
   const pct = r.max >= 3 ? 'more than 300%' : `${Math.round(r.max * 100)}%`;
-  if (r.fails) { say(`Too far for its thickness: ${pct} of the limit. ${Math.max(1, Math.round(r.share * 100))}% of the concrete is too far from a support and falls.`, true); if (fallAfter) { keep(); verdict = { at: performance.now() + 2200 }; } }
-  else say(r.propped ? `Earth still carries part of the concrete. As it stands: ${pct} of the limit. Take out more earth and test again.` : `It stands. The farthest part uses ${pct} of the limit, where the concrete is ${r.thick.toFixed(1)} m thick.`);
+  if (r.fails) { say(`Too far for its thickness: ${pct} of the limit. ${Math.max(1, Math.round(r.share * 100))}% of the concrete is too far from a support and falls.`, true); verdict = { at: performance.now() + 2200 }; }
+  else say(r.propped ? `Earth still carries part of the concrete. As it stands: ${pct} of the limit. Take out more earth to test the roof alone.` : `It stands. The farthest part uses ${pct} of the limit, where the concrete is ${r.thick.toFixed(1)} m thick.`);
   paint(); return r;
 }
-function startCure() { if (sim.phase !== 'wet') return; keep(); sim.cure(); curing = { t: 0 }; paint(); }
-function startCart() { if (sim.phase !== 'cured' || carting) return; keep(); showUse(false); carting = { level: G, to: G - size.floor }; paint(); }
-function startFill() { if (space < 0.05) return; keep(); filling = { rate: Math.max(900, space / CELL ** 3 / (LOW ? 5 : 4)), at: null, left: 0 }; paint(); }
-function insideSpot() {                          // a place to stand: under the roof, away from columns
-  let best = null;
+function startCure() { sim.cure(); casts++; curing = { t: 0 }; }
+function startFill() { const pour = sim.startPour(); filling = { pour, t: 0, at: null, move: 0 }; }
+// taking out: the first time as it stands; for a shallower pit the earth is put back before
+function startCart() {
+  if (sim.phase !== 'cured' || busy()) return; showUse(false); say(''); clearPeople();
+  if (!packed) packed = sim.s.slice(); else if (size.floor < taken) sim.refill(packed);
+  taken = size.floor; carting = { level: G, to: G - size.floor }; paint();
+}
+// height of the concrete at a time from 0 to 1: half by height, half by volume, so that shafts and roof both take their time
+function pourLevel(pour, t) {
+  let low = 0; while (low < G - 1 && !pour.room[low]) low++;
+  let sum = 0; for (let z = low; z < G; z++) { const w = 0.5 * pour.room[z] / pour.all + 0.5 / (G - low); if (sum + w >= t) return z + (t - sum) / w; sum += w; } return G;
+}
+function spots(many) {                           // places to stand: under the roof, away from columns and from each other
+  const all = [];
   for (let y = 12; y < NY - 12; y += 4) for (let x = 12; x < NX - 12; x += 4) {
-    const s = sim.stand(x, y, G - 8); if (!s.fits || s.head > 60 || (cut.on && y > cut.y)) continue;
+    const s = sim.stand(x, y, G - 8); if (!s.fits || s.head > 60) continue;
     let room = 0; for (let k = 0; k < 16; k++) { let r = 2; while (r < 40 && !sim.full(Math.round(x + r * Math.cos(k * .3927)), Math.round(y + r * Math.sin(k * .3927)), s.z + 14)) r += 2; room += Math.min(r, 24) + (r < 8 ? -30 : 0); }
-    const v = room - Math.hypot(x - 64, y - 64) * 1.5; if (!best || v > best.v) best = { ...s, v };
+    all.push({ ...s, v: room - Math.hypot(x - 64, y - 64) * 1.5 });
   }
-  return best;
+  if (many > 1) {                                // first those the picture will show, seen from where the camera is going
+    const was = { ...view }; Object.assign(view, goal); placeCamera(); const p = camera.position, o = [p.x / CELL + NX / 2, p.z / CELL + NY / 2, p.y / CELL];
+    for (const s of all) for (const up of [4, 10, 16]) { const to = [s.x + .5 - o[0], s.y + .5 - o[1], s.z + up - o[2]], far = Math.hypot(...to), hit = sim.ray(o, to.map(v => v / far)); if (hit && Math.hypot(hit.p[0] - o[0], hit.p[1] - o[1], hit.p[2] - o[2]) < far - 1) s.v -= 150; }
+    Object.assign(view, was); placeCamera();
+  }
+  all.sort((a, b) => b.v - a.v); const out = [], across = s => s.x * Math.cos(goal.yaw) - s.y * Math.sin(goal.yaw);
+  for (const aside of [18, 0]) for (const s of all) { if (out.length === many) break; if (out.every(o => Math.hypot(o.x - s.x, o.y - s.y) > 20 && Math.abs(across(o) - across(s)) >= aside)) out.push(s); }   // side by side in the picture where there is room
+  return out;
 }
 function enterEye() {
-  const s = insideSpot(); if (!s) { say('There is no room to stand under the concrete yet. Take out more earth first.'); return false; }
+  const s = spots(1)[0]; if (!s) { say('There is no room under the roof yet. Go back to step 5 and take out more earth.', false, true); return false; }
   // look the way that is open longest
   let far = -1, yaw = 0; for (let k = 0; k < 48; k++) { const a = k / 48 * 6.283; let r = 2; while (r < 110 && !sim.full(Math.round(s.x - r * Math.sin(a)), Math.round(s.y - r * Math.cos(a)), s.z + 15)) r += 2; const v = r > 60 ? 60 - Math.abs(r - 60) * .1 : r; if (v > far) { far = v; yaw = a; } }
-  eye = { at: metre(s.x + .5, s.y + .5, s.z + 16), yaw, pitch: 0.06 }; say('Eye level, 1.6 m above the floor. Drag to look around.'); paint(); return true;
+  eye = { at: metre(s.x + .5, s.y + .5, s.z + 16), yaw, pitch: 0.06 }; say(''); paint(); return true;
 }
 function leaveEye() { eye = null; paint(); }
-
-/* ---------- play all ---------- */
-const wait = ms => new Promise(r => setTimeout(r, ms));
-function stop() { if (playing) { playing = 0; paint(); } }
-let runs = 0;
-async function play() {
-  if (playing) { stop(); return; }
-  if (sim.phase !== 'dig' || space < 0.2) fresh('roof');
-  const me = playing = ++runs, off = () => playing !== me, until = async f => { while (!off() && !f()) await wait(80); }; step = 1; clearPeople(); aim({ yaw: 0.62, pitch: 0.55, zoom: 1 }); paint();
-  await until(() => settled() && !sim.act); await wait(900); if (off()) return;
-  go(2); await until(settled); await wait(2200); if (off()) return;
-  go(3); startFill(); await until(() => !filling && settled()); await wait(700); if (off()) return;
-  go(4); startCure(); await until(() => !curing); await wait(700); if (off()) return;
-  go(5); startCart(); await until(() => !carting && settled()); await wait(700); if (off()) return;
-  judge(true); await until(() => !verdict && !sim.falling && settled()); await wait(3200); if (off()) return;
-  const t = said; go(6, true); say(t); const s = insideSpot(); if (s) placePerson(s); aim({ pitch: 0.14, zoom: 1.25 }); playing = 0; paint();
-}
 
 /* ---------- one picture after another ---------- */
 // The graphics card prepares each look the first time it is drawn, which can hold the page for a moment.
 // So the looks of the later steps are drawn once, unseen, right after the first picture: the same picture is drawn over them at once.
 function warm() {
   const g = new THREE.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['info', 2]]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(3 * n), n));
-  const probe = new THREE.Mesh(g, M.concrete), shown = [bars, stream, dots, ring, posts, cap].map(o => [o, o.visible]), many = bars.count; probe.castShadow = probe.receiveShadow = true; probe.frustumCulled = false; scene.add(probe);
+  const probe = new THREE.Mesh(g, M.concrete), shown = [bars, stream, dots, ring, posts, area, areaFloor].map(o => [o, o.visible]), many = bars.count; probe.castShadow = probe.receiveShadow = true; probe.frustumCulled = false; scene.add(probe);
   bars.count = Math.max(1, many); if (!many) bars.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); for (const [o] of shown) o.visible = true;
   const draw = () => { renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); };
-  draw(); setCut(true, true); cap.visible = true; draw(); setCut(false, true);
+  draw(); const was = wired; setWire(true); probe.material = M.wire.concrete; draw(); setWire(was);
   for (const [o, v] of shown) o.visible = v; bars.count = many; scene.remove(probe); g.dispose(); draw();
 }
 
 let first = true, warmed = false, last = 0, crumbleAt = 0, slow = 0, tip = $('tip');
 function work(now, dt) {
-  if (hold && hold.on && !orbiting) {
-    if (step === 1 && hold.on) {
-      const out = sim.dig(hold.on.x, hold.on.y, size.dig / 2, size.depth, 16 * dt); if (out > 1) { const p = (hold.on.x | 0) + (hold.on.y | 0) * NX; throwGrains(metre(hold.on.x, hold.on.y, sim.H[p]), LOW ? 1 : 3, size.dig / 2 * CELL * 0.7); }
-    } else if (step === 3) {
-      const r = sim.pour(hold.on.x, hold.on.y, 1500 * dt); showStream(hold.on.x, hold.on.y, r.z, now);
-      if (r.room) { if (said !== STEPS[3]) say(STEPS[3]); throwGrains(metre(hold.on.x, hold.on.y, r.z), 1, 0.25, true); } else say(space < 0.05 ? 'The mould is full, level with the ground.' : 'This spot is full. Move over an open part of the mould.');
-    } else if (step === 5) {
-      const h = aimSolid(hold.e); if (h) { const out = sim.digBall(...h.p, size.take / 2, 5 * dt); if (out > 1) throwGrains(metre(...h.before), LOW ? 1 : 3, 0.3); }
-    }
+  if (hold && hold.on) {
+    const out = sim.dig(hold.on.x, hold.on.y, size.dig / 2, size.depth, 16 * dt); if (out > 1) { const p = (hold.on.x | 0) + (hold.on.y | 0) * NX; throwGrains(metre(hold.on.x, hold.on.y, sim.H[p]), LOW ? 1 : 3, size.dig / 2 * CELL * 0.35); }
   }
+  if (rise) growBars(dt);
   if (filling) {
-    let give = filling.rate * dt, z = G;
-    for (let k = 0; k < 4 && give > 0; k++) { const o = filling.at = sim.lowestOpen(); if (!o) break; const had = sim.pending / 255; z = sim.pour(o.x, o.y, give / 2).z; give /= 2; if (sim.pending / 255 > had) break; }
-    if (filling.at) showStream(filling.at.x + .5, filling.at.y + .5, z, now); else { filling = false; stream.visible = false; count(); say('The mould is full, level with the ground.'); paint(); }
+    const f = filling, { pour } = f; f.t = Math.min(1, f.t + dt / 4.5); sim.fillTo(pour, pourLevel(pour, f.t));
+    if (now > f.move) {                          // the hose moves to another open place now and then
+      const z = Math.min(G - 1, Math.floor(pour.level)) * LAY, open = []; for (let i = z; i < z + LAY; i += 7) if (sim.s[i] < 100) open.push(i - z);
+      if (open.length) { const p = open[(Math.random() * open.length) | 0]; f.at = { x: p % NX, y: (p / NX) | 0 }; } f.move = now + 500;
+    }
+    if (f.at) { showStream(f.at.x + .5, f.at.y + .5, pour.level, now); throwGrains(metre(f.at.x, f.at.y, pour.level), 1, 0.25, true); }
+    if (f.t >= 1) { filling = null; stream.visible = false; count(); paint(); }
   }
   if (sim.act) for (let k = 0; k < 3 && sim.act; k++) if (!sim.slide()) { count(); paint(); }
-  if (curing) { curing.t += dt / 2.6; M.u.cure.value = Math.min(1, curing.t); say(`Day ${Math.min(14, 1 + Math.floor(curing.t * 14))} of 14. The earth holds everything still while the concrete hardens.`); if (curing.t >= 1) { curing = null; say('Hard enough to stand. The earth has done its work as formwork; now it can go.'); paint(); } wake(); }
+  if (curing) { curing.t += dt / 2.6; M.u.cure.value = Math.min(1, curing.t); say(`Day ${Math.min(14, 1 + Math.floor(curing.t * 14))} of 14`); if (curing.t >= 1) { curing = null; say(''); paint(); } wake(); }
   if (carting) {
-    if (settled()) { carting.level = Math.max(carting.to, carting.level - Math.min(1.4, 9 * dt + 0.35)); sim.clearAbove(carting.level); }
-    if (carting.level <= carting.to) { carting = null; sim.crumble(); sim.wake(); count(); settlePeople(); say('The earth is out and the floor is open. Test the spans, or go inside.'); paint(); }
+    if (settled()) { carting.level = Math.max(carting.to, carting.level - Math.min(1.4, 9 * dt + 0.35)); sim.clearAbove(carting.level, carting.to); }
+    if (carting.level <= carting.to) { carting = null; sim.crumble(); sim.loose = true; count(); paint(); }
   }
-  if (sim.phase === 'cured' && !carting && sim.loose) {
-    if (now > crumbleAt) { crumbleAt = now + 260; const fell = sim.crumble(); if (fell > 3 && hold && hold.on) say(sim.soil === 'sand' ? 'Dry sand does not hang: it runs into every space you open.' : 'That was too far to undercut: the earth above dropped.'); }
-    if (!sim.run() && !hold) settlePeople();
+  if (sim.phase === 'cured' && !carting && sim.loose && now > crumbleAt) {
+    crumbleAt = now + 260; const fell = sim.crumble(); sim.loose = fell > 0; if (!sim.loose) settlePeople();
   }
   if (verdict && now > verdict.at) { verdict = null; sim.collapse(); drawBars(); paint(); }
   if (sim.falling && settled()) { let on = true; for (let k = 0; k < 2 && on; k++) on = sim.fall(); if (!on) { settlePeople(); paint(); } }
 }
 function pointer() {                             // the ring under the pointer and its size in metres
-  const at = !orbiting && !eye && hover && hasTool() ? (step === 5 ? aimSolid(hover) : aimGround(hover)) : null, show = !!at && !filling && !carting;
-  ring.visible = show; ringLow.visible = posts.visible = show && step === 1; tip.hidden = !show; if (!show) return;
-  if (step === 5) { const r = size.take / 2 * CELL; ring.position.copy(metre(...at.p)); ring.scale.setScalar(r); ring.quaternion.copy(camera.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)); tip.textContent = `${LEN(size.take * CELL)} wide`; }
-  else {
-    const r = step === 1 ? size.dig / 2 * CELL : 0.3, now = (G - sim.H[(at.x | 0) + (at.y | 0) * NX]) * CELL; ring.quaternion.identity(); ring.position.copy(metre(at.x, at.y, G)); ring.scale.setScalar(r);
-    ringLow.position.copy(metre(at.x, at.y, G - size.depth)); ringLow.scale.setScalar(r); posts.position.copy(ring.position); posts.scale.set(r, size.depth * CELL, r);
-    tip.textContent = step === 1 ? `${LEN(size.dig * CELL)} wide, ${now.toFixed(1)} of ${LEN(size.depth * CELL)} deep` : 'Pour here';
-  }
+  const at = !eye && hover && hasTool() ? aimGround(hover) : null, show = !!at;
+  ring.visible = show; ringLow.visible = posts.visible = show; tip.hidden = !show; if (!show) return;
+  const now = (G - sim.H[(at.x | 0) + (at.y | 0) * NX]) * CELL; ribs(); ring.position.copy(metre(at.x, at.y, G)); ring.scale.setScalar(size.dig / 2 * CELL);
+  ringLow.position.copy(metre(at.x, at.y, G - size.depth)); ringLow.scale.setScalar(E.neck(size.dig / 2) * CELL); posts.position.copy(ring.position);
+  tip.textContent = `${LEN(size.dig * CELL)} wide, ${now.toFixed(1)} of ${LEN(size.depth * CELL)} deep`;
   const b = canvas.getBoundingClientRect(); tip.style.transform = `translate(${Math.min(b.width - 170, hover.clientX - b.left + 16)}px, ${Math.max(4, hover.clientY - b.top - 26)}px)`;
 }
 function frame(now) {
@@ -313,15 +338,14 @@ function frame(now) {
   if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) { renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; wake(); }
   work(now, dt); const built = refresh(first ? 1e4 : LOW ? 12 : 9); moveGrains(dt);
   for (const k in view) { const d = goal[k] - view[k]; if (Math.abs(d) > 1e-4) { view[k] += d * Math.min(1, dt * 11); wake(); } }
-  if (now > facts) { facts = now + 220; if (built || hold) { count(); if (!hold) paint(); } $('facts').textContent = `${sim.phase === 'cured' ? 'Open space' : 'Mould open'} ${space.toFixed(1)} m³ · Concrete ${sim.concrete.toFixed(1)} m³${sim.rebar ? ' · With steel' : ''}`; }
-  if (!dirty) { if (!warmed && !hold && !playing) { warmed = true; warm(); } return; } dirty = false;
+  if (now > facts) { facts = now + 220; if (built || hold) { count(); if (!hold) paint(); } $('facts').textContent = `${sim.phase === 'cured' ? 'Open space' : 'Mould open'} ${space.toFixed(1)} m³ · Concrete ${sim.concrete.toFixed(1)} m³`; }
+  if (!dirty) { if (!warmed && !hold && step === 1) { warmed = true; warm(); } return; } dirty = false;
   placeCamera(); pointer();
   for (const p of people) {
     p.mesh.userData.face(PaperPeople.facing('pocket', 0.35, Math.atan2(camera.position.x - p.mesh.position.x, camera.position.z - p.mesh.position.z)));
-    p.mesh.visible = !(cut.on && p.y > cut.y);
     const v = p.mesh.position.clone(); v.y += 1.95; const from = camera.position, to = v.clone().sub(from), far = to.length(); to.normalize();
-    const hit = sim.ray([from.x / CELL + NX / 2, from.z / CELL + NY / 2, from.y / CELL], [to.x, to.z, to.y], cut.on ? cut.y : Infinity), hid = hit && metre(...hit.p).distanceTo(from) < far - 0.6; v.project(camera);
-    p.label.hidden = !p.mesh.visible || v.z > 1 || !!eye; p.label.classList.toggle('hid', !!hid); p.label.style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px) translate(-50%, -100%)`;
+    const hit = sim.ray([from.x / CELL + NX / 2, from.z / CELL + NY / 2, from.y / CELL], [to.x, to.z, to.y]), hid = !wired && hit && metre(...hit.p).distanceTo(from) < far - 0.6; v.project(camera);
+    p.mesh.visible = !eye || Math.hypot(p.mesh.position.x - eye.at.x, p.mesh.position.z - eye.at.z) > 0.6; p.label.hidden = v.z > 1 || !!eye; p.label.classList.toggle('hid', !!hid); p.label.style.transform = `translate(${(v.x + 1) / 2 * w}px, ${(1 - v.y) / 2 * h}px) translate(-50%, -100%)`;
   }
   const t = performance.now(); renderer.render(scene, camera); if (first) { first = false; $('wait').remove(); return; }
   slow = slow * 0.95 + (performance.now() - t) * 0.05; if (slow > 40 && ratio > 1) { ratio = 1; slow = 0; renderer.shadowMap.enabled = false; for (const m of [M.soil, M.concrete, M.heap]) m.needsUpdate = true; }   // an old phone: less detail, same model
@@ -333,16 +357,15 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0012)); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' && fingers.size) return;
-  canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); hover = e; if (playing) stop();
+  canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, e); hover = e;
   if (fingers.size === 2) {                       // the second finger turns the model; a stroke that has just begun is taken back
-    if (hold && performance.now() - hold.since < 250 && saved.length) { const s = step; undo(); step = s; paint(); } else if (hold) release();
+    if (hold && performance.now() - hold.since < 250 && saved.length) undo(); else if (hold) release();
     hold = null; press = null; pinch = null; return;
   }
   press = { x: e.clientX, y: e.clientY, moved: false, turn: true };
-  const busy = filling || carting || curing || verdict || sim.falling;
-  if (e.button === 0 && !orbiting && !busy && !e.shiftKey && hasTool()) {
-    const at = step === 5 ? aimSolid(e) : aimGround(e);
-    if (at) { keep(); if (step === 1) { sim.rebar = null; steelAsked = false; drawBars(); } showUse(false); hold = { on: at, e, since: performance.now() }; press.turn = false; }
+  if (e.button === 0 && !e.shiftKey && hasTool()) {
+    const at = aimGround(e);
+    if (at) { keep(); say(''); hold = { on: at, e, since: performance.now() }; press.turn = false; }
   }
   wake();
 });
@@ -351,14 +374,14 @@ canvas.addEventListener('pointermove', e => {
   if (fingers.size === 2) {
     const other = [...fingers].find(([id]) => id !== e.pointerId)[1], d = Math.hypot(e.clientX - other.clientX, e.clientY - other.clientY); if (pinch) zoom(d / pinch); pinch = d;
     orbit((e.clientX - was.clientX) / 2, (e.clientY - was.clientY) / 2);
-  } else if (hold) { hold.e = e; hold.on = step === 5 ? aimSolid(e) : aimGround(e); if (step === 3 && !hold.on) stream.visible = false; }
+  } else if (hold) { hold.e = e; hold.on = aimGround(e); }
   else if (press && press.turn) { if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) press.moved = true; if (press.moved) orbit(e.clientX - was.clientX, e.clientY - was.clientY); }
   fingers.set(e.pointerId, e);
 });
 function up(e) {
   if (!fingers.delete(e.pointerId)) return; pinch = null;
   if (hold) { release(); paint(); }
-  else if (press && !press.moved && step === 6 && !eye && !orbiting && e.type === 'pointerup' && e.button === 0) { const h = aimSolid(e), g = h || floorPoint(e); if (g) { const s = sim.stand(...(h ? h.before : g)); placePerson(s); paint(); } }
+  else if (press && !press.moved && step === 6 && !eye && e.type === 'pointerup' && e.button === 0) { const h = aimSolid(e), g = h || floorPoint(e); if (g) { const s = sim.stand(...(h ? h.before : g)); placePerson(s); paint(); } }
   press = null; if (e.pointerType !== 'mouse') hover = null; wake();
 }
 function floorPoint(e) { const { o, d } = rayAt(e); if (d[2] >= 0) return null; const t = -o[2] / d[2], x = o[0] + d[0] * t, y = o[1] + d[1] * t; return x >= 0 && y >= 0 && x < NX && y < NY ? [x, y, 0] : null; }
@@ -366,18 +389,15 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 canvas.addEventListener('keydown', e => { const k = { ArrowLeft: [-14, 0], ArrowRight: [14, 0], ArrowUp: [0, -14], ArrowDown: [0, 14] }[e.key]; if (k) { e.preventDefault(); orbit(...k); } else if (e.key === '+' || e.key === '=') zoom(1.15); else if (e.key === '-') zoom(0.87); });
 addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); } });
 
-const press1 = (id, f) => $(id).addEventListener('click', () => { if (id !== 'play' && playing) stop(); f(); });
-document.querySelectorAll('.station').forEach(b => b.addEventListener('click', () => { stop(); if (filling || carting || curing || verdict || sim.falling) return; go(+b.dataset.s); }));
+const press1 = (id, f) => $(id).addEventListener('click', f);
+document.querySelectorAll('.station').forEach(b => b.addEventListener('click', () => go(+b.dataset.s)));
 for (const k in MOULDS) press1(`mould-${k}`, () => fresh(k));
-for (const k in SOILS) press1(`soil-${k}`, () => { if (sim.phase !== 'dig' || sim.soil === k) return; keep(); sim.soil = k; sim.wake(); M.tint(k); say({ sand: 'Dry sand rests at about 34 degrees, so a deep shaft fills itself. This is why the method needs earth that holds together.', damp: 'Damp earth stands almost upright. A narrow shaft stays open long enough to cast.', clay: 'Stiff clay stands upright and can be undercut the farthest.' }[k]); paint(); });
-press1('steel', () => { if (!sim.rebar) { keep(); sim.setRebar(true); } paint(); }); press1('bare', () => { if (sim.rebar) { keep(); sim.setRebar(false); } paint(); });
-press1('fill', startFill); press1('cure', startCure); press1('cart', startCart); press1('test', () => judge(true)); press1('use', () => { if (M.u.use.value) { showUse(false); paint(); } else if (!sim.falling && !verdict) judge(false); });
-press1('skin', () => { look = 'skin'; M.u.skin.value = 1; showUse(false); say('The earth stays on the concrete, as at Maison Owl.'); paint(); }); press1('washed', () => { look = 'washed'; M.u.skin.value = 0; showUse(false); say('Washed grey concrete: the first intention at Maison Owl, given up once the caked surface was seen.'); paint(); });
-press1('eye', () => { if (eye) { leaveEye(); say(STEPS[6]); } else enterEye(); }); press1('nobody', () => { clearPeople(); paint(); });
-press1('next', () => { if (!(filling || carting || curing || verdict || sim.falling)) go(step + 1); }); press1('play', play); press1('undo', undo); press1('reset', () => fresh()); press1('orbit', () => { orbiting = !orbiting; paint(); }); press1('section', () => { setCut(!cut.on); });
-const slide = (id, key, text) => { const o = $(id), f = () => { size[key] = Math.round(o.value * 10); $(`${id}-v`).textContent = text(+o.value); wake(); }; o.addEventListener('input', f); f(); };
-slide('wide', 'dig', LEN); slide('deep', 'depth', LEN); slide('take', 'take', LEN); slide('floor', 'floor', v => `${v.toFixed(1)} m down`);
-$('cut').addEventListener('input', e => { cut.y = +e.target.value; drawCap(); });
+press1('cart', startCart); press1('test', () => { if (M.u.use.value) { showUse(false); say(''); paint(); } else judge(); });
+press1('skin', () => { look = 'skin'; M.u.skin.value = 1; showUse(false); say(''); paint(); }); press1('washed', () => { look = 'washed'; M.u.skin.value = 0; showUse(false); say(''); paint(); });
+press1('eye', () => { if (eye) leaveEye(); else enterEye(); });
+press1('undo', undo); press1('reset', () => fresh()); press1('wire', () => { setWire(!wired); paint(); });
+const slide = (id, key, text) => { const o = $(id), f = () => { size[key] = Math.round(o.value * 10); $(`${id}-v`).textContent = text(+o.value); if (step === 5) paint(); wake(); }; o.addEventListener('input', f); f(); };
+slide('wide', 'dig', LEN); slide('deep', 'depth', LEN); slide('floor', 'floor', LEN);
 
 fresh('roof'); saved.length = 0; paint(); requestAnimationFrame(frame);
 window.earthFormwork = { sim, settled, get step() { return step; }, get cost() { return slow; }, get programs() { return renderer.info.programs.length; }, get warmed() { return warmed; } };

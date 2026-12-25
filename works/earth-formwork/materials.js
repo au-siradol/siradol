@@ -1,4 +1,4 @@
-/* Earth, concrete and the cut face, drawn from noise in the shader so that no picture files are needed. Lengths in metres. */
+/* Earth, concrete and the wireframe, drawn from noise in the shader so that no picture files are needed. Lengths in metres. */
 (function (root) {
 'use strict';
 const NOISE = `
@@ -7,7 +7,7 @@ float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
-uniform vec3 uTint; uniform float uHeap;
+uniform float uHeap;
 // layers of the ground: dark topsoil, then brown, ochre and grey-tan, with uneven borders
 vec3 earth(vec3 p){
   float h = p.y + (vn(p * vec3(.55, .2, .55)) - .5) * .5 + (vn(p * vec3(3., 1., 3.)) - .5) * .09;
@@ -21,9 +21,8 @@ vec3 earth(vec3 p){
   c *= .80 + .22 * g + .20 * k;
   float stone = smoothstep(.84, .89, vn(p * 11. + 4.)) * smoothstep(.35, .7, vn(p * 1.3));
   c = mix(c, lin(vec3(.74, .71, .66)), stone * .4);
-  return c * uTint;
+  return c;
 }`;
-const TINT = { sand: [1.22, 1.13, 0.93], damp: [1, 1, 1], clay: [1.10, 0.86, 0.74] };
 
 // adds a colour and a bump made from world position to three's standard material
 function dress(mat, uniforms, colour, bump, rough, low) {
@@ -43,11 +42,11 @@ function dress(mat, uniforms, colour, bump, rough, low) {
   return mat;
 }
 function make(THREE, low) {
-  const tint = { value: new THREE.Vector3(1, 1, 1) }, zero = { value: 0 }, one = { value: 1 };
+  const zero = { value: 0 }, one = { value: 1 };
   const u = { cure: { value: 0 }, skin: { value: 1 }, use: { value: 0 } };
-  const soil = heap => dress(new THREE.MeshStandardMaterial({ roughness: 1 }), { uTint: tint, uHeap: heap ? one : zero },
+  const soil = heap => dress(new THREE.MeshStandardMaterial({ roughness: 1 }), { uHeap: heap ? one : zero },
     'vec3 paint(vec3 p, vec2 i){ return earth(p); }', 'float relief(vec3 p){ return .030 * vn(p * 14.) + .012 * vn(p * 42.); }', '1.', low);
-  const concrete = dress(new THREE.MeshStandardMaterial({ roughness: .9 }), { uTint: tint, uHeap: one, uCure: u.cure, uSkin: u.skin, uUse: u.use },
+  const concrete = dress(new THREE.MeshStandardMaterial({ roughness: .9 }), { uHeap: one, uCure: u.cure, uSkin: u.skin, uUse: u.use },
     `uniform float uCure, uSkin, uUse;
     float caked(vec3 p, vec2 i){ return uSkin * uCure * smoothstep(.25, .6, i.x) * smoothstep(.16, .44, vn(p * 2.1) * .6 + vn(p * 7.) * .4); }
     vec3 paint(vec3 p, vec2 i){
@@ -59,19 +58,21 @@ function make(THREE, low) {
       r = mix(r, lin(vec3(.76, .20, .12)), smoothstep(.85, 1.02, i.y));
       return mix(c, r, uUse * .9);
     }`, 'float relief(vec3 p){ return (.006 + .022 * caked(p, vI)) * vn(p * 15.) + .004 * vn(p * 42.); }', 'mix(.38, .95, uCure)', low);
-  // the cut face: earth with its layers, concrete as a flat tone inside a dark line
-  const cap = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { map: { value: null }, uTint: tint, uHeap: zero, uCure: u.cure },
-    vertexShader: 'varying vec3 vW; varying vec2 vUv; void main(){ vUv = uv; vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
-    fragmentShader: `varying vec3 vW; varying vec2 vUv; uniform sampler2D map; uniform float uCure;\n${NOISE}
-    void main(){ vec4 t = texture2D(map, vUv); float all = t.r + t.g; if (all < .5) discard;
-      float w = fwidth(all) * 1.6 + 1e-4, edge = 1. - smoothstep(0., w, all - .5), d = t.g - t.r, line = 1. - smoothstep(0., fwidth(d) * 1.5 + 1e-4, abs(d));
-      vec3 c = d > 0. ? mix(lin(vec3(.36)), lin(vec3(.52)), uCure) * (.94 + .1 * vn(vW * 40.)) : earth(vW) * .92;
-      c = mix(c, vec3(.006), max(edge, line * step(.2, t.g))); gl_FragColor = vec4(c, 1.);
+  // the wireframe: where the surface crosses planes 40 cm apart, seen from both sides and through everything
+  const wire = (colour, alpha, strain) => new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { uInk: { value: new THREE.Color(colour) }, uAlpha: { value: alpha }, uUse: strain ? u.use : zero },
+    vertexShader: 'attribute vec2 info; varying vec3 vW, vN; varying float vUse; void main(){ vUse = info.y; vN = normal; vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
+    fragmentShader: `varying vec3 vW, vN; varying float vUse; uniform vec3 uInk; uniform float uAlpha, uUse;
+    void main(){
+      vec3 q = (vW + vec3(0., .1, 0.)) / .4, w = max(fwidth(q), 1e-4), n = normalize(vN), far = abs(fract(q - .5) - .5) / w;
+      vec3 line = (1. - smoothstep(.45, 1.35, far)) * smoothstep(.02, .2, 1. - n * n) * (1. - smoothstep(.2, .6, w));
+      float a = max(line.x, max(line.y, line.z)); if (a < .02) discard;
+      vec3 r = mix(mix(vec3(.55), vec3(.85, .42, .05), smoothstep(.25, .8, vUse)), vec3(.72, .08, .04), smoothstep(.85, 1.02, vUse));
+      gl_FragColor = vec4(mix(uInk, pow(r, vec3(2.2)), uUse), a * uAlpha);
       #include <colorspace_fragment>
     }`,
   });
-  return { soil: soil(false), heap: soil(true), concrete, cap, u, tint: name => tint.value.set(...TINT[name]) };
+  return { soil: soil(false), heap: soil(true), concrete, u, wire: { soil: wire(0x8a7458, .42), heap: wire(0x8a7458, .42), concrete: wire(0x111111, .85, true) } };
 }
 root.EarthMaterials = { make };
 })(window);

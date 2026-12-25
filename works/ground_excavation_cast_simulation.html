@@ -25,11 +25,14 @@ canvas#view:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
 #usekey { display: block; }
 #usekey i { display: inline-block; width: 90px; height: 7px; margin: 0 6px; vertical-align: 0; background: linear-gradient(90deg, #ededE8 20%, #f5bd66 72%, #c1331e 92%); }
 #wait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: #666; pointer-events: none; }
+.note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); box-sizing: border-box; margin: 0; padding: 3px 9px; font-size: 12px; line-height: 1.45; text-align: center; color: #393f48; background: rgba(255,255,255,.92); pointer-events: none; }
+.note:empty { display: none; }
+.note.bad { color: #b3261e; }
+#labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 #labels span { position: absolute; left: 0; top: 0; font-size: 11px; color: #111; background: rgba(255,255,255,.85); padding: 1px 5px; pointer-events: none; white-space: nowrap; }
 #labels span.bad { color: #b3261e; font-weight: 600; }
 #labels span.hid { opacity: .45; }
 #tip { position: absolute; left: 0; top: 0; font-size: 11px; color: #0d47a1; background: rgba(255,255,255,.85); padding: 1px 5px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#cutrow { position: absolute; left: 12px; right: 12px; bottom: 8px; margin: 0 auto; max-width: 340px; display: flex; gap: 12px; align-items: center; font-size: 11px; background: rgba(255,255,255,.85); padding: 2px 8px; }
 
 .stations { max-width: 960px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); flex-shrink: 0; }
 .station { border: 0; border-top: 1px solid #b5b5b5; background: none; padding: 8px 0 4px; cursor: pointer; color: #999; font: inherit; font-size: 11px; text-align: left; }
@@ -38,20 +41,16 @@ canvas#view:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
 .station:focus-visible, .tog:focus-visible, summary:focus-visible { outline: 2px solid #888; outline-offset: 2px; }
 
 .station.shut { color: #b9b9b9; cursor: help; }
-.panel { max-width: 960px; width: 100%; margin: 6px auto 0; flex-shrink: 0; font-size: 11px; }
-.note { font-size: 12px; line-height: 1.45; color: #393f48; margin: 0; min-height: 1.45em; }
-.note.bad { color: #b3261e; }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; margin-top: 8px; min-height: 62px; }
-.tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; min-width: 0; }
-.group { display: flex; flex-direction: column; gap: 4px; color: #666; min-width: 0; }
-.group .row { display: flex; flex-wrap: wrap; gap: 4px; }
-.ctl { color: #666; width: 108px; }
-.ctl .line { white-space: nowrap; display: flex; justify-content: space-between; gap: 12px; }
-.ctl b { color: #111; font-variant-numeric: tabular-nums; }
+.panel { max-width: 960px; width: 100%; margin: 8px auto 0; flex-shrink: 0; font-size: 11px; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; min-height: 32px; }
+.group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: #666; }
+.group > span { margin-right: 8px; }
+.ctl { display: flex; align-items: center; gap: 12px; height: 26px; flex: 1 1 190px; color: #666; white-space: nowrap; }
+.ctl input { flex: 1 1 0; min-width: 0; }
+.ctl b { color: #111; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
 input[type=range] { width: 100%; margin: 6px 0; -webkit-appearance: none; appearance: none; height: 1px; background: #999; outline-offset: 8px; cursor: pointer; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: #111; cursor: pointer; }
 input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border-radius: 50%; background: #111; border: none; cursor: pointer; }
-.btn-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .tog { background: #fff; cursor: pointer; font: inherit; font-size: 11px; color: #111; white-space: nowrap; border: 1px solid #b5b5b5; }
 .tog.active { background: #111; color: #fff; border-color: #111; }
 .tog:hover:not(.active):not(:disabled) { background: #f0f0f0; }
@@ -65,19 +64,18 @@ details a { color: inherit; }
 [hidden] { display: none !important; }
 @media (max-width: 760px) {
   body { padding: 0 14px 8px; }
-  .canvas-container { margin-top: 10px; }
-  .facts { top: 46px; }
-  .cols { grid-template-columns: 1fr; gap: 10px; }
-  .btn-row { justify-content: flex-start; }
-  .note { min-height: 4.35em; }
+  .canvas-container { margin-top: 10px; margin-bottom: 26px; overflow: visible; }
+  .facts { top: calc(100% + 6px); left: 0; margin: 0; padding: 0; background: none; white-space: nowrap; }
+  #usekey { position: absolute; left: 12px; bottom: calc(100% + 62px); }
   details .sheet { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
   body { height: auto; min-height: 100dvh; }
-  .canvas-container { flex: none; height: 48vh; min-height: 300px; }
-  .facts { top: 60px; }
+  .canvas-container { flex: none; height: 56vh; min-height: 300px; }
   .tools { gap: 10px 14px; }
-  .ctl { width: calc(50% - 7px); }
+  .ctl { flex-basis: 100%; }
+  .ctl > span { width: 62px; }
+  .ctl b { min-width: 74px; }
   .stations { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 4px; margin-top: 8px; }
   .study-bar .titleline { white-space: normal; line-height: 1.35; }
   .study-bar .titleline .sep { display: none; }
@@ -94,16 +92,16 @@ details a { color: inherit; }
 </div>
 
 <div class="canvas-container">
-  <canvas id="view" tabindex="0" aria-label="3D block of earth, 12.8 by 12.8 metres and 3.8 metres deep. Hold to dig or pour. Drag beside it, or use the arrow keys, to turn."></canvas>
+  <canvas id="view" tabindex="0" aria-label="3D block of earth, 12.8 by 12.8 metres and 3.8 metres deep. Hold to dig in the first step. Drag beside it, or use the arrow keys, to turn."></canvas>
   <div class="facts"><span id="facts"></span><span id="usekey" hidden>Easy<i></i>Limit</span></div>
+  <p class="note" id="note" aria-live="polite"></p>
   <div id="wait">Loading the model</div><div id="labels"></div><span id="tip" hidden></span>
   <div class="corner">
-    <button type="button" class="tog" id="orbit" aria-pressed="false" title="Drag turns the model instead of using the tool">Orbit</button>
-    <button type="button" class="tog" id="section" aria-pressed="false">Section</button>
-    <button type="button" class="tog" id="undo">Undo</button>
-    <button type="button" class="tog" id="reset">Reset</button>
+    <button type="button" class="tog" id="eye" aria-pressed="false" data-for="6">Stand inside</button>
+    <button type="button" class="tog" id="undo" data-for="1">Undo</button>
+    <button type="button" class="tog" id="wire" aria-pressed="false">Wireframe</button>
+    <button type="button" class="tog" id="reset">Start over</button>
   </div>
-  <label id="cutrow" hidden><span>Cut</span><input type="range" id="cut" min="4" max="124" step="1" value="64" autocomplete="off"></label>
 </div>
 
 <div class="stations" id="stations">
@@ -116,27 +114,14 @@ details a { color: inherit; }
 </div>
 
 <div class="panel">
-  <p class="note" id="note" aria-live="polite"></p>
-  <div class="cols">
-    <div class="tools">
-      <div class="group" data-for="1"><span>Ready moulds</span><span class="row"><button type="button" class="tog" id="mould-column">One column</button><button type="button" class="tog" id="mould-roof">Continuous roof</button><button type="button" class="tog" id="mould-span">Too wide a span</button></span></div>
-      <div class="group" data-for="1"><span>Ground</span><span class="row"><button type="button" class="tog" id="soil-sand">Dry sand</button><button type="button" class="tog" id="soil-damp">Damp earth</button><button type="button" class="tog" id="soil-clay">Stiff clay</button></span></div>
-      <label class="ctl" data-for="1"><span class="line"><span>Width</span><b id="wide-v"></b></span><input type="range" id="wide" min="0.6" max="4" step="0.1" value="1.4" autocomplete="off"></label>
-      <label class="ctl" data-for="1"><span class="line"><span>Depth</span><b id="deep-v"></b></span><input type="range" id="deep" min="0.3" max="3.6" step="0.1" value="3.4" autocomplete="off"></label>
-      <div class="group" data-for="2"><span>Steel</span><span class="row"><button type="button" class="tog" id="steel">With bars</button><button type="button" class="tog" id="bare">Without</button></span></div>
-      <button type="button" class="tog" id="fill" data-for="3">Fill the mould</button>
-      <button type="button" class="tog" id="cure" data-for="4">Let it cure</button>
-      <label class="ctl" data-for="5"><span class="line"><span>Width</span><b id="take-v"></b></span><input type="range" id="take" min="0.6" max="3" step="0.1" value="1.6" autocomplete="off"></label>
-      <label class="ctl" style="width:132px" data-for="5"><span class="line"><span>Floor level</span><b id="floor-v"></b></span><input type="range" id="floor" min="1" max="3.4" step="0.1" value="3" autocomplete="off"></label>
-      <button type="button" class="tog" id="cart" data-for="5">Cart away the earth</button>
-      <div class="group" data-for="6"><span>Surface</span><span class="row"><button type="button" class="tog" id="skin">Earth left on</button><button type="button" class="tog" id="washed">Washed</button></span></div>
-      <span class="row" data-for="56"><button type="button" class="tog" id="test">Test the spans</button> <button type="button" class="tog" id="use">Show the effort</button></span>
-      <span class="row" data-for="6"><button type="button" class="tog" id="eye">Stand inside</button> <button type="button" class="tog" id="nobody">Clear people</button></span>
-    </div>
-    <div class="btn-row">
-      <button type="button" class="tog" id="play" aria-pressed="false">Play all</button>
-      <button type="button" class="tog" id="next">Next step</button>
-    </div>
+  <div class="tools">
+    <div class="group" data-for="1"><span>Ready moulds</span><button type="button" class="tog" id="mould-column">One column</button><button type="button" class="tog" id="mould-roof">Continuous roof</button><button type="button" class="tog" id="mould-span">Too wide a span</button></div>
+    <label class="ctl" data-for="1"><span>Width</span><input type="range" id="wide" min="1" max="5" step="0.1" value="2.8" autocomplete="off"><b id="wide-v"></b></label>
+    <label class="ctl" data-for="1"><span>Depth</span><input type="range" id="deep" min="0.3" max="3.6" step="0.1" value="3.4" autocomplete="off"><b id="deep-v"></b></label>
+    <label class="ctl" data-for="5"><span>Depth</span><input type="range" id="floor" min="1" max="3.4" step="0.1" value="3" autocomplete="off"><b id="floor-v"></b></label>
+    <button type="button" class="tog" id="cart" data-for="5">Take out the earth</button>
+    <div class="group" data-for="6"><span>Surface</span><button type="button" class="tog" id="skin">Earth left on</button><button type="button" class="tog" id="washed">Washed</button></div>
+    <button type="button" class="tog" id="test" aria-pressed="false" data-for="56">Test the spans</button>
   </div>
   <details id="sources"><summary>Sources and assumptions</summary>
     <div class="sheet">
@@ -147,13 +132,13 @@ details a { color: inherit; }
         <p>A model was turned into 3D data. Workers dug the holes by hand and checked position and shape on an iPad. Concrete was poured into the ground, and the earth was taken out after it had hardened. Soil collapses and errors of the hand were accepted as far as possible.</p>
         <p>The earth was first meant to be washed off. It was left on once its effect was seen.</p>
         <h4>How to move</h4>
-        <p>Hold to use the tool. Drag beside the block, or with the right button, to turn; scroll to zoom. On a phone, one finger works and two fingers turn and zoom.</p>
+        <p>In step 1, hold to dig: held still, the tool goes down to a narrow shaft; moved on, it leaves a shallow plate. Drag beside the block, with the right button or with Shift to turn; scroll to zoom. On a phone, one finger digs and two fingers turn and zoom. In the last step, click a floor to place another person.</p>
       </div>
       <div>
         <h4>My reading</h4>
         <p>This is not a model of Maison Owl. No measured drawing was used, and the ready moulds are invented to explain the method. The arrangement of the bars and the 14 days of curing are assumptions.</p>
-        <p>The three grounds are illustrations, not soil tests: dry sand rests at about 34&deg;, damp earth stands at about 85&deg;, stiff clay stands upright.</p>
-        <p>The span test is a rule of thumb, not an engineering calculation. It measures how far each part of the concrete is from a support and compares that with its thickness: up to 8 times the thickness with bars, 2 times without. It ignores the exact amount of steel, cracking, earthquakes and time.</p>
+        <p>The ground is one damp earth that holds together and stands at about 85&deg;. The pit in step 5 is wider than the concrete by 60 cm all round, and its sides rise at 45&deg;, a common rule for open pits in medium earth. The moulds stand steeper because they are narrow and filled at once. These are illustrations, not a test of the soil in Ube.</p>
+        <p>The span test is a rule of thumb, not an engineering calculation. It measures how far each part of the concrete is from a support and compares that with its thickness: up to 8 times the thickness, with bars. It ignores the exact amount of steel, cracking, earthquakes and time.</p>
         <h4>Sources</h4>
         <p><a href="https://www.designboom.com/architecture/junya-ishigami-associates-house-restaurant-yamaguchi-japan-09-19-2022/">designboom, with the architects&rsquo; account</a> &middot; <a href="https://www.stirworld.com/see-features-junya-ishigami-reinvents-building-into-the-earth-with-a-house-restaurant-in-japan">STIRworld, project data</a></p>
       </div>
@@ -163,9 +148,9 @@ details a { color: inherit; }
 
 <script src="three-r160.min.js"></script>
 <script src="paper-people.js?v=1"></script>
-<script src="earth-formwork/sim.js?v=1"></script>
-<script src="earth-formwork/surface.js?v=1"></script>
-<script src="earth-formwork/materials.js?v=1"></script>
-<script src="earth-formwork/page.js?v=1"></script>
+<script src="earth-formwork/sim.js?v=4"></script>
+<script src="earth-formwork/surface.js?v=4"></script>
+<script src="earth-formwork/materials.js?v=4"></script>
+<script src="earth-formwork/page.js?v=4"></script>
 </body>
 </html>

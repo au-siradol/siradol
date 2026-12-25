@@ -4,10 +4,10 @@ const E = require('../works/earth-formwork/sim.js'), Surface = require('../works
 const { Sim, NX, NY, G, LAY, CELL, MOULDS, idx } = E;
 const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 const settle = m => { let n = 0; while (m.slide()) assert(++n < 6000, 'the earth never comes to rest'); return n; };
-const fill = m => { for (let n = 0, o; (o = m.lowestOpen()); n++) { assert(n < 5000, 'the mould never fills'); m.pour(o.x, o.y, 4000); } };
-const shaft = (m, depth) => { for (let k = 0; k < 60; k++) m.dig(64, 64, 8, depth, 1); };
-const cast = (name, rebar = true) => { const m = new Sim(); m.shape(MOULDS[name].depth); settle(m); m.setRebar(rebar);
-  for (let n = 0, o; (o = m.lowestOpen()); n++) { assert(n < 5000); m.pour(o.x, o.y, 170); } assert(m.space < 0.05, `${name}: ${m.space} m3 left open`); m.cure(); return m; };
+const fill = m => { const p = m.startPour(); for (let z = 0.25; z <= G; z += 0.25) m.fillTo(p, z); };
+const shaft = (m, depth) => { for (let k = 0; k < 60; k++) m.dig(64, 64, 14, depth, 1); };
+const width = (m, d) => { let n = 0; for (let y = 40; y < 88; y++) for (let x = 40; x < 88; x++) if (G - m.H[x + y * NX] >= d) n++; return 2 * Math.sqrt(n / Math.PI) * CELL; };
+const cast = name => { const m = new Sim(); m.shape(MOULDS[name].depth); settle(m); m.setRebar(); fill(m); assert(m.space < 0.05, `${name}: ${m.space} m3 left open`); m.cure(); return m; };
 
 // the four wrong answers of the first version
 {
@@ -15,47 +15,67 @@ const cast = (name, rebar = true) => { const m = new Sim(); m.shape(MOULDS[name]
   assert(p.z === G && p.head === Infinity && p.fits, 'a person in the open has no ceiling');
   assert(m.stand(64, 128.4, 20).z === G, 'a click on the side of the block stands on top of it');
   assert.equal(m.analyse().total, 0, 'nothing cast, nothing to judge');
-  m.soil = 'clay'; shaft(m, 16); fill(m); m.cure();
+  shaft(m, 16); fill(m); m.cure();
   const r = m.analyse(); assert(r.total > 1000 && r.fails === 0, 'a cast that rests on earth is carried');
   m.collapse(); m.reset(); assert(m.falling === null && !m.fall(), 'reset ends a collapse');
 }
-// earth: comes to rest, keeps its volume, and each soil keeps its own slope
-for (const soil of ['sand', 'damp', 'clay']) {
-  const m = new Sim(); m.soil = soil; shaft(m, 35); const before = m.H.reduce((a, b) => a + b, 0); settle(m);
-  near(m.H.reduce((a, b) => a + b, 0), before, 1, `${soil} volume`);
-  let steep = 0; for (let y = 0; y < NY; y++) for (let x = 1; x < NX; x++) steep = Math.max(steep, Math.abs(m.H[x + y * NX] - m.H[x - 1 + y * NX]));
-  if (soil !== 'clay') assert(steep <= E.SOILS[soil].tan + 0.2, `${soil} stays too steep: ${steep}`);
-  const depth = (G - m.H[64 + 64 * NX]) * CELL; console.log(`${soil}: a 3.5 m shaft ends ${depth.toFixed(2)} m deep`);
-  assert(soil === 'sand' ? depth < 2 : depth > 2.7, `${soil} shaft`);
-}
-// concrete: volume is kept, a shaft fills before the rest, nothing rises above the ground
+// earth: comes to rest, keeps its volume and its slope
 {
-  const m = new Sim(); m.soil = 'clay'; shaft(m, 30); let given = 0;
-  for (let k = 0; k < 40; k++) { m.pour(64, 64, 20); given += 20; }
-  near(m.concrete / CELL ** 3 + m.pending / 255, given, given * 0.03, 'poured volume');
-  fill(m); assert(m.space < 0.05, `left open: ${m.space}`); for (let i = G * LAY; i < E.N; i++) assert(!m.c[i]);
-  for (let i = 0; i < E.N; i++) assert(m.s[i] + m.c[i] <= 255, 'overfull cell');
-  assert(!m.pour(5, 5, 50).room, 'no room on untouched ground');
+  const m = new Sim(); shaft(m, 35); const before = m.H.reduce((a, b) => a + b, 0); settle(m);
+  near(m.H.reduce((a, b) => a + b, 0), before, 1, 'volume');
+  let steep = 0; for (let y = 0; y < NY; y++) for (let x = 1; x < NX; x++) steep = Math.max(steep, Math.abs(m.H[x + y * NX] - m.H[x - 1 + y * NX]));
+  assert(steep <= E.EARTH.tan + 0.2, `stays too steep: ${steep}`);
+}
+// the digging tool leaves the shape of the ready column: wide at the mouth, narrow at the foot
+{
+  const at = [2, 6, 10, 14, 20, 26, 32], ready = new Sim(), dug = new Sim(); ready.shape(MOULDS.column.depth); settle(ready); shaft(dug, 35); settle(dug);
+  const a = at.map(d => width(ready, d)), b = at.map(d => width(dug, d));
+  console.log('depth m   ', at.map(d => (d / 10).toFixed(1)).join('  ')); console.log('ready m   ', a.map(v => v.toFixed(1)).join('  ')); console.log('dug m     ', b.map(v => v.toFixed(1)).join('  '));
+  for (let k = 1; k < at.length; k++) assert(b[k] <= b[k - 1] + 1e-9, 'the hole never widens downwards');
+  assert(b[0] > 2.5 * b[6], 'the mouth is much wider than the foot'); for (let k = 1; k < at.length; k++) near(b[k], a[k], 0.45, `width ${at[k] / 10} m down`);
+  const flat = new Sim(); for (let x = 30; x < 98; x += 2) flat.dig(x, 64, 14, 34, 1); assert(G - flat.H[64 + 64 * NX] < 16, 'a quick stroke stays shallower than a shaft');
+  const two = new Sim(); for (let k = 0; k < 60; k++) { two.dig(50, 64, 14, 34, 1); two.dig(72, 64, 14, 34, 1); } settle(two); const mid = G - two.H[61 + 64 * NX]; assert(mid > 3 && mid < 16, `neighbouring holes join in a shallow roof: ${mid}`);
+  two.setRebar(); fill(two); two.cure(); two.clearAbove(8); const r = two.analyse(); console.log(`two dug columns: use ${(r.max * 100).toFixed(0)}%`); assert.equal(r.fails, 0, 'two dug columns stand');
+}
+// concrete: rises level with itself, fills everything, and nothing rises above the ground
+{
+  const m = new Sim(); m.shape(MOULDS.roof.depth); settle(m); const room = m.space, p = m.startPour(); m.fillTo(p, 20);
+  for (let i = 20 * LAY; i < E.N; i++) assert(!m.c[i], 'concrete above the level'); for (let i = 0; i < 20 * LAY; i++) assert(m.s[i] + m.c[i] === 255, 'a hole below the level');
+  m.fillTo(p, G); near(m.concrete, room, 1e-6, 'poured volume'); assert(m.space < 1e-6); for (let i = G * LAY; i < E.N; i++) assert(!m.c[i]);
+}
+// steel: lower mat, cages from the foot up, upper mat, all inside the mould
+{
+  const m = new Sim(); m.shape(MOULDS.roof.depth); settle(m); m.setRebar(); const [a, b, c] = m.tiers, r = m.rebar; assert(a > 0 && b > a && c > b && c === r.length / 6 && c < 16000, `tiers ${m.tiers}`);
+  for (let k = a + 1; k < b; k++) assert(r[6 * k + 2] >= r[6 * k - 4], 'cages rise from the foot'); for (let k = b; k < c; k++) assert(r[6 * k + 2] > G - 1);
+  for (let k = 0; k < c; k++) for (const o of [0, 3]) assert(r[6 * k + o + 2] > m.H[(r[6 * k + o] | 0) + (r[6 * k + o + 1] | 0) * NX], 'a bar is in the ground'); console.log(`bars: ${m.tiers}`);
 }
 // ready moulds
-for (const [name, rebar, ok] of [['column', true, true], ['roof', true, true], ['span', true, false], ['roof', false, false]]) {
-  const m = cast(name, rebar), held = m.analyse(); assert(held.fails === 0 && held.propped, `${name}: earth still carries it`);
+for (const [name, ok] of [['column', true], ['roof', true], ['span', false]]) {
+  const m = cast(name), held = m.analyse(); assert(held.fails === 0 && held.propped, `${name}: earth still carries it`);
   m.clearAbove(8); const r = m.analyse();
-  console.log(`${name}${rebar ? '' : ' without steel'}: ${m.concrete.toFixed(1)} m3, use ${(r.max * 100).toFixed(0)}%, ${r.fails} cells fail`);
-  assert.equal(r.fails === 0, ok, `${name} rebar ${rebar}`);
-  if (!ok) { const v = m.concrete, bars = m.rebar && m.rebar.length; m.collapse(); if (rebar) assert(m.rebar.length < bars, 'bars fall with the concrete'); let n = 0; while (m.fall()) assert(++n < 200); near(m.concrete, v, 1e-6, 'rubble volume'); }
+  console.log(`${name}: ${m.concrete.toFixed(1)} m3, use ${(r.max * 100).toFixed(0)}%, ${r.fails} cells fail`);
+  assert.equal(r.fails === 0, ok, name);
+  if (!ok) { const v = m.concrete, bars = m.rebar.length; m.collapse(); assert(m.rebar.length < bars, 'bars fall with the concrete'); let n = 0; while (m.fall()) assert(++n < 200); near(m.concrete, v, 1e-6, 'rubble volume'); }
   else if (name === 'roof') { const p = m.stand(64, 88, 20); assert(p.z === 8 && p.fits && p.head < 30, `a person fits under the roof: ${JSON.stringify(p)}`); }
 }
-// undercutting: clay hangs farther than damp earth, sand does not hang
-{
-  const left = {};
-  for (const soil of ['sand', 'damp', 'clay']) {
-    const m = new Sim(); m.soil = soil; m.phase = 'cured';
-    for (let z = 5; z < 15; z++) for (let y = 40; y < 90; y++) for (let x = 0; x < 14; x++) m.s[idx(x, y, z)] = 0;
-    const v = m.earth; m.crumble(); near(m.earth, v, 1e-6, 'crumbled volume'); m.loose = { x0: 0, x1: 30, y0: 30, y1: 100 }; let n = 0; while (m.run()) assert(++n < 4000, 'sand never rests');
-    left[soil] = [...Array(14).keys()].filter(x => m.s[idx(x, 64, 36)] > 128).length;
+// taking out: nothing is left under the concrete or beside it, the sides rise at 45 degrees, and the earth can be put back
+for (const name of ['column', 'span', 'roof']) for (const floor of [8, 20]) {
+  const m = cast(name), before = m.s.slice(); for (let z = G; z > floor; z -= 1) m.clearAbove(z, floor); m.clearAbove(floor, floor); const top = p => { let h = 0; for (let z = 0; z < G; z++) h += m.s[p + z * LAY] / 255; return h; }; let steep = 0;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const p = x + y * NX; if (m.off[p] <= E.PIT.room) { for (let z = floor; z < G; z++) assert(!m.s[p + z * LAY], `${name}: earth left inside the pit`); continue; }
+    if (m.pit(p, floor) > G + 1) for (let z = 0; z < G; z++) assert(m.s[p + z * LAY] === before[p + z * LAY], `${name}: earth beyond the slope is gone`);
+    if (x + 8 < NX && m.off[p + 8] > E.PIT.room) steep = Math.max(steep, Math.abs(top(p) - top(p + 8)) / 8); if (y + 8 < NY && m.off[p + 8 * NX] > E.PIT.room) steep = Math.max(steep, Math.abs(top(p) - top(p + 8 * NX)) / 8);
   }
-  console.log('undercut cells still hanging:', left); assert(left.sand < left.damp && left.damp < left.clay);
+  assert(steep < E.PIT.tan + 2 * 0.7 / 8 + 0.01, `${name}: too steep ${steep}`);   // 45 degrees, and the spade dents of 0.7 cell up or down over the 8 cells measured
+  if (name !== 'roof') assert(steep > 0.8, `${name}: no slope`); const v = m.earth; m.crumble(); near(m.earth, v, 1e-6, 'volume'); const h = m.analyse(); console.log(`${name}, ${(G - floor) / 10} m deep: steepest side ${(Math.atan(steep) * 57.3).toFixed(0)} degrees, use ${(h.max * 100).toFixed(0)}%`);
+  m.refill(before); assert(m.s.every((v, i) => v === before[i]), 'the earth is back');
+}
+// undercutting: damp earth hangs a little, then drops
+{
+  const m = new Sim(); m.phase = 'cured';
+  for (let z = 5; z < 15; z++) for (let y = 40; y < 90; y++) for (let x = 0; x < 14; x++) m.s[idx(x, y, z)] = 0;
+  const v = m.earth; let n = 0; while (m.crumble()) assert(++n < 100, 'the earth never stops dropping'); near(m.earth, v, 1e-6, 'crumbled volume');
+  const left = [...Array(14).keys()].filter(x => m.s[idx(x, 64, 36)] > 128).length; console.log('undercut cells still hanging:', left); assert(left > 3 && left < 14);
 }
 // the surface: closed towards the outside, facing outwards, and flat ground stays at ground level
 {
